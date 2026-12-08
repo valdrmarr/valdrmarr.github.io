@@ -1,0 +1,395 @@
+// Rules and local opponents for a four-player trick-taking game.
+// Five sets of four nine-card deals, with a rotating dealer.
+const JokerGame = (() => {
+  "use strict";
+
+  const seats = 4;
+  const rotatingTrumps = [1, 2, 3, 0];
+  const randomSources = new WeakMap();
+  const timelines = new WeakMap();
+
+  function copyEntry(entry) {
+    return {...entry, card: {...entry.card}};
+  }
+
+  // Completed rows and tricks never change. Frames can share them without
+  // copying a full match's score sheet for each card animation.
+  function freezeRecord(value) {
+    if (value && typeof value === "object" && !Object.isFrozen(value)) {
+      Object.values(value).forEach(freezeRecord);
+      Object.freeze(value);
+    }
+    return value;
+  }
+
+  function frame(state, type, details = {}) {
+    const snapshot = {
+      ...state,
+      players: state.players.map(player => ({...player, hand: player.hand.map(card => ({...card}))})),
+      remaining: state.remaining.map(card => ({...card})),
+      indicator: state.indicator && {...state.indicator},
+      trick: state.trick.map(copyEntry),
+      lottery: state.lottery.map(copyEntry),
+      history: [...state.history],
+      roundTricks: [...state.roundTricks]
+    };
+    const event = {type, ...details, state: snapshot};
+    if (details.card) event.card = {...details.card};
+    timelines.get(state).push(event);
+  }
+
+  function takeTimeline(state) {
+    const frames = timelines.get(state) || [];
+    timelines.delete(state);
+    return frames;
+  }
+
+  function command(action) {
+    return (state, ...args) => {
+      timelines.set(state, []);
+      action(state, ...args);
+      return state;
+    };
+  }
+
+  function shuffledDeck(rng) {
+    const cards = [];
+    for (let suit = 0; suit < 4; suit++) {
+      for (let rank = 6; rank <= 14; rank++) {
+        const id = suit + "-" + rank;
+        const joker = rank === 6 && (suit === 0 || suit === 2);
+        cards.push({id, suit: joker ? -1 : suit, rank: joker ? 15 : rank});
+      }
+    }
+    for (let i = cards.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [cards[i], cards[j]] = [cards[j], cards[i]];
+    }
+    return cards;
+  }
+
+  function create(penalty = 500, rng = Math.random) {
+    if (![500, 1000].includes(penalty)) throw new RangeError("Invalid elephant penalty");
+    const deck = shuffledDeck(rng);
+    const state = {
+      version: 1, penalty, firstDealer: null, dealer: null, lottery: [], phase: "lottery",
+      totalRounds: 20, count: 9, round: 0, set: 1, trick: [], winner: null,
+      leader: null, chooser: null, turn: null, trump: null, indicator: null, remaining: [],
+      history: [], roundTricks: [], lastTrick: null,
+      players: Array.from({length: seats}, () => ({
+        points: 0, hand: [], bid: null, won: 0, delta: 0, bonus: 0
+      }))
+    };
+    timelines.set(state, []);
+    randomSources.set(state, rng);
+    for (let i = 0; i < deck.length; i++) {
+      const card = deck[i];
+      const seat = i % seats;
+      state.lottery.push({seat, card});
+      if (card.rank === 14) {
+        state.firstDealer = state.dealer = seat;
+        state.leader = state.chooser = (seat + 1) % seats;
+      }
+      frame(state, "lottery", {seat, card});
+      if (state.firstDealer !== null) break;
+    }
+    return state;
+  }
+
+  function distribute(state, amount) {
+    state.phase = "dealing";
+    state.turn = null;
+    for (let i = 0; i < amount; i++) {
+      const seat = (state.leader + i) % seats;
+      const card = state.remaining.shift();
+      const hand = state.players[seat].hand;
+      hand.push(card);
+      hand.sort((a, b) => a.suit - b.suit || a.rank - b.rank);
+      frame(state, "deal", {seat, card});
+    }
+  }
+
+  function completeDeal(state) {
+    distribute(state, state.remaining.length);
+    state.turn = state.leader;
+    state.phase = state.set === 3 ? "play" : "bid";
+  }
+
+  function botTrump(hand) {
+    // At selection time the deciding player holds exactly three cards.
+    const weights = [0, 0, 0, 0];
+    for (const card of hand) {
+      if (card.suit !== -1) weights[card.suit] += 15 + card.rank;
+    }
+    return weights.indexOf(Math.max(...weights));
+  }
+
+  function deal(state) {
+    state.set = Math.floor(state.round / 4) + 1;
+    state.dealer = (state.firstDealer + state.round) % seats;
+    state.leader = state.chooser = (state.dealer + 1) % seats;
+    state.turn = null;
+    state.trick = [];
+    state.roundTricks = [];
+    state.winner = null;
+    state.indicator = null;
+    state.trump = null;
+    for (const player of state.players) {
+      player.hand = [];
+      player.won = 0;
+      player.bid = state.set === 3 ? 3 : null;
+      player.delta = 0;
+    }
+    state.remaining = shuffledDeck(randomSources.get(state) || Math.random);
+    if (state.set <= 3) {
+      distribute(state, 3 * seats);
+      state.phase = "reveal";
+      if (state.set === 1 || state.set === 3) {
+        state.indicator = state.remaining[0];
+        state.trump = state.indicator.suit === -1 ? null : state.indicator.suit;
+        frame(state, "trump", {suit: state.trump, card: state.indicator});
+      } else if (state.chooser === 0) {
+        state.phase = "trump";
+        state.turn = 0;
+      } else {
+        state.trump = botTrump(state.players[state.chooser].hand);
+        frame(state, "trump", {seat: state.chooser, suit: state.trump});
+      }
+    } else {
+      if (state.set === 5) state.trump = rotatingTrumps[state.round % 4];
+      state.phase = "dealing";
+      frame(state, "trump", {suit: state.trump});
+      completeDeal(state);
+    }
+  }
+
+  function chooseTrump(state, suit) {
+    if (state.phase !== "trump" || state.chooser !== 0 || ![0, 1, 2, 3].includes(suit)) {
+      throw new RangeError("A suit must be selected by the first player");
+    }
+    state.trump = suit;
+    frame(state, "trump", {seat: 0, suit});
+    completeDeal(state);
+    runBots(state);
+  }
+
+  function legalBids(state) {
+    if (state.phase !== "bid") return [];
+    const amounts = Array.from({length: state.count + 1}, (_, bid) => bid);
+    if (state.turn !== state.dealer) return amounts;
+    const total = state.players.reduce((sum, p) => sum + (p.bid || 0), 0);
+    return amounts.filter(bid => bid + total !== state.count);
+  }
+
+  function recordBid(state, bid) {
+    const seat = state.turn;
+    state.players[seat].bid = bid;
+    if (state.turn === state.dealer) state.phase = "play";
+    state.turn = (state.turn + 1) % seats;
+    frame(state, "bid", {seat, bid});
+  }
+
+  function leadSuit(trick) {
+    const lead = trick[0];
+    return lead.card.suit === -1 ? lead.suit : lead.card.suit;
+  }
+
+  function legalCards(state) {
+    if (state.phase !== "play") return [];
+    const hand = state.players[state.turn].hand;
+    if (!state.trick.length) return [...hand];
+    const suit = leadSuit(state.trick);
+    const jokers = hand.filter(card => card.suit === -1);
+    const matches = hand.filter(card => card.suit === suit);
+    if (matches.length) {
+      const first = state.trick[0];
+      if (first.card.suit === -1 && first.mode === "high") {
+        const highest = matches.reduce((a, b) => a.rank > b.rank ? a : b);
+        return [...jokers, highest];
+      }
+      return [...jokers, ...matches];
+    }
+    const trumps = hand.filter(card => card.suit === state.trump);
+    return trumps.length ? [...jokers, ...trumps] : [...hand];
+  }
+
+  function winningEntry(trick, trump) {
+    const suit = leadSuit(trick);
+    function strength(entry, index) {
+      const card = entry.card;
+      if (card.suit === -1) {
+        if (entry.mode === "low") return index === 0 ? 1 : -1;
+        // A high joker leading a side suit ranks just below an actual trump.
+        if (index === 0 && suit !== trump) return 50;
+        // A second high joker beats the first high joker.
+        return 100 + index;
+      }
+      if (card.suit === trump) return 60 + card.rank;
+      if (card.suit === suit) return 20 + card.rank;
+      return 0;
+    }
+    let bestIndex = 0;
+    for (let i = 1; i < trick.length; i++) {
+      if (strength(trick[i], i) > strength(trick[bestIndex], bestIndex)) bestIndex = i;
+    }
+    return trick[bestIndex];
+  }
+
+  function recordPlay(state, entry) {
+    const hand = state.players[state.turn].hand;
+    hand.splice(hand.indexOf(entry.card), 1);
+    state.trick.push(entry);
+    frame(state, "play", {seat: entry.seat, card: entry.card});
+    if (state.trick.length === seats) {
+      state.winner = winningEntry(state.trick, state.trump).seat;
+      state.players[state.winner].won++;
+      state.phase = "trick";
+      state.turn = null;
+      state.lastTrick = freezeRecord({
+        round: state.round, winner: state.winner, cards: state.trick.map(copyEntry)
+      });
+      state.roundTricks.push(state.lastTrick);
+      frame(state, "trick", {seat: state.winner});
+      return;
+    }
+    state.turn = (state.turn + 1) % seats;
+  }
+
+  function botBid(state) {
+    const hand = state.players[state.turn].hand;
+    let estimate = 0;
+    for (const card of hand) {
+      if (card.suit === -1) estimate += 0.9;
+      else if (card.suit === state.trump) estimate += card.rank / 21;
+      else if (card.rank > 11) estimate += (card.rank - 11) / 5;
+    }
+    return legalBids(state).reduce((a, b) =>
+      Math.abs(b - estimate) < Math.abs(a - estimate) ? b : a);
+  }
+
+  function botPlay(state) {
+    const seat = state.turn;
+    const player = state.players[seat];
+    const wantsTrick = player.won < player.bid;
+    const choices = legalCards(state);
+    function value(card) {
+      if (card.suit === -1) return 100;
+      return card.rank + (card.suit === state.trump ? 20 : 0);
+    }
+    choices.sort((a, b) => value(a) - value(b));
+    function declare(card) {
+      const entry = {seat, card, mode: null, suit: null};
+      if (card.suit === -1) {
+        entry.mode = wantsTrick ? "high" : "low";
+        if (!state.trick.length) {
+          const longest = [0, 1, 2, 3].map(suit => player.hand.filter(c => c.suit === suit).length);
+          entry.suit = wantsTrick && state.trump !== null ? state.trump :
+            longest.indexOf(Math.max(...longest));
+        }
+      }
+      return entry;
+    }
+    if (!state.trick.length) return declare(wantsTrick ? choices[choices.length - 1] : choices[0]);
+    const options = choices.map(declare);
+    return options.find(entry =>
+      (winningEntry([...state.trick, entry], state.trump) === entry) === wantsTrick) || options[0];
+  }
+
+  function runBots(state) {
+    while (state.turn !== 0 && (state.phase === "bid" || state.phase === "play")) {
+      if (state.phase === "bid") recordBid(state, botBid(state));
+      else recordPlay(state, botPlay(state));
+    }
+  }
+
+  function bid(state, amount) {
+    if (state.turn !== 0 || !legalBids(state).includes(amount)) throw new RangeError("Invalid bid");
+    recordBid(state, amount);
+    runBots(state);
+  }
+
+  function play(state, cardId, mode, declaredSuit) {
+    const card = legalCards(state).find(card => card.id === cardId);
+    if (state.turn !== 0 || !card) throw new RangeError("Invalid card");
+    const joker = card.suit === -1;
+    if (joker && mode !== "high" && mode !== "low") throw new RangeError("Declare the joker");
+    if (joker && !state.trick.length && ![0, 1, 2, 3].includes(declaredSuit)) {
+      throw new RangeError("Declare the suit");
+    }
+    recordPlay(state, {
+      seat: 0, card, mode: joker ? mode : null,
+      suit: joker && !state.trick.length ? declaredSuit : null
+    });
+    runBots(state);
+  }
+
+  function finishDeal(state) {
+    for (const player of state.players) {
+      if (player.bid > 0 && player.won === 0) {
+        player.delta = -(state.set === 3 ? state.penalty : 500);
+      } else if (player.won !== player.bid) {
+        player.delta = player.won * (state.set === 3 ? 20 : 10);
+      } else if (state.set === 3) {
+        player.delta = 400;
+      } else if (player.won === state.count) {
+        player.delta = player.won * 100;
+      } else {
+        player.delta = (player.won + 1) * 50;
+      }
+      player.points += player.delta;
+    }
+    state.phase = state.round === state.totalRounds - 1 ? "end" : "round";
+    state.history.push(freezeRecord({
+      round: state.round, set: state.set, dealer: state.dealer, trump: state.trump,
+      indicator: state.indicator && {...state.indicator},
+      players: state.players.map(({bid, won, delta, points}) => ({bid, won, delta, points})),
+      tricks: [...state.roundTricks]
+    }));
+    frame(state, "score");
+  }
+
+  function next(state) {
+    if (state.phase === "lottery") {
+      deal(state);
+    } else if (state.phase === "reveal") {
+      completeDeal(state);
+    } else if (state.phase === "trick") {
+      if (state.players[0].hand.length === 0) {
+        finishDeal(state);
+        return;
+      }
+      state.trick = [];
+      state.turn = state.leader = state.winner;
+      state.winner = null;
+      state.phase = "play";
+    } else if (state.phase === "round") {
+      state.round++;
+      deal(state);
+    } else {
+      throw new RangeError("Cannot advance during this phase");
+    }
+    runBots(state);
+  }
+
+  function restore(state) {
+    const phases = ["lottery", "reveal", "trump", "bid", "play", "trick", "round", "end"];
+    if (!state || state.version !== 1 || !phases.includes(state.phase) ||
+        ![500, 1000].includes(state.penalty) || !Array.isArray(state.players) ||
+        state.players.length !== seats || !state.players.every(player => Array.isArray(player.hand)) ||
+        !Array.isArray(state.lottery) || !Array.isArray(state.remaining) ||
+        !Array.isArray(state.roundTricks) || !Array.isArray(state.trick) ||
+        !Array.isArray(state.history) || !Number.isInteger(state.round) ||
+        state.round < 0 || state.round >= 20) {
+      throw new RangeError("Invalid saved game");
+    }
+    state.history.forEach(freezeRecord);
+    state.roundTricks.forEach(freezeRecord);
+    freezeRecord(state.lastTrick);
+    return state;
+  }
+
+  return {
+    create, restore, takeTimeline, legalBids, legalCards,
+    chooseTrump: command(chooseTrump), bid: command(bid), play: command(play), next: command(next)
+  };
+})();
