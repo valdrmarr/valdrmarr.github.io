@@ -1,4 +1,4 @@
-/* Keep the face in one coordinate system throughout the deal, hand and trick. */
+/* The same printed plate moves between the hand, the table and the animation layer. */
 .card {
   position: relative;
   display: inline-grid;
@@ -14,19 +14,18 @@
   padding: 0;
   overflow: hidden;
   box-sizing: border-box;
-  border: 1px solid #e8dfce;
+  border: 1px solid #e8dfd3;
   border-radius: 6.6% / 4.5%;
-  color: #242a2d;
-  background: linear-gradient(145deg, #fffdfa 0%, #fffef9 56%, #f5eedf 100%);
+  color: #172028;
+  background: #fffefa;
   box-shadow: 0 1px 1px #150c0980, 0 3px 6px #170e0a40;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
   -webkit-appearance: none;
   appearance: none;
 }
-.card.red { color: #bc3039; }
-.card.joker { color: #963042; }
-.card.card-back { background: #f7e9d8; }
+.card.red { color: #b51f32; }
+.card.card-back { background: #fff9ee; }
 .card-print {
   display: block;
   position: absolute;
@@ -35,5 +34,22 @@
   height: 100%;
   pointer-events: none;
   font-family: Georgia, "Times New Roman", serif;
-  letter-spacing: -.5px;
+}
+.card:not(.card-back) .card-print { fill: currentColor; }
+.rank-index, .joker-index {
+  font-size: 25px;
+  font-weight: 700;
+  text-anchor: middle;
+}
+.joker-index { font-size: 12.5px; }
+.court-picture {
+  pointer-events: none;
+  position: absolute;
+  left: 16.25%;
+  top: 13%;
+  width: 67.5%;
+  height: 74%;
+  background-image: url("art/classic-courts.webp");
+  background-size: 400% 400%;
+  background-repeat: no-repeat;
 }

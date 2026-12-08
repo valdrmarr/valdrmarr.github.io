@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#101b18">
-<title>Джокер · Стол взяток</title>
-<link rel="stylesheet" href="table.css">
-<link rel="stylesheet" href="cards.css">
+<title>Ирон Джокер · Стол взяток</title>
+<link rel="stylesheet" href="table.css?v=0.2.0">
+<link rel="stylesheet" href="cards.css?v=0.2.0">
 </head>
 <body>
 <svg aria-hidden="true" class="icons" xmlns="http://www.w3.org/2000/svg"><defs>
@@ -20,19 +20,19 @@
 </defs></svg>
 <main>
 <header class="top">
-  <div class="brand"><svg class="brand-symbol" aria-hidden="true"><use href="#i-mark"/></svg><span>Джокер</span></div>
+  <div class="brand"><svg class="brand-symbol" aria-hidden="true"><use href="#i-mark"/></svg><span>Ирон Джокер</span></div>
   <div class="nav-group"><button id="restart" class="nav-button" type="button" hidden><svg><use href="#i-back"/></svg><span>В лобби</span></button><button id="rules-open" class="nav-button" type="button"><svg><use href="#i-rules"/></svg>Правила</button></div>
 </header>
 <section id="setup" class="lobby" aria-labelledby="setup-title">
-  <div class="lobby-art" aria-hidden="true"><div class="engraved-ring"></div><img id="jester-art" alt=""></div>
+  <div class="lobby-art" aria-hidden="true"><div class="engraved-ring"></div><div id="lobby-deck" class="hero-cards"></div></div>
   <div class="lobby-content">
     <div class="eyebrow"><span class="lit-dot"></span> Игра с ботами</div>
-    <h1 id="setup-title">Джокер</h1>
+    <h1 id="setup-title">Ирон Джокер</h1>
     <p class="lobby-format">Пять пулек</p>
     <div class="match-facts"><span><b>4</b> игрока</span><span><b>20</b> раздач</span><span>по <b>9</b> карт</span></div>
     <fieldset class="penalties"><legend>Штраф за штангу</legend>
       <label><input name="penalty" type="radio" value="500" checked><span><strong>−500</strong><small>Во всех пульках</small></span></label>
-      <label><input name="penalty" type="radio" value="1000"><span><strong>−1000</strong><small>На «Слонах»<sup>*</sup></small></span></label>
+      <label><input name="penalty" type="radio" value="1000"><span><strong>−1000</strong><small>В «Параде слонов»</small></span></label>
     </fieldset>
     <p id="penalty-help" hidden>В остальных пульках штраф −500.</p>
     <div class="lobby-cta"><button type="button" id="start" class="gold-button">Новая игра <svg><use href="#i-arrow"/></svg></button><button type="button" id="continue" class="continue" hidden>Продолжить</button></div>
@@ -61,17 +61,17 @@
 <dialog id="rules" aria-labelledby="rules-title"><div class="modal-head"><h2 id="rules-title">Правила игры</h2><button class="close" type="button" data-close aria-label="Закрыть правила"><svg><use href="#i-close"/></svg></button></div><div class="rule-copy"><h3>Пять пулек</h3><p>В каждой по четыре раздачи, всегда по девять карт. Перед партией тянут карты до первого туза. Получивший его сдаёт и заказывает последним. Затем сдающий меняется по часовой стрелке.</p>
 <ol><li><b>Показ козыря.</b> Когда у каждого по три карты, вскрывается карта козыря. Джокер означает игру без козыря. Затем всем досдают ещё по шесть.</li>
 <li><b>Выбор козыря.</b> Игрок слева от сдающего по первым трём картам называет одну из четырёх мастей. Вариант «без козыря» исключён.</li>
-<li><b>Слоны.</b> Когда у каждого по три карты, сдающий открывает следующую карту колоды. Её масть становится козырем. Открытый джокер означает бескозырку. Каждый играет на три взятки. За ровно три начисляются 400 очков. За любой другой положительный результат начисляется по 20 очков за взятку.</li>
+<li><b>Парад слонов.</b> Когда у каждого по три карты, сдающий открывает следующую карту колоды. Её масть становится козырем. Открытый джокер означает бескозырку. Каждый играет на три взятки. За ровно три начисляются 400 очков. За любой другой положительный результат начисляется по 20 очков за взятку.</li>
 <li><b>Бескозырка.</b> Все четыре раздачи играют без козыря.</li>
 <li><b>Козыри по кругу.</b> На каждой раздаче своя масть: ♥, ♣, ♦, ♠.</li></ol>
-<h3>Заказ и ход</h3><p>Закажите от 0 до 9 взяток. Последний игрок выбирает заказ так, чтобы сумма заказов отличалась от девяти. На «Слонах» заказ у всех уже равен трём.</p>
+<h3>Заказ и ход</h3><p>Закажите от 0 до 9 взяток. Последний игрок выбирает заказ так, чтобы сумма заказов отличалась от девяти. В «Параде слонов» заказ у всех уже равен трём.</p>
 <p>Давайте в масть. При её отсутствии дайте козырь, если он есть. Джокера можно сыграть всегда. Победитель взятки ходит следующим.</p>
 <h3>Джокер</h3><p>Две чёрные шестёрки играют роль джокеров. Объявите джокера старшим или младшим. При первом ходе джокером назовите масть. На старшего нужна старшая карта этой масти, на младшего годится любая. Второго джокера можно положить в обоих случаях.</p>
 <p>Из двух старших джокеров выигрывает последний. Старшего джокера, который начал взятку и заказал некозырную масть, можно перебить козырем. Младший, открывший взятку, берёт её, если никто не дал заказанную масть, козырь или старшего джокера.</p>
-<h3>Очки и штанга</h3><p>Точный заказ приносит 50 очков плюс 50 за взятку, точный заказ всех девяти — 900. При промахе начисляется по 10 очков за взятку, на «Слонах» — по 20. Положительный заказ с нулём взяток даёт штангу −500. На «Слонах» действует штраф, выбранный перед партией.</p></div></dialog>
+<h3>Очки и штанга</h3><p>Точный заказ приносит 50 очков плюс 50 за взятку, точный заказ всех девяти — 900. При промахе начисляется по 10 очков за взятку, в «Параде слонов» — по 20. Положительный заказ с нулём взяток даёт штангу −500. В «Параде слонов» действует штраф, выбранный перед партией.</p></div></dialog>
 <dialog id="restart-dialog" aria-labelledby="restart-title"><div class="modal-head"><h2 id="restart-title">Начать новую партию?</h2></div><p>Текущая партия и её счёт будут сброшены.</p><div class="dialog-actions"><button type="button" data-close>Отмена</button><button id="confirm" type="button" class="gold-button">Новая игра</button></div></dialog>
 <dialog id="sheet" class="notebook" aria-labelledby="sheet-title"><div class="modal-head"><h2 id="sheet-title">Лист счёта</h2><button class="close" type="button" data-close aria-label="Закрыть лист счёта"><svg><use href="#i-close"/></svg></button></div><p id="sheet-round"></p><div class="score-scroll"><table id="history"><thead><tr><th scope="col">Раздача</th></tr></thead></table></div><div id="score"><h3>Текущая сдача</h3><div class="score-scroll"><table><thead><tr><th>Игрок</th><th>Заказ</th><th>Взято</th><th>Очки</th><th>Всего</th></tr></thead><tbody id="results"></tbody></table></div></div><p id="penalty-note"></p><details class="lottery-log"><summary>Ход жеребьёвки</summary><ol id="lottery-record"></ol></details></dialog>
 <dialog id="last-dialog" aria-labelledby="last-title"><div class="modal-head"><h2 id="last-title">Последняя взятка</h2><button class="close" type="button" data-close aria-label="Закрыть последнюю взятку"><svg><use href="#i-close"/></svg></button></div><div id="last-cards"></div><p id="last-winner"></p></dialog>
-<script src="engine.js"></script><script src="cards.js"></script><script src="motion.js"></script><script src="app.js"></script>
+<script src="engine.js"></script><script src="back-art.js?v=0.2.0"></script><script src="cards.js?v=0.2.0"></script><script src="motion.js"></script><script src="app.js?v=0.2.0"></script>
 </body>
 </html>

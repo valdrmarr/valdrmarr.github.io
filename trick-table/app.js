@@ -5,7 +5,7 @@ const names = ["Вы", "Диод", "Айрон", "Тостер"];
 const signs = ["♠", "♥", "♣", "♦"];
 const suits = ["пики", "червы", "трефы", "бубны"];
 const rankWords = {11:"валет", 12:"дама", 13:"король", 14:"туз"};
-const sets = ["Показ козыря", "Выбор козыря", "Слоны", "Бескозырка", "Козыри по кругу"];
+const sets = ["Показ козыря", "Выбор козыря", "Парад слонов", "Бескозырка", "Козыри по кругу"];
 const phases = {
   lottery:"Тянем до первого туза", deal:"Раздача карт", trump:"Открываем козырь",
   bid:"Заказ взяток", play:"Розыгрыш взятки", trick:"Взятка сыграна", score:"Подсчёт очков"
@@ -58,7 +58,7 @@ function enterGame() {
   $("setup").hidden = true;
   $("game").hidden = false;
   $("restart").hidden = false;
-  $("penalty-note").textContent = state.penalty === 500 ? "Штанга −500 во всех пульках." : "Штанга −500. На «Слонах» −1000.";
+  $("penalty-note").textContent = state.penalty === 500 ? "Штанга −500 во всех пульках." : "Штанга −500. В «Параде слонов» −1000.";
   historySize = -1;
 }
 function lobby() {
@@ -429,14 +429,11 @@ document.querySelectorAll('input[name="penalty"]').forEach(r => r.onchange = () 
 });
 document.addEventListener("visibilitychange",scheduleAdvance);
 names.forEach(name => { const h = make("th","",name); h.scope = "col"; $("history").tHead.rows[0].append(h); });
-const hero = $("jester-art");
-hero.addEventListener("error", () => {
-  const cards = make("div", "hero-cards");
-  cards.setAttribute("aria-hidden", "true");
-  cards.append(TableCards.back(),face({id:"lobby-ace",suit:0,rank:14}),face({id:"lobby-joker",suit:-1,rank:15}));
-  hero.replaceWith(cards);
-}, {once:true});
-hero.src = "art/jester.webp";
+$("lobby-deck").append(
+  TableCards.back(),
+  face({id:"lobby-king", suit:0, rank:13}),
+  face({id:"lobby-queen", suit:1, rank:12})
+);
 document.querySelector("[data-deck]").append(TableCards.back());
 setupSeats();
 state = readSave();
