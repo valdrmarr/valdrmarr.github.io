@@ -2,139 +2,63 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#f6f2e7">
-<title>Стол взяток</title>
-<style>
-:root{color-scheme:light;--paper:#f6f2e7;--ink:#172e29;--muted:#51635a;--edge:#d1d1bf;--forest:#163d34;--gold:#ffdf92;--red:#a02f3e;--serif:"PT Serif",Georgia,serif;--sans:"Inter","Segoe UI",system-ui,sans-serif;font:16px/1.45 var(--sans);color:var(--ink);background:var(--paper)}
-*{box-sizing:border-box}
-body{margin:0}
-main{width:min(100%,840px);margin:0 auto;padding:18px clamp(12px,3vw,26px) 28px}
-button,select{font:inherit;color:inherit}
-button,select,summary{cursor:pointer;touch-action:manipulation}
-button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #c48222;outline-offset:3px}
-button{min-height:44px;background:white;border:1px solid var(--edge);border-radius:8px;padding:8px 12px;font-weight:650}
-button:disabled{cursor:default}
-h1,h2,p{margin:0}
-h1{font:600 clamp(2.15rem,6.6vw,3.8rem)/1.02 var(--serif);letter-spacing:-.055em}
-h2{font-size:1.04rem}
-.top,.panel-head,.table-head,.hand-title,.tools,.top-actions{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.top{border-bottom:1px solid var(--edge);padding-bottom:14px}
-.top-actions{gap:4px}
-.quiet{background:transparent;border-color:transparent;padding-inline:8px;font-size:.88rem;text-decoration:underline;text-underline-offset:4px}
-.tools{flex-wrap:wrap;margin:12px 0}
-.tools label{display:flex;align-items:center;gap:8px;font-size:.88rem;color:var(--muted)}
-select{min-height:40px;padding:5px 5px;background:var(--paper);border:0;border-bottom:1px solid #89978c;font-weight:650;color:var(--ink);border-radius:0}
-#restart{font-size:.88rem;min-height:40px;background:transparent}
-.felt{border-radius:20px;overflow:hidden;background:radial-gradient(ellipse at 50% 35%,#326451,#1b493d 60%,#143c33);color:#f5f2e4;box-shadow:0 6px 18px #202a2014}
-.table-head{background:#102e27a8;padding:11px clamp(12px,2.4vw,22px);font-size:.91rem;flex-wrap:wrap;gap:3px 12px}
-.trump{color:var(--gold);font-weight:750}
-.felt-body{padding:6px clamp(8px,2vw,20px) 10px}
-#seats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-areas:". north ." "west . east" ". south .";gap:0 6px;width:min(100%,520px);margin:auto;text-align:center}
-.seat{min-width:0;display:grid;justify-items:center;align-content:start;gap:2px;padding:3px 4px;border:1px solid transparent;border-radius:12px}
-.seat:nth-child(1){grid-area:south}
-.seat:nth-child(2){grid-area:west}
-.seat:nth-child(3){grid-area:north}
-.seat:nth-child(4){grid-area:east}
-.seat.active{background:#102e27a8;border-color:#ffdc88}
-.seat strong{font-size:.86rem}
-.seat small{font-size:.75rem;color:#c9dccf}
-.seat .slot{margin-top:4px;display:grid;place-items:center;position:relative;width:52px;height:63px;border:1px dashed #aec8a65e;border-radius:6px;color:#c8d3c8}
-.slot .card{width:53px;height:65px;min-height:0}
-.seat .winner{outline:2px solid #ffdc88;outline-offset:2px}
-.caption{font-size:.72rem;color:var(--gold)}
-.caption:empty{display:none}
-.joker-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:6px;width:100%}
-.joker-suit{display:grid;gap:4px;text-align:center}
-.joker-suit strong{font-size:.83rem;color:var(--muted)}
-.score-scroll{overflow:auto}
-#score-sheet table{min-width:460px}
-#score-sheet th:not(:first-child),#score-sheet td:not(:first-child){text-align:center}
-#score-sheet tbody th[scope="row"]{color:var(--ink);font-weight:500}
-#score-sheet tbody th[scope="rowgroup"]{padding-top:12px;color:var(--ink);background:#eeeadd}
-#score-sheet td small{display:block;color:var(--muted)}
-.hand{padding:12px clamp(12px,2.4vw,22px) 16px;border-top:1px solid #ddf5d733;background:#122e282e}
-.hand-title{align-items:baseline;color:#f5f2e4}
-.hand-title small{font-size:.8rem;color:#c8dacf}
-#hand{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:8px;min-height:66px}
-.card{display:inline-flex;flex-direction:column;justify-content:space-between;align-items:flex-start;color:#172e2a;background:#fff9e8;border:1px solid #e6decb;border-radius:6px;padding:4px 6px;font:700 1.08rem/1 var(--serif);letter-spacing:-.035em;min-height:0;width:clamp(43px,8.5vw,63px);height:clamp(65px,12vw,87px);box-shadow:0 2px 3px #001c1a30}
-.card .suit{align-self:flex-end;font:normal 1.57rem/1 Georgia,serif}
-.card.red{color:var(--red)}
-.card.joker{background:#ffdf92;color:#593221}
-.card.joker .suit{font-size:1.28rem}
-.card.illegal{opacity:.42}
-.card.available:hover,.card.selected{outline:2px solid var(--gold);outline-offset:2px;transform:translateY(-2px)}
-.panel{padding:15px 2px 14px;border-bottom:1px solid var(--edge)}
-#hint{font-size:.86rem;color:var(--muted);margin:3px 0}
-#actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}
-#actions:empty{margin:0}
-#actions button{min-width:44px}
-#actions .primary{background:var(--forest);color:#fff8df;border-color:var(--forest)}
-details{margin-top:10px}
-summary{font-weight:700;min-height:42px;padding:9px 0}
-table{width:100%;border-collapse:collapse;font-size:.91rem}
-th,td{text-align:right;border-bottom:1px solid var(--edge);padding:7px 4px;font-variant-numeric:tabular-nums}
-th:first-child,td:first-child{text-align:left}
-th{font-size:.8rem;color:var(--muted)}
-dialog{background:var(--paper);color:var(--ink);border:1px solid var(--edge);border-radius:14px;width:min(94vw,480px);max-height:84dvh;padding:18px 20px;box-shadow:0 12px 48px #13281f50}
-dialog::backdrop{background:#0b241dcc}
-dialog h2{font:600 1.65rem var(--serif)}
-dialog p{margin:10px 0}
-dialog h3{margin:13px 0 0;font-size:1rem}
-dialog .dialog-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
-#bonus-info:empty{display:none}
-#bonus-info{font-size:.83rem;color:var(--muted);margin-top:6px}
-@media(min-width:650px){main{padding-top:24px}.seat strong{font-size:1rem}}
-@media(max-height:550px) and (orientation:landscape){
-  main{padding-block:6px}.top{padding-bottom:4px}h1{font-size:1.65rem}.tools{margin:4px 0}
-  .table-head,.panel,.hand{padding-block:4px}.hand-title{display:none}#hand{margin-top:0;min-height:52px}
-  #seats{grid-template-areas:"west north east" ". south ."}
-  .seat .slot,.slot .card,#hand .card{width:39px;height:49px}.card .suit{font-size:1.2rem}
-}
-@media(max-width:375px){main{padding-inline:9px}.top{gap:4px}.tools,.tools label{gap:4px}.seat strong{font-size:.79rem}.table-head{font-size:.82rem}}
-@media(prefers-reduced-motion:no-preference){.card.available{transition:transform .12s}}
-[hidden]{display:none!important}
-.setup{margin-top:24px;padding:clamp(18px,4vw,36px);border-radius:18px;background:var(--forest);color:#fff9e8}
-.setup h2{font:600 clamp(1.7rem,5vw,2.4rem) var(--serif)}
-.setup p{margin:4px 0 16px}
-.setup fieldset{margin:0;padding:0;border:0}
-.setup legend{font-weight:700;margin-bottom:6px}
-.setup label{display:flex;align-items:center;gap:8px;cursor:pointer;min-height:44px}
-.setup input{width:18px;height:18px;accent-color:#ffdf92}
-.setup button{margin-top:14px;background:var(--gold);color:var(--ink);border:0}
-.tools p{font-size:.87rem;color:var(--muted)}
-.draws{font-size:.85rem;line-height:1.55;margin:6px 0;max-height:9em;overflow:auto}
-.draws ol{margin:0;padding:0 0 0 1.8rem;columns:2;column-gap:2rem}
-.draws li{break-inside:avoid}
-</style>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101b18">
+<title>Джокер · Стол взяток</title>
+<link rel="stylesheet" href="table.css">
+<link rel="stylesheet" href="cards.css">
 </head>
 <body>
+<svg aria-hidden="true" class="icons" xmlns="http://www.w3.org/2000/svg"><defs>
+<symbol id="i-mark" viewBox="0 0 32 32"><path fill="currentColor" stroke="none" d="M16 1 29 14c6 8-4 16-11 9l2.5 6h-9l2.5-6C7 30-3 22 3 14Z"/><path d="m11 16 5-6 5 6-5 5Z" fill="#204036" stroke="none"/></symbol>
+<symbol id="i-rules" viewBox="0 0 24 24"><path d="M3 5.5c3-1.6 6-1.6 9 .5 3-2.1 6-2.1 9-.5v13c-3-1.4-6-1.4-9 .7-3-2.1-6-2.1-9-.7zM12 6v13"/></symbol>
+<symbol id="i-sheet" viewBox="0 0 24 24"><path d="M6 3.5h11.5l2 2V21H6zM9 8h7M9 12h7M9 16h4M4 6h3M4 10h3M4 14h3M4 18h3"/></symbol>
+<symbol id="i-trick" viewBox="0 0 24 24"><path d="m6 5 8-2 2 4M5 8l-2 1 3 12 4-1"/><rect x="9" y="7" width="11" height="14" rx="1.5"/><path d="m14.5 11 2.5 3-2.5 3-2.5-3z"/></symbol>
+<symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
+<symbol id="i-back" viewBox="0 0 24 24"><path d="M20 12H5m6-6-6 6 6 6"/></symbol>
+<symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+</defs></svg>
 <main>
-<header class="top"><h1>Стол взяток</h1><button id="rules-open" class="quiet" type="button">Правила</button></header>
-<section id="setup" class="setup" aria-labelledby="setup-title">
-<h2 id="setup-title">Партия на пять пулек</h2><p>Четыре игрока · 20 раздач · по 9 карт</p>
-<fieldset><legend>Как считаем штангу?</legend>
-<label><input name="penalty" type="radio" value="500" checked>−500 во всех пульках</label>
-<label><input name="penalty" type="radio" value="1000">−500 обычно, −1000 на «Слонах»</label>
-</fieldset><button type="button" id="start">Начать жеребьёвку</button>
+<header class="top">
+  <div class="brand"><svg class="brand-symbol" aria-hidden="true"><use href="#i-mark"/></svg><span>Джокер</span></div>
+  <div class="nav-group"><button id="restart" class="nav-button" type="button" hidden><svg><use href="#i-back"/></svg><span>В лобби</span></button><button id="rules-open" class="nav-button" type="button"><svg><use href="#i-rules"/></svg>Правила</button></div>
+</header>
+<section id="setup" class="lobby" aria-labelledby="setup-title">
+  <div class="lobby-art" aria-hidden="true"><div class="engraved-ring"></div><img id="jester-art" alt=""></div>
+  <div class="lobby-content">
+    <div class="eyebrow"><span class="lit-dot"></span> Игра с ботами</div>
+    <h1 id="setup-title">Джокер</h1>
+    <p class="lobby-format">Пять пулек</p>
+    <div class="match-facts"><span><b>4</b> игрока</span><span><b>20</b> раздач</span><span>по <b>9</b> карт</span></div>
+    <fieldset class="penalties"><legend>Штраф за штангу</legend>
+      <label><input name="penalty" type="radio" value="500" checked><span><strong>−500</strong><small>Во всех пульках</small></span></label>
+      <label><input name="penalty" type="radio" value="1000"><span><strong>−1000</strong><small>На «Слонах»<sup>*</sup></small></span></label>
+    </fieldset>
+    <p id="penalty-help" hidden>В остальных пульках штраф −500.</p>
+    <div class="lobby-cta"><button type="button" id="start" class="gold-button">Новая игра <svg><use href="#i-arrow"/></svg></button><button type="button" id="continue" class="continue" hidden>Продолжить</button></div>
+  </div>
 </section>
-<div id="game" hidden>
-<div class="tools"><p id="penalty-note"></p><button id="restart" type="button">Новая партия</button></div><section class="felt" aria-label="Игровой стол">
-<div class="table-head"><strong id="round"></strong><span class="trump" id="trump"></span></div>
-<div class="felt-body"><div id="seats"></div></div>
-<div id="player-hand" class="hand"><div class="hand-title"><h2>Ваша рука</h2><small id="hand-count"></small></div><div id="hand"></div></div>
+<section id="game" hidden aria-label="Игровой стол">
+  <div class="game-shell">
+    <div class="felt-body">
+      <div class="table-info"><span id="set-number" class="set-number"></span><strong id="round"></strong><small id="round-count"></small></div>
+      <div id="trump-hud" class="trump-hud"><span id="trump"></span><div id="indicator" data-indicator></div></div>
+      <div class="table-stamp" aria-hidden="true"><span>♠</span></div>
+      <div data-deck aria-hidden="true"></div>
+      <div id="seats"></div>
+      <div id="player-hand" class="hand" aria-label="Ваша рука"><div id="hand"></div><span id="hand-count" class="sr"></span></div>
+      <div id="decision" class="decision" hidden>
+        <div class="decision-head"><h2 id="decision-title"></h2><p id="decision-hint"></p></div>
+        <div id="actions"></div>
+      </div>
+      <div class="table-tools"><button id="sheet-open" type="button" title="Лист счёта" aria-label="Лист счёта"><svg><use href="#i-sheet"/></svg><span>Лист счёта</span></button><button id="last-open" type="button" title="Последняя взятка" aria-label="Последняя взятка"><svg><use href="#i-trick"/></svg><span>Взятка</span></button></div>
+    </div>
+    <footer class="status-dock"><i class="turn-dot" aria-hidden="true"></i><div aria-live="polite" aria-atomic="true"><strong id="status"></strong><span id="hint"></span></div><div id="dock-actions"></div></footer>
+  </div>
 </section>
-<section class="panel" aria-labelledby="status"><div aria-live="polite" aria-atomic="true"><h2 id="status">Загрузка стола…</h2><p id="hint"></p></div><div id="actions"></div><details id="lottery-log" hidden><summary>Порядок вытянутых карт</summary><div class="draws"><ol id="draws"></ol></div></details>
-<noscript>Для игры откройте этот файл в браузере с включённым JavaScript.</noscript></section>
-<details id="score"><summary>Счёт партии</summary>
-<table><thead><tr><th>Игрок</th><th>Заказ</th><th>Взято</th><th>За сдачу</th><th>Всего</th></tr></thead><tbody id="results"></tbody></table></details>
-<details id="score-sheet" hidden><summary>Лист счёта</summary>
-<div class="score-scroll" role="region" aria-label="Лист счёта по раздачам" tabindex="0">
-<table id="history"><thead><tr><th scope="col">Раздача</th></tr></thead></table>
-</div></details></div>
+<noscript>Для игры включите JavaScript в браузере.</noscript>
 </main>
-<dialog id="rules"><div class="panel-head"><h2>Правила</h2><button id="rules-close" type="button">Закрыть</button></div>
-<h3>Пять пулек</h3><p>В каждой по четыре раздачи, всегда по девять карт. Перед партией тянут карты до первого туза. Получивший его сдаёт и заказывает последним. Затем сдающий меняется по часовой стрелке.</p>
+<dialog id="rules" aria-labelledby="rules-title"><div class="modal-head"><h2 id="rules-title">Правила игры</h2><button class="close" type="button" data-close aria-label="Закрыть правила"><svg><use href="#i-close"/></svg></button></div><div class="rule-copy"><h3>Пять пулек</h3><p>В каждой по четыре раздачи, всегда по девять карт. Перед партией тянут карты до первого туза. Получивший его сдаёт и заказывает последним. Затем сдающий меняется по часовой стрелке.</p>
 <ol><li><b>Показ козыря.</b> Когда у каждого по три карты, вскрывается карта козыря. Джокер означает игру без козыря. Затем всем досдают ещё по шесть.</li>
 <li><b>Выбор козыря.</b> Игрок слева от сдающего по первым трём картам называет одну из четырёх мастей. Вариант «без козыря» исключён.</li>
 <li><b>Слоны.</b> Когда у каждого по три карты, сдающий открывает следующую карту колоды. Её масть становится козырем. Открытый джокер означает бескозырку. Каждый играет на три взятки. За ровно три начисляются 400 очков. За любой другой положительный результат начисляется по 20 очков за взятку.</li>
@@ -144,341 +68,10 @@ dialog .dialog-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:
 <p>Давайте в масть. При её отсутствии дайте козырь, если он есть. Джокера можно сыграть всегда. Победитель взятки ходит следующим.</p>
 <h3>Джокер</h3><p>Две чёрные шестёрки играют роль джокеров. Объявите джокера старшим или младшим. При первом ходе джокером назовите масть. На старшего нужна старшая карта этой масти, на младшего годится любая. Второго джокера можно положить в обоих случаях.</p>
 <p>Из двух старших джокеров выигрывает последний. Старшего джокера, который начал взятку и заказал некозырную масть, можно перебить козырем. Младший, открывший взятку, берёт её, если никто не дал заказанную масть, козырь или старшего джокера.</p>
-<h3>Очки и штанга</h3><p>Точный заказ приносит 50 очков плюс 50 за взятку, точный заказ всех девяти — 900. При промахе начисляется по 10 очков за взятку, на «Слонах» — по 20. Положительный заказ с нулём взяток даёт штангу −500. На «Слонах» действует штраф, выбранный перед партией.</p></dialog><dialog id="restart-dialog"><h2>Начать новую партию?</h2><p>Очки текущей партии будут сброшены.</p><div class="dialog-actions"><button id="cancel" type="button">Продолжить игру</button><button id="confirm" type="button">Начать новую</button></div></dialog>
-<script src="engine.js"></script>
-<script>
-"use strict";
-const $ = id => document.getElementById(id);
-const names = ["Вы", "Янтарь", "Мята", "Кремень"];
-const signs = ["♠", "♥", "♣", "♦"];
-const suits = ["пики", "червы", "трефы", "бубны"];
-const rankNames = {11:"В", 12:"Д", 13:"К", 14:"Т"};
-const rankWords = {11:"валет", 12:"дама", 13:"король", 14:"туз"};
-const saveKey = "trick-table.match.v1";
-const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-const frameDelay = {lottery: 95, deal: 23, trump: 150, bid: 160, play: 190};
-const frameStatus = {
-  lottery: "Тянем карты до первого туза",
-  deal: "Раздача карт",
-  trump: "Определяем козырь",
-  bid: "Соперники заказывают взятки",
-  play: "Розыгрыш взятки"
-};
-let state;
-let pendingJoker = null;
-let playingFrames = false;
-let scoreCache = null;
-const setNames = ["Показ козыря", "Выбор козыря", "Слоны", "Бескозырка", "Козыри по кругу"];
-
-function cardLabel(card) {
-  return card.suit === -1 ? "Джокер" : (rankWords[card.rank] || card.rank) + ", " + suits[card.suit];
-}
-function cardView(card, clickable) {
-  const view = document.createElement(clickable ? "button" : "span");
-  view.className = "card";
-  view.setAttribute("aria-label", cardLabel(card));
-  if (clickable) view.type = "button";
-  if (card.suit === 1 || card.suit === 3) view.classList.add("red");
-  if (card.suit === -1) view.classList.add("joker");
-  const rank = document.createElement("span");
-  rank.textContent = card.suit === -1 ? "Дж" : rankNames[card.rank] || card.rank;
-  const suit = document.createElement("span");
-  suit.className = "suit";
-  suit.textContent = card.suit === -1 ? "✦" : signs[card.suit];
-  view.append(rank, suit);
-  return view;
-}
-function action(text, click, primary = false, container = $("actions")) {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.textContent = text;
-  if (primary) button.className = "primary";
-  button.onclick = click;
-  container.append(button);
-  return button;
-}
-function displayStatus(title, hint = "") {
-  const status = $("status");
-  const description = $("hint");
-  if (status.textContent !== title) status.textContent = title;
-  if (description.textContent !== hint) description.textContent = hint;
-}
-function cardCountText(count) {
-  if (count === 1) return "1 карта";
-  if (count >= 2 && count <= 4) return count + " карты";
-  return count + " карт";
-}
-function setup() {
-  pendingJoker = null;
-  state = null;
-  $("setup").hidden = false;
-  $("game").hidden = true;
-  $("score").open = false;
-  $("score-sheet").open = false;
-  scoreCache = null;
-  try { localStorage.removeItem(saveKey); } catch {}
-}
-function showGame() {
-  pendingJoker = null;
-  $("setup").hidden = true;
-  $("game").hidden = false;
-  $("penalty-note").textContent = state.penalty === 500 ? "Штанга −500 во всех пульках" : "Штанга −500 · на «Слонах» −1000";
-  $("draws").replaceChildren(...state.lottery.map(({seat, card}) => {
-    const li = document.createElement("li");
-    li.textContent = names[seat] + " · " + cardLabel(card);
-    return li;
-  }));
-  $("lottery-log").open = false;
-}
-function start() {
-  const penalty = Number(document.querySelector('input[name="penalty"]:checked').value);
-  state = JokerGame.create(penalty);
-  showGame();
-  playTimeline();
-}
-function resumeGame() {
-  try {
-    const saved = localStorage.getItem(saveKey);
-    if (!saved) return false;
-    state = JokerGame.restore(JSON.parse(saved));
-  } catch {
-    return false;
-  }
-  showGame();
-  render();
-  return true;
-}
-async function playTimeline() {
-  const frames = JokerGame.takeTimeline(state);
-  try { localStorage.setItem(saveKey, JSON.stringify(state)); } catch {}
-  playingFrames = true;
-  if (!reducedMotion.matches) {
-    $("actions").replaceChildren();
-    $("restart").disabled = true;
-    for (const event of frames) {
-      if (reducedMotion.matches) break;
-      const delay = frameDelay[event.type];
-      if (!delay) continue;
-      displayStatus(frameStatus[event.type]);
-      render(event.state, event.seat, event);
-      await new Promise(resolve => setTimeout(resolve, delay));
-    }
-  }
-  playingFrames = false;
-  $("restart").disabled = false;
-  render();
-}
-function takeAction(fn) {
-  if (playingFrames) return;
-  pendingJoker = null;
-  fn();
-  playTimeline();
-}
-function choose(card) {
-  if (card.suit === -1) {
-    pendingJoker = {card};
-    render();
-  } else takeAction(() => JokerGame.play(state, card.id));
-}
-function jokerActions() {
-  const {card} = pendingJoker;
-  if (state.trick.length) {
-    displayStatus("Каким сыграть джокера?");
-    action("Старшим", () => takeAction(() => JokerGame.play(state, card.id, "high")), true);
-    action("Младшим", () => takeAction(() => JokerGame.play(state, card.id, "low")), true);
-  } else {
-    displayStatus("Ход джокером", "Выберите масть и объявление.");
-    const options = document.createElement("div");
-    options.className = "joker-options";
-    signs.forEach((sign, suit) => {
-      const group = document.createElement("div");
-      group.className = "joker-suit";
-      const label = document.createElement("strong");
-      label.textContent = sign + " " + suits[suit];
-      group.append(label);
-      for (const [mode, text] of [["high", "Хочу высший"], ["low", "Берёт высшая"]]) {
-        const button = action(text, () => takeAction(() => JokerGame.play(state, card.id, mode, suit)), true, group);
-        button.setAttribute("aria-label", text + " · " + suits[suit]);
-      }
-      options.append(group);
-    });
-    $("actions").append(options);
-  }
-  action("Назад", () => {
-    pendingJoker = null;
-    render();
-  });
-}
-function renderActions() {
-  $("actions").replaceChildren();
-  if (pendingJoker) {
-    jokerActions();
-  } else if (state.phase === "lottery") {
-    const ace = state.lottery[state.lottery.length - 1].card;
-    const dealer = state.dealer === 0 ? "Вы сдаёте карты и заказываете взятки последним." : "Первым сдаёт и последним заказывает " + names[state.dealer] + ".";
-    displayStatus("Первый туз · " + signs[ace.suit] + " " + suits[ace.suit], dealer);
-    action("Начать первую раздачу", () => takeAction(() => JokerGame.next(state)), true);
-  } else if (state.phase === "reveal") {
-    if (state.indicator) {
-      displayStatus("Открыта карта козыря", cardLabel(state.indicator) + ". " + (state.trump === null ? "Раздача без козыря." : "Козырь — " + suits[state.trump] + "."));
-    } else {
-      displayStatus(names[state.chooser] + " выбирает " + suits[state.trump], "Козырь определён по первым трём картам.");
-    }
-    action("Досдать по 6 карт", () => takeAction(() => JokerGame.next(state)), true);
-  } else if (state.phase === "trump") {
-    displayStatus("Выберите козырь", "Вы ходите за сдающим. Выберите масть по своим первым трём картам.");
-    signs.forEach((sign, suit) => action(sign + " " + suits[suit], () => takeAction(() => JokerGame.chooseTrump(state, suit)), true));
-  } else if (state.phase === "bid") {
-    const choices = JokerGame.legalBids(state);
-    const missing = Array.from({length:state.count + 1}, (_, i) => i).find(bid => !choices.includes(bid));
-    const label = missing === undefined ? "Посмотрите карты и выберите число от 0 до " + state.count + "." : "Вы сдаёте. Заказ " + missing + " запрещён, поскольку сумма заказов совпала бы с числом взяток.";
-    displayStatus("Сколько взяток закажете?", label);
-    choices.forEach(bid => action(String(bid), () => takeAction(() => JokerGame.bid(state, bid)), true));
-  } else if (state.phase === "play") {
-    const first = state.trick[0];
-    let hint = "Вы открываете взятку. Нажмите на карту в руке.";
-    if (first) {
-      const suit = first.card.suit === -1 ? first.suit : first.card.suit;
-      hint = "Масть хода — " + suits[suit] + ". Нажмите на доступную карту.";
-      if (first.card.suit === -1 && first.mode === "high") hint = "Заказана старшая карта масти " + suits[suit] + ". Нажмите на доступную карту.";
-    }
-    displayStatus("Ваш ход", hint);
-  } else if (state.phase === "trick") {
-    const last = state.players[0].hand.length === 0;
-    displayStatus(state.winner === 0 ? "Вы взяли взятку" : "Взятку берёт " + names[state.winner], last ? "Все карты этой сдачи сыграны." : "");
-    action(last ? "Посчитать очки" : "Следующая взятка", () => takeAction(() => JokerGame.next(state)), true);
-  } else if (state.phase === "round") {
-    displayStatus("Сдача завершена", "Ваш результат за сдачу: " + state.players[0].delta + " очк.");
-    action(state.round % 4 === 3 ? "Следующая пулька" : "Следующая раздача", () => takeAction(() => JokerGame.next(state)), true);
-  } else if (state.phase === "end") {
-    const best = Math.max(...state.players.map(p => p.points));
-    const winners = names.filter((_, i) => state.players[i].points === best);
-    displayStatus(winners.length > 1 ? "Ничья" : winners[0] === names[0] ? "Вы победили" : "Победитель — " + winners[0], winners.join(", ") + " · " + best + " очк.");
-    action("Сыграть ещё", setup, true);
-  }
-}
-function renderHistory(history) {
-  if (scoreCache === history.length) return;
-  scoreCache = history.length;
-  const table = $("history");
-  while (table.tBodies.length) table.removeChild(table.tBodies[0]);
-  let group;
-  for (const deal of history) {
-    if (deal.round % 4 === 0) {
-      group = table.createTBody();
-      const heading = document.createElement("th");
-      heading.scope = "rowgroup";
-      heading.colSpan = names.length + 1;
-      heading.textContent = "Пулька " + deal.set + " · " + setNames[deal.set - 1];
-      group.insertRow().append(heading);
-    }
-    const row = group.insertRow();
-    const label = document.createElement("th");
-    label.scope = "row";
-    label.textContent = (deal.round % 4 + 1) + "/4 · " + (deal.trump === null ? "Без козыря" : signs[deal.trump] + " " + suits[deal.trump]);
-    row.append(label);
-    for (const player of deal.players) {
-      const cell = row.insertCell();
-      const details = document.createElement("small");
-      const delta = player.delta > 0 ? "+" + player.delta : String(player.delta);
-      cell.textContent = delta.replace("-", "−");
-      details.textContent = "Заказ " + player.bid + " · взято " + player.won;
-      cell.append(details);
-    }
-  }
-}
-function render(viewState = state, actor, event) {
-  const lottery = viewState.phase === "lottery";
-  const turn = event ? actor : viewState.turn;
-  $("lottery-log").hidden = !lottery || playingFrames;
-  $("player-hand").hidden = lottery;
-  $("score").hidden = lottery;
-  $("score-sheet").hidden = viewState.history.length === 0;
-  $("round").textContent = lottery ? "Жеребьёвка на туза" : "Пулька " + viewState.set + " · " + setNames[viewState.set - 1] + " · раздача " + (viewState.round % 4 + 1) + "/4";
-  const awaitingTrump = viewState.phase === "trump" || event?.type === "deal" && !viewState.indicator && viewState.set <= 3 && viewState.trump === null;
-  $("trump").textContent = lottery ? "" : awaitingTrump ? "Выбор масти" : viewState.trump === null ? "Без козыря" : "Козырь " + signs[viewState.trump] + " " + suits[viewState.trump];
-  $("trump").title = viewState.indicator ? "Открытая карта — " + cardLabel(viewState.indicator) : "";
-  $("seats").replaceChildren();
-  $("results").replaceChildren();
-  viewState.players.forEach((p, index) => {
-    const seat = document.createElement("div");
-    seat.className = "seat";
-    seat.classList.toggle("active", index === turn);
-    const name = document.createElement("strong");
-    name.textContent = names[index];
-    const summary = document.createElement("small");
-    summary.textContent = lottery
-      ? (index === viewState.dealer ? "Сдающий" : "")
-      : p.bid === null ? cardCountText(p.hand.length) : p.won + " / " + p.bid + " взяток";
-    const slot = document.createElement("div");
-    slot.className = "slot";
-    const played = viewState.trick.find(entry => entry.seat === index);
-    const caption = document.createElement("span");
-    caption.className = "caption";
-    if (lottery) {
-      const drawn = viewState.lottery.filter(entry => entry.seat === index).pop();
-      if (drawn) slot.append(cardView(drawn.card, false));
-      if (index === viewState.dealer) slot.classList.add("winner");
-    } else if (played) {
-      slot.append(cardView(played.card, false));
-      if (played.card.suit === -1) {
-        caption.textContent = played.suit === null
-          ? (played.mode === "high" ? "Старший" : "Младший")
-          : (played.mode === "high" ? "Хочу высший " : "Берёт высшая ") + signs[played.suit];
-      }
-      if (viewState.phase === "trick" && viewState.winner === index) slot.classList.add("winner");
-    }
-    seat.append(name, summary, slot, caption);
-    $("seats").append(seat);
-    const row = document.createElement("tr");
-    const scored = viewState.phase === "round" || viewState.phase === "end";
-    for (const value of [names[index], p.bid ?? "—", p.won, scored ? p.delta : "—", p.points]) {
-      const cell = document.createElement("td");
-      cell.textContent = value;
-      row.append(cell);
-    }
-    $("results").append(row);
-  });
-  if (!playingFrames) {
-    renderHistory(viewState.history);
-    if (viewState.phase === "end" || viewState.phase === "round") $("score").open = true;
-    if (viewState.phase === "end") $("score-sheet").open = true;
-  }
-  const hand = viewState.players[0].hand;
-  $("hand-count").textContent = cardCountText(hand.length);
-  const legal = !playingFrames && viewState.phase === "play" ? JokerGame.legalCards(viewState).map(card => card.id) : [];
-  $("hand").replaceChildren(...hand.map(card => {
-    const playable = legal.includes(card.id) && !pendingJoker;
-    const view = cardView(card, playable);
-    if (playable) {
-      view.classList.add("available");
-      view.onclick = () => choose(card);
-    } else if (pendingJoker?.card.id === card.id) view.classList.add("selected");
-    else if (viewState.phase === "play" && !playingFrames) view.classList.add("illegal");
-    return view;
-  }));
-  if (!playingFrames) renderActions();
-}
-$("start").onclick = start;
-$("restart").onclick = () => {
-  if (playingFrames) return;
-  if (state.phase === "end") setup();
-  else $("restart-dialog").showModal();
-};
-$("cancel").onclick = () => $("restart-dialog").close();
-$("confirm").onclick = () => {
-  $("restart-dialog").close();
-  setup();
-};
-$("rules-open").onclick = () => $("rules").showModal();
-$("rules-close").onclick = () => $("rules").close();
-for (const name of names) {
-  const heading = document.createElement("th");
-  heading.scope = "col";
-  heading.textContent = name;
-  $("history").tHead.rows[0].append(heading);
-}
-if (!resumeGame()) setup();
-</script>
+<h3>Очки и штанга</h3><p>Точный заказ приносит 50 очков плюс 50 за взятку, точный заказ всех девяти — 900. При промахе начисляется по 10 очков за взятку, на «Слонах» — по 20. Положительный заказ с нулём взяток даёт штангу −500. На «Слонах» действует штраф, выбранный перед партией.</p></div></dialog>
+<dialog id="restart-dialog" aria-labelledby="restart-title"><div class="modal-head"><h2 id="restart-title">Начать новую партию?</h2></div><p>Текущая партия и её счёт будут сброшены.</p><div class="dialog-actions"><button type="button" data-close>Отмена</button><button id="confirm" type="button" class="gold-button">Новая игра</button></div></dialog>
+<dialog id="sheet" class="notebook" aria-labelledby="sheet-title"><div class="modal-head"><h2 id="sheet-title">Лист счёта</h2><button class="close" type="button" data-close aria-label="Закрыть лист счёта"><svg><use href="#i-close"/></svg></button></div><p id="sheet-round"></p><div class="score-scroll"><table id="history"><thead><tr><th scope="col">Раздача</th></tr></thead></table></div><div id="score"><h3>Текущая сдача</h3><div class="score-scroll"><table><thead><tr><th>Игрок</th><th>Заказ</th><th>Взято</th><th>Очки</th><th>Всего</th></tr></thead><tbody id="results"></tbody></table></div></div><p id="penalty-note"></p><details class="lottery-log"><summary>Ход жеребьёвки</summary><ol id="lottery-record"></ol></details></dialog>
+<dialog id="last-dialog" aria-labelledby="last-title"><div class="modal-head"><h2 id="last-title">Последняя взятка</h2><button class="close" type="button" data-close aria-label="Закрыть последнюю взятку"><svg><use href="#i-close"/></svg></button></div><div id="last-cards"></div><p id="last-winner"></p></dialog>
+<script src="engine.js"></script><script src="cards.js"></script><script src="motion.js"></script><script src="app.js"></script>
 </body>
 </html>

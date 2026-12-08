@@ -1,0 +1,39 @@
+/* Keep the face in one coordinate system throughout the deal, hand and trick. */
+.card {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  vertical-align: middle;
+  width: var(--card-width, 70px);
+  height: auto;
+  aspect-ratio: 100 / 146;
+  flex: none;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  box-sizing: border-box;
+  border: 1px solid #e8dfce;
+  border-radius: 6.6% / 4.5%;
+  color: #242a2d;
+  background: linear-gradient(145deg, #fffdfa 0%, #fffef9 56%, #f5eedf 100%);
+  box-shadow: 0 1px 1px #150c0980, 0 3px 6px #170e0a40;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.card.red { color: #bc3039; }
+.card.joker { color: #963042; }
+.card.card-back { background: #f7e9d8; }
+.card-print {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  font-family: Georgia, "Times New Roman", serif;
+  letter-spacing: -.5px;
+}
