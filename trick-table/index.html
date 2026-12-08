@@ -130,7 +130,7 @@ dialog .dialog-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:
 <table><thead><tr><th>Игрок</th><th>Заказ</th><th>Взято</th><th>За сдачу</th><th>Всего</th></tr></thead><tbody id="results"></tbody></table></details>
 <details id="score-sheet" hidden><summary>Лист счёта</summary>
 <div class="score-scroll" role="region" aria-label="Лист счёта по раздачам" tabindex="0">
-<table id="history"><thead><tr><th scope="col">Раздача</th><th scope="col">Вы</th><th scope="col">Запад</th><th scope="col">Север</th><th scope="col">Восток</th></tr></thead></table>
+<table id="history"><thead><tr><th scope="col">Раздача</th></tr></thead></table>
 </div></details></div>
 </main>
 <dialog id="rules"><div class="panel-head"><h2>Правила</h2><button id="rules-close" type="button">Закрыть</button></div>
@@ -472,6 +472,12 @@ $("confirm").onclick = () => {
 };
 $("rules-open").onclick = () => $("rules").showModal();
 $("rules-close").onclick = () => $("rules").close();
+for (const name of names) {
+  const heading = document.createElement("th");
+  heading.scope = "col";
+  heading.textContent = name;
+  $("history").tHead.rows[0].append(heading);
+}
 if (!resumeGame()) setup();
 </script>
 </body>
