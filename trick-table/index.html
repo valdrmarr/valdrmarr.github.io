@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#101916">
 <title>Ирон Джокер · Стол взяток</title>
-<link rel="stylesheet" href="fonts.css?v=0.3.0">
-<link rel="stylesheet" href="table.css?v=0.3.0">
-<link rel="stylesheet" href="cards.css?v=0.3.0">
-<link rel="stylesheet" href="mode.css?v=0.3.0">
-<link rel="stylesheet" href="score-sheet.css?v=0.3.0">
-<link rel="stylesheet" href="motion.css?v=0.3.0">
+<link rel="stylesheet" href="fonts.css?v=0.3.1">
+<link rel="stylesheet" href="table.css?v=0.3.1">
+<link rel="stylesheet" href="cards.css?v=0.3.1">
+<link rel="stylesheet" href="mode.css?v=0.3.1">
+<link rel="stylesheet" href="score-sheet.css?v=0.3.1">
+<link rel="stylesheet" href="motion.css?v=0.3.1">
 </head>
 <body>
 <svg aria-hidden="true" class="icons" xmlns="http://www.w3.org/2000/svg"><defs>
@@ -39,16 +39,21 @@
     <h1 id="setup-title">Ирон Джокер</h1>
     <p class="lobby-format">Пять пулек</p>
     <div class="match-facts"><span><b>4</b> игрока</span><span><b>20</b> раздач</span><span>по <b>9</b> карт</span></div>
-    <fieldset class="format-picker"><legend>Формат партии</legend>
-      <label><input name="format" type="radio" value="solo" checked><span>Каждый за себя</span></label>
-      <label><input name="format" type="radio" value="pairs" aria-describedby="pair-help"><span>Пара на пару</span></label>
-    </fieldset>
-    <p id="pair-help" hidden>Вы и Айрон против Диода и Тостера. Побеждает пара с большей суммой очков.</p>
-    <fieldset class="penalties"><legend>Штраф за штангу</legend>
-      <label><input name="penalty" type="radio" value="500" checked><span><strong>−500</strong><small>Во всех пульках</small></span></label>
-      <label><input name="penalty" type="radio" value="1000"><span><strong>−1000</strong><small>В «Параде слонов»</small></span></label>
-    </fieldset>
-    <p id="penalty-help" hidden>В остальных пульках штраф −500.</p>
+    <details id="table-settings" class="table-settings">
+      <summary><span>Настройки стола</span><strong id="settings-summary">Каждый за себя · Штанга −500</strong><svg aria-hidden="true" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></summary>
+      <div class="settings-fields">
+        <fieldset class="format-picker"><legend>Формат партии</legend>
+          <label><input name="format" type="radio" value="solo" checked><span>Каждый за себя</span></label>
+          <label><input name="format" type="radio" value="pairs" aria-describedby="pair-help"><span>Пара на пару</span></label>
+        </fieldset>
+        <p id="pair-help" hidden>Вы и Айрон против Диода и Тостера. Побеждает пара с большей суммой очков.</p>
+        <fieldset class="penalties"><legend>Штраф за штангу</legend>
+          <label><input name="penalty" type="radio" value="500" checked><span><strong>−500</strong><small>Во всех пульках</small></span></label>
+          <label><input name="penalty" type="radio" value="1000"><span><strong>−1000</strong><small>В «Параде слонов»</small></span></label>
+        </fieldset>
+        <p id="penalty-help" hidden>В остальных пульках штраф −500.</p>
+      </div>
+    </details>
     <div class="lobby-cta"><button type="button" id="start" class="gold-button">Новая игра <svg><use href="#i-arrow"/></svg></button><button type="button" id="continue" class="continue" hidden>Продолжить</button></div>
   </div>
 </section>
@@ -69,7 +74,15 @@
       </div>
       <div class="table-tools"><button id="sheet-open" type="button" title="Лист счёта" aria-label="Лист счёта"><svg><use href="#i-sheet"/></svg><b id="sheet-total">0</b></button><button id="last-open" type="button" title="Последняя взятка" aria-label="Последняя взятка"><svg><use href="#i-trick"/></svg><span>Взятка</span></button></div>
     </div>
-    <div id="team-hud" hidden><span>Взято / заказ</span><span>Вы + Айрон <b id="team-us"></b></span><span>Диод + Тостер <b id="team-them"></b></span></div>
+    <div id="team-hud" hidden>
+      <table aria-label="Очки пар и взятки в текущей сдаче">
+        <thead><tr><th scope="col">Пары</th><th scope="col">Вы + Айрон</th><th scope="col">Диод + Тостер</th></tr></thead>
+        <tbody>
+          <tr class="team-points"><th scope="row">Очки</th><td id="team-us-points"></td><td id="team-them-points"></td></tr>
+          <tr><th scope="row">Взято / заказ</th><td id="team-us"></td><td id="team-them"></td></tr>
+        </tbody>
+      </table>
+    </div>
     <footer class="status-dock"><i class="turn-dot" aria-hidden="true"></i><div aria-live="polite" aria-atomic="true"><strong id="status"></strong><span id="hint"></span></div><div id="dock-actions"></div></footer>
   </div>
 </section>
@@ -84,10 +97,10 @@
 <h3>Заказ и ход</h3><p>Закажите от 0 до 9 взяток. Последний игрок выбирает заказ так, чтобы сумма заказов отличалась от девяти. В «Параде слонов» заказ у всех уже равен трём.</p>
 <h3>Пара на пару</h3><p>Партнёры сидят напротив. Вы играете с Айроном, Диод — с Тостером. Каждый выполняет свой заказ и получает свои очки, премии и штрафы. Под столом показано, сколько взяток пара уже взяла и сколько заказала вместе. Побеждает пара с большей суммой очков за партию. При равной сумме — ничья.</p>
 <p>Давайте в масть. При её отсутствии дайте козырь, если он есть. Джокера можно сыграть всегда. Победитель взятки ходит следующим.</p>
-<h3>Джокер</h3><p>Две чёрные шестёрки играют роль джокеров. Объявите джокера старшим или младшим. При первом ходе джокером назовите масть. На старшего нужна старшая карта этой масти, на младшего годится любая. Второго джокера можно положить в обоих случаях.</p>
-<p>Из двух старших джокеров выигрывает последний. Старшего джокера, который начал взятку и заказал некозырную масть, можно перебить козырем. Младший, открывший взятку, берёт её, если никто не дал заказанную масть, козырь или старшего джокера.</p>
+<h3>Джокер</h3><p>Две чёрные шестёрки играют роль джокеров. Выберите «Сверху» или «Снизу». Если открываете взятку джокером, укажите масть. При ходе «Сверху» игрок с этой мастью кладёт свою самую сильную карту масти, при ходе «Снизу» — любую карту масти. В обоих случаях можно сыграть вторым джокером.</p>
+<p>Из двух джокеров, сыгранных «Сверху», выигрывает последний. Если первый ход был «Сверху» с заказом некозырной масти, его можно перебить козырем. Джокер, открывший взятку «Снизу», берёт её, если никто не дал заказанную масть, козырь или джокера «Сверху».</p>
 <h3>Очки и штанга</h3><p>Точный заказ приносит 50 очков плюс 50 за взятку, точный заказ всех девяти — 900. При промахе начисляется по 10 очков за взятку, в «Параде слонов» — по 20. Положительный заказ с нулём взяток даёт штангу −500. В «Параде слонов» действует штраф, выбранный перед партией.</p>
-<h3>Премия за пульку</h3><p>Если только один игрок выполнил все четыре заказа, у каждого соперника вычёркивается лучший положительный результат этой пульки. Из равных максимумов вычёркивается первый. Если все заказы выполнили двое или больше, очки сохраняются у всех.</p>
+<h3>Премия за пульку</h3><p>Если только один игрок выполнил все четыре заказа, у каждого соперника вычёркивается самый дорогой точно выполненный заказ хотя бы на одну взятку. Из равных результатов вычёркивается первый. Пас и очки за неточный заказ сохраняются. В парной игре партнёр премианта сохраняет все записи. Если все заказы выполнили двое или больше, очки сохраняются у всех.</p>
 <label class="music-setting"><input id="music-enabled" type="checkbox"> Фоновая музыка за столом</label>
 </div></dialog>
 <dialog id="set-details" aria-labelledby="intro-title" aria-describedby="intro-rule">
@@ -100,24 +113,27 @@
     <div><h2 id="sheet-title">Лист счёта</h2><p id="sheet-round"></p></div>
     <button class="close" type="button" data-close aria-label="Закрыть лист счёта" autofocus><svg><use href="#i-close"/></svg></button>
   </div>
-  <p id="sheet-team-result"></p>
+  <section id="sheet-team-result" aria-labelledby="sheet-pairs-title" hidden>
+    <h3 id="sheet-pairs-title">Очки пар</h3>
+    <dl><div><dt>Вы + Айрон</dt><dd id="sheet-us-points"></dd></div><div><dt>Диод + Тостер</dt><dd id="sheet-them-points"></dd></div></dl>
+  </section>
   <div id="sheet-scroll" tabindex="0" role="region" aria-label="История счета по пулькам">
     <table id="history" aria-label="Заказ и очки игроков по раздачам"></table>
     <div class="sheet-notes">
-      <p>З. — заказ взяток. Итоги пульки и партии указаны в сотнях очков.</p>
+      <p>З. — заказ взяток. В строках «Итог» и «Всего» личные очки записаны в сотнях. В строке «Пары» указаны полные очки.</p>
       <details id="score"><summary>Текущая сдача</summary><div class="score-scroll"><table><thead><tr><th>Игрок</th><th>Заказ</th><th>Взято</th><th>Очки</th><th>Всего</th></tr></thead><tbody id="results"></tbody></table></div></details>
       <p id="penalty-note"></p><details class="lottery-log"><summary>Ход жеребьёвки</summary><ol id="lottery-record"></ol></details>
     </div>
   </div>
 </dialog>
 <dialog id="last-dialog" aria-labelledby="last-title"><div class="modal-head"><h2 id="last-title">Последняя взятка</h2><button class="close" type="button" data-close aria-label="Закрыть последнюю взятку"><svg><use href="#i-close"/></svg></button></div><div id="last-cards"></div><p id="last-winner"></p></dialog>
-<script src="engine.js?v=0.3.0"></script>
-<script src="back-art.js?v=0.3.0"></script>
-<script src="cards.js?v=0.3.0"></script>
-<script src="feedback.js?v=0.3.0"></script>
-<script src="motion.js?v=0.3.0"></script>
-<script src="mode.js?v=0.3.0"></script>
-<script src="score-sheet.js?v=0.3.0"></script>
-<script src="app.js?v=0.3.0"></script>
+<script src="engine.js?v=0.3.1"></script>
+<script src="back-art.js?v=0.3.1"></script>
+<script src="cards.js?v=0.3.1"></script>
+<script src="feedback.js?v=0.3.1"></script>
+<script src="motion.js?v=0.3.1"></script>
+<script src="mode.js?v=0.3.1"></script>
+<script src="score-sheet.js?v=0.3.1"></script>
+<script src="app.js?v=0.3.1"></script>
 </body>
 </html>

@@ -335,6 +335,22 @@ const JokerGame = (() => {
     return 400;
   }
 
+  function premiumCuts(deals, winner, format) {
+    const cuts = [];
+    for (let seat = 0; seat < seats; seat++) {
+      if (seat === winner || (format === "pairs" && seat === (winner + 2) % seats)) continue;
+      let best = null;
+      for (const deal of deals) {
+        const {bid, won, delta} = deal.players[seat];
+        if (bid > 0 && won === bid && delta > (best?.points ?? 0)) {
+          best = {seat, round: deal.round, points: delta};
+        }
+      }
+      if (best) cuts.push(best);
+    }
+    return cuts;
+  }
+
   // The cut belongs to the end of the set. Earlier immutable deal records keep
   // their original scores so the sheet can display exactly which one was lost.
   function settlePremium(state, lastDeal) {
@@ -346,25 +362,34 @@ const JokerGame = (() => {
     if (qualifiers.filter(Boolean).length !== 1) return;
 
     const winner = qualifiers.indexOf(true);
-    const cuts = [];
-    for (let seat = 0; seat < seats; seat++) {
-      if (seat === winner) continue;
-      let highest = 0;
-      let round = null;
-      for (const deal of deals) {
-        const score = deal.players[seat].delta;
-        if (score > highest) {
-          highest = score;
-          round = deal.round;
-        }
-      }
-      if (round !== null) {
-        cuts.push({seat, round, points: highest});
-        state.players[seat].points -= highest;
-        lastDeal.players[seat].points = state.players[seat].points;
-      }
+    const cuts = premiumCuts(deals, winner, state.format);
+    for (const {seat, points} of cuts) {
+      state.players[seat].points -= points;
+      lastDeal.players[seat].points = state.players[seat].points;
     }
     lastDeal.premium = {winner, cuts};
+  }
+
+  function restorePremiumCuts(state) {
+    // Only 0.3 and later recorded premiums. Earlier sets keep the rules under
+    // which they were played. Carry the difference through subsequent totals.
+    if (!state.history.some(deal => deal.premium)) return;
+    const corrections = Array(seats).fill(0);
+    state.history = state.history.map((deal, index, history) => {
+      if (deal.premium) {
+        const {winner, cuts: oldCuts} = deal.premium;
+        const cuts = premiumCuts(history.slice(index - 3, index + 1), winner, state.format);
+        for (const cut of oldCuts) corrections[cut.seat] += cut.points;
+        for (const cut of cuts) corrections[cut.seat] -= cut.points;
+        deal = {...deal, premium: {winner, cuts}};
+      }
+      if (!corrections.some(Boolean)) return deal;
+      const players = deal.players.map((player, seat) => ({
+        ...player, points: player.points + corrections[seat]
+      }));
+      return {...deal, players};
+    });
+    state.players.forEach((player, seat) => { player.points += corrections[seat]; });
   }
 
   function finishDeal(state) {
@@ -429,8 +454,9 @@ const JokerGame = (() => {
         state.round < 0 || state.round >= 20) {
       throw new RangeError("Invalid saved game");
     }
-    state.history.forEach(freezeRecord);
     state.format ??= "solo";
+    restorePremiumCuts(state);
+    state.history.forEach(freezeRecord);
     state.roundTricks.forEach(freezeRecord);
     freezeRecord(state.lastTrick);
     return state;

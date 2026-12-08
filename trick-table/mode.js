@@ -4,17 +4,27 @@ const TableFormat = (() => {
   const teams = [[0, 2], [1, 3]];
   let stopIntro;
 
+  function teamTotals(points) {
+    return teams.map(([first, second]) => points[first] + points[second]);
+  }
+
   function teamResults(view) {
-    return teams.map(seats => {
+    const points = teamTotals(view.players.map(player => player.points));
+    return teams.map((seats, i) => {
       const [a, b] = seats.map(i => view.players[i]);
       return {
         name: seats.map(i => names[i]).join(" + "),
         won: a.won + b.won,
         bid: a.bid === null || b.bid === null ? null : a.bid + b.bid,
         delta: a.delta + b.delta,
-        points: a.points + b.points
+        points: points[i]
       };
     });
+  }
+
+  function resultTitle([us, them]) {
+    if (us.points === them.points) return "Ничья между парами";
+    return us.points > them.points ? "Ваша пара победила" : "Победили Диод и Тостер";
   }
 
   function rulesFor(set, view) {
@@ -91,23 +101,24 @@ const TableFormat = (() => {
     $("team-hud").hidden = !pairs;
     $("set-help").hidden = view.phase === "lottery";
     paintTrack(view);
-    const sheet = $("sheet-team-result");
-    if (!pairs) {
-      if (sheet?.textContent) sheet.replaceChildren();
-      return;
-    }
+    $("sheet-team-result").hidden = !pairs;
+    if (!pairs) return;
     const results = teamResults(view);
+    const heading = view.phase === "end" ? resultTitle(results) : "Очки пар";
+    if ($("sheet-pairs-title").textContent !== heading) $("sheet-pairs-title").textContent = heading;
     results.forEach((team, i) => {
+      const side = i === 0 ? "us" : "them";
+      const points = scoreText(team.points);
+      for (const id of ["team-" + side + "-points", "sheet-" + side + "-points"]) {
+        const total = $(id);
+        if (total.textContent !== points) total.textContent = points;
+      }
       const value = team.won + " / " + (team.bid ?? "…");
-      const counter = $(i === 0 ? "team-us" : "team-them");
+      const counter = $("team-" + side);
       if (counter.textContent !== value) counter.textContent = value;
       counter.title = team.bid === null ? "Ожидаем заказы обоих партнёров" : "Взято " + team.won + " из " + team.bid + " заказанных";
     });
-    if (sheet) {
-      const line = results.map(team => team.name + " · " + scoreText(team.points)).join("     /     ");
-      if (sheet.textContent !== line) sheet.textContent = line;
-    }
   }
 
-  return {teamResults, showDetails, introduce, cancelIntro: () => stopIntro?.(), paint};
+  return {teamTotals, teamResults, resultTitle, showDetails, introduce, cancelIntro: () => stopIntro?.(), paint};
 })();

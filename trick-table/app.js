@@ -5,6 +5,7 @@ const names = ["Вы", "Диод", "Айрон", "Тостер"];
 const signs = ["♠", "♥", "♣", "♦"];
 const suits = ["пики", "червы", "трефы", "бубны"];
 const rankWords = {11:"валет", 12:"дама", 13:"король", 14:"туз"};
+const jokerModes = {high:"Сверху", low:"Снизу"};
 const sets = ["Показ козыря", "Выбор козыря", "Парад слонов", "Бескозырка", "Козыри по кругу"];
 const phases = {
   lottery:"Тянем до первого туза", deal:"Раздача карт", trump:"Открываем козырь",
@@ -193,15 +194,15 @@ function jokerChoices() {
   const actions = $("actions");
   actions.dataset.kind = "joker";
   if (state.trick.length) {
-    choice("Каким сыграть джокера?");
-    for (const [mode, title] of [["high","Забрать"],["low","Снизу"]]) {
+    choice("Как положить джокера?");
+    for (const [mode, title] of Object.entries(jokerModes)) {
       const option = button(actions, title, () => takeAction(() => JokerGame.play(state, card.id, mode)), "option");
       option.dataset.jokerMode = mode;
-      option.title = mode === "high" ? "Сыграть старшим джокером" : "Сыграть младшим джокером";
+      option.title = "Сыграть джокером " + title.toLowerCase();
     }
   } else {
     choice("Ход джокером", "Выберите масть и объявление.");
-    for (const [mode, title] of [["high","Сверху"],["low","Снизу"]]) {
+    for (const [mode, title] of Object.entries(jokerModes)) {
       const row = make("div","suit-row");
       row.dataset.jokerMode = mode;
       row.append(make("span","",title));
@@ -246,7 +247,7 @@ function prompts() {
     }
   } else if (state.phase === "play") {
     const lead = state.trick[0];
-    const hint = lead ? (lead.mode === "high" && lead.card.suit === -1 ? "Нужна старшая карта · " : "Масть хода · ") + suits[lead.card.suit === -1 ? lead.suit : lead.card.suit] : "Вы открываете взятку";
+    const hint = lead ? (lead.mode === "high" && lead.card.suit === -1 ? "Сильнейшая карта масти · " : "Масть хода · ") + suits[lead.card.suit === -1 ? lead.suit : lead.card.suit] : "Вы открываете взятку";
     say("Ваш ход", hint);
   } else if (state.phase === "trick") {
     say(state.winner === 0 ? "Вы забираете взятку" : names[state.winner] + " забирает взятку");
@@ -261,10 +262,8 @@ function prompts() {
   } else if (state.phase === "end") {
     say("Партия завершена");
     if (state.format === "pairs") {
-      const [us, them] = TableFormat.teamResults(state);
-      const title = us.points === them.points ? "Ничья между парами" :
-        us.points > them.points ? "Ваша пара победила" : "Победили Диод и Тостер";
-      choice(title, [us, them].map(team => team.name + " · " + scoreText(team.points)).join("  /  "));
+      const teams = TableFormat.teamResults(state);
+      choice(TableFormat.resultTitle(teams), teams.map(team => team.name + " · " + scoreText(team.points) + " очк.").join("  /  "));
     } else {
       const best = Math.max(...state.players.map(p => p.points));
       const leaders = names.filter((_,i) => state.players[i].points === best);
@@ -301,10 +300,19 @@ function setupSeats() {
     seatViews.push({seat,profile,stat,slot,bubble,dealer,hiddenHand});
   });
 }
-function showCard(slot, card) {
+function showCard(slot, card, faceDown = false) {
   const current = slot.firstElementChild;
-  if (card && current?.dataset.cardId !== card.id) slot.replaceChildren(face(card));
-  else if (!card && current) slot.replaceChildren();
+  if (!card) {
+    if (current) slot.replaceChildren();
+    return;
+  }
+  if (current?.dataset.cardId === card.id && current.classList.contains("card-back") === faceDown) return;
+  const next = faceDown ? TableCards.back() : face(card);
+  if (faceDown) {
+    next.dataset.cardId = card.id;
+    next.setAttribute("aria-label", cardLabel(card) + " рубашкой вверх");
+  }
+  slot.replaceChildren(next);
 }
 function paintSeats(view, event) {
   const lottery = view.phase === "lottery";
@@ -321,15 +329,20 @@ function paintSeats(view, event) {
     stat.title = p.bid === null ? "" : "Взято " + p.won + " · заказано " + p.bid;
     hiddenHand.hidden = lottery || !count;
     Array.from(hiddenHand.children).forEach((el,j) => el.hidden = j >= count);
-    const entry = lottery ? view.lottery.filter(v => v.seat === i).at(-1) : view.trick.find(v => v.seat === i);
+    const position = view.trick.findIndex(v => v.seat === i);
+    const entry = lottery ? view.lottery.filter(v => v.seat === i).at(-1) : view.trick[position];
+    const under = !lottery && entry?.card.suit === -1 && entry.mode === "low";
     if (entry) slot.style.setProperty("--landing-angle", TableMotion.landingAngle(entry.card, i) + "deg");
-    slot.style.zIndex = String(view.phase === "trick" && view.winner === i ? 6 : 1 + view.trick.findIndex(v => v.seat === i) + 1);
-    showCard(slot,view.phase === "round" || view.phase === "end" ? null : entry?.card);
+    // A card pushed underneath becomes the new bottom. Awarding the trick
+    // highlights its winner without physically lifting their card through the pile.
+    slot.style.zIndex = String(lottery ? (view.dealer === i ? 5 : 2) : under ? 4 - position : 5 + position);
+    slot.classList.toggle("tucked", under);
+    showCard(slot,view.phase === "round" || view.phase === "end" ? null : entry?.card,under);
     slot.classList.toggle("winning", (view.phase === "trick" && view.winner === i || lottery && view.dealer === i) && !!entry);
     let text = "";
     if (event?.type === "bid" && turn === i) text = event.bid ? "Беру " + event.bid : "Пас";
     if (entry?.card.suit === -1 && !lottery && !["round","end"].includes(view.phase)) {
-      text = entry.suit === null ? (entry.mode === "high" ? "Старший" : "Младший") : (entry.mode === "high" ? "Хочу высший " : "Берёт высшая ") + signs[entry.suit];
+      text = jokerModes[entry.mode] + (entry.suit === null ? "" : " " + signs[entry.suit]);
     }
     bubble.textContent = text;
     bubble.hidden = !text;
@@ -396,7 +409,12 @@ function scoreSheet() {
   $("sheet-round").textContent = "Пулька " + view.set + " из 5 · сдача " + (view.round % 4 + 1) + " из 4";
   $("results").replaceChildren(...p.map((player,i) => {
     const tr = make("tr");
-    [names[i], player.bid ?? "—",player.won, ["round","end"].includes(view.phase) ? scoreText(player.delta) : "—",player.points].forEach(value => tr.append(make("td","",value)));
+    [names[i], player.bid ?? "—", player.won].forEach(value => tr.append(make("td","",value)));
+    const earned = tr.insertCell();
+    if (["round","end"].includes(view.phase)) {
+      GameScoreSheet.writeScore(earned, player, names[i], scoreText(player.delta));
+    } else earned.textContent = "—";
+    tr.append(make("td","",player.points));
     return tr;
   }));
   GameScoreSheet.render($("history"), view, names, sets);
@@ -407,7 +425,7 @@ function lastTrick() {
   $("last-cards").replaceChildren(...last.cards.map(({card,seat,mode,suit}) => {
     const column = make("div",seat === last.winner ? "last winning" : "last");
     column.append(face(card),make("b","",names[seat]));
-    if (mode) column.append(make("small","",(mode === "high" ? "Старший" : "Младший") + (suit === null ? "" : " " + signs[suit])));
+    if (mode) column.append(make("small","",jokerModes[mode] + (suit === null ? "" : " " + signs[suit])));
     return column;
   }));
   $("last-winner").textContent = last.winner === 0 ? "Вы взяли взятку" : "Взятку взял " + names[last.winner];
@@ -429,9 +447,14 @@ $("continue").onclick = () => { enterGame(); present(); };
 $("restart").onclick = lobby;
 $("rules-open").onclick = () => openDialog("rules");
 $("set-help").onclick = () => TableFormat.showDetails(displayedState || state);
-document.querySelectorAll('input[name="format"]').forEach(r => r.onchange = () => {
-  $("pair-help").hidden = !document.querySelector('input[name="format"][value="pairs"]').checked;
-});
+function updateTableSettings() {
+  const pairs = document.querySelector('input[name="format"][value="pairs"]').checked;
+  const penalty = document.querySelector('input[name="penalty"]:checked').value;
+  $("pair-help").hidden = !pairs;
+  $("penalty-help").hidden = penalty !== "1000";
+  $("settings-summary").textContent = (pairs ? "Пара на пару" : "Каждый за себя") + " · Штанга −" + penalty;
+}
+$("table-settings").addEventListener("change", updateTableSettings);
 $("sheet-open").onclick = () => openDialog("sheet");
 $("last-open").onclick = () => openDialog("last-dialog");
 document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => b.closest("dialog").close());
@@ -443,9 +466,6 @@ document.querySelectorAll("dialog").forEach(d => {
     if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close();
   });
 });
-document.querySelectorAll('input[name="penalty"]').forEach(r => r.onchange = () => {
-  $("penalty-help").hidden = document.querySelector('input[name="penalty"]:checked').value !== "1000";
-});
 document.addEventListener("visibilitychange",scheduleAdvance);
 $("lobby-deck").append(
   TableCards.back(),
@@ -455,5 +475,10 @@ $("lobby-deck").append(
 document.querySelector("[data-deck]").append(TableCards.back());
 setupSeats();
 state = readSave();
+if (state) {
+  document.querySelector('input[name="format"][value="' + state.format + '"]').checked = true;
+  document.querySelector('input[name="penalty"][value="' + state.penalty + '"]').checked = true;
+}
+updateTableSettings();
 if (state) { enterGame(); present(); } else lobby();
 

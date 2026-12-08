@@ -43,6 +43,20 @@ const GameScoreSheet = (() => {
       heading(labels, "Очки", 1, "col");
     });
   }
+  function writeScore(cell, player, name, text, cut = false) {
+    cell.title = name + " · заказ " + player.bid + " · взято " + player.won + " · очки " + text;
+    if (cut) {
+      cell.append(node("del", "cut-score", text));
+      cell.title += " · вычеркнуто по премии";
+      cell.setAttribute("aria-label", cell.title);
+    } else if (player.delta < 0 && player.won === 0 && player.bid > 0) {
+      const mark = node("span", "ledger-bar");
+      mark.setAttribute("aria-hidden", "true");
+      cell.append(mark);
+      cell.title = "Штанга · " + cell.title;
+      cell.setAttribute("aria-label", cell.title);
+    } else cell.textContent = text;
+  }
   function roundLine(body, view, record, round, cuts, names) {
     const row = body.insertRow();
     const current = round === view.round && view.phase !== "lottery";
@@ -59,19 +73,8 @@ const GameScoreSheet = (() => {
       }
       const cell = row.insertCell();
       if (!record) return;
-      const value = player.delta;
-      const text = String(value).replace("-", "−");
-      cell.title = name + " · заказ " + player.bid + " · взято " + player.won + " · очки " + text;
-      if (cuts.some(cut => cut.seat === seat && cut.round === round)) {
-        cell.append(node("del", "cut-score", text));
-        cell.setAttribute("aria-label", text + " очков вычеркнуты по премии");
-        cell.title += " · вычеркнуто по премии";
-      } else if (value < 0 && player.won === 0 && player.bid > 0) {
-        const mark = node("span", "ledger-bar");
-        mark.setAttribute("aria-hidden", "true");
-        cell.append(mark, node("span","bar-amount",text));
-        cell.setAttribute("aria-label", "Штанга " + text);
-      } else cell.textContent = text;
+      const text = String(player.delta).replace("-", "−");
+      writeScore(cell, player, name, text, cuts.some(cut => cut.seat === seat && cut.round === round));
     });
   }
   function totalLine(body, scores, cumulative, premium) {
@@ -94,34 +97,55 @@ const GameScoreSheet = (() => {
       value.setAttribute("aria-label", label + " " + points + " очков");
     });
   }
+  function pairLine(body, teams, subtotal, cumulative) {
+    const roundPoints = TableFormat.teamTotals(subtotal);
+    const matchPoints = TableFormat.teamTotals(cumulative);
+    const row = body.insertRow();
+    row.className = "ledger-pairs";
+    heading(row, "Пары", 1, "row");
+    teams.forEach((team, i) => {
+      const cell = row.insertCell();
+      cell.colSpan = 4;
+      cell.append(node("strong", "pair-name", team.name));
+      const stats = node("dl", "pair-stats");
+      for (const [label, value] of [["За пульку", roundPoints[i]], ["Всего", matchPoints[i]]]) {
+        const stat = node("div");
+        stat.append(node("dt", "", label), node("dd", "", scoreText(value)));
+        stats.append(stat);
+      }
+      cell.append(stats);
+    });
+  }
   function ranks(table, view, names) {
     const footer = table.createTFoot();
     const labels = footer.insertRow();
     heading(labels, "", 1, "col");
     names.forEach(name => heading(labels, name, 2, "colgroup"));
     const places = footer.insertRow();
-    const pairs = view.format === "pairs";
-    heading(places, pairs ? "Пара" : "Место", 1, "row");
-    const scores = pairs ? TableFormat.teamResults(view).map(team => team.points) :
-      view.players.map(player => player.points);
+    const final = view.phase === "end";
+    heading(places, final ? "Место" : "Сейчас", 1, "row").title = final ? "Личное место по итогам партии" : "Текущее личное место";
+    const scores = view.players.map(player => player.points);
     names.forEach((name, seat) => {
-      const points = scores[pairs ? seat % 2 : seat];
+      const points = scores[seat];
       const place = 1 + scores.filter(score => score > points).length;
       const td = places.insertCell();
       td.colSpan = 2;
-      if (place === 1) {
+      if (final && place === 1) {
         const crown = node("span", "ledger-crown", "♛");
         crown.setAttribute("aria-hidden", "true");
         td.append(crown);
       }
       td.append(node("b", "", romans[place - 1]));
-      td.setAttribute("aria-label", name + ", " + place + (pairs ? " место в паре, " : " место, ") + points + " очков");
+      const label = name + ", личное место " + place + ", " + points + " очков";
+      td.setAttribute("aria-label", label);
+      td.title = label;
     });
   }
   function render(table, view, names, setNames) {
     table.replaceChildren();
     header(table, view, names);
-    const cumulative = names.map(() => 0);
+    let cumulative = names.map(() => 0);
+    const teams = view.format === "pairs" ? TableFormat.teamResults(view) : null;
     for (let set = 1; set <= setNames.length; set++) {
       const records = view.history.filter(deal => deal.set === set);
       const body = table.createTBody();
@@ -134,17 +158,18 @@ const GameScoreSheet = (() => {
       if (premium) title.append(node("span", "premium-name", "Премия · " + names[premium.winner]));
       const cuts = premium?.cuts || [];
       for (let n = 0; n < 4; n++) roundLine(body, view, records[n], (set-1)*4+n, cuts, names);
+      if (!records.length) continue;
+      const last = records.at(-1);
+      const matchScores = last.players.map(player => player.points);
+      const subtotal = matchScores.map((points, seat) => points - cumulative[seat]);
+      cumulative = matchScores;
       if (records.length === 4) {
-        const subtotal = names.map((_, seat) => {
-          const sum = records.reduce((total, deal) => total + deal.players[seat].delta, 0);
-          return sum - (cuts.find(cut => cut.seat === seat)?.points || 0);
-        });
-        subtotal.forEach((points, seat) => { cumulative[seat] += points; });
         totalLine(body, subtotal, false, premium);
         totalLine(body, cumulative, true);
       }
+      if (teams) pairLine(body, teams, subtotal, cumulative);
     }
-    if (view.phase === "end") ranks(table, view, names);
+    if (view.history.length || view.phase === "end") ranks(table, view, names);
   }
   function scrollToSet(view) {
     const scroller = document.getElementById("sheet-scroll");
@@ -154,5 +179,5 @@ const GameScoreSheet = (() => {
     const offset = target.getBoundingClientRect().top - table.getBoundingClientRect().top;
     scroller.scrollTop = Math.max(0, offset - table.tHead.getBoundingClientRect().height);
   }
-  return {render, scrollToSet};
+  return {render, scrollToSet, writeScore};
 })();

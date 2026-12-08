@@ -2,6 +2,15 @@
 #seats .seat .slot {
   transform: translate(-50%,-50%) rotate(var(--landing-angle, 0deg));
 }
+#seats .seat[data-seat="0"] .slot.tucked { top: calc(44% + var(--face) * .32); }
+#seats .seat[data-seat="1"] .slot.tucked { left: calc(50% - var(--face) * .29); }
+#seats .seat[data-seat="2"] .slot.tucked { top: calc(44% - var(--face) * .32); }
+#seats .seat[data-seat="3"] .slot.tucked { left: calc(50% + var(--face) * .29); }
+.tuck-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
 .slot .card {
   box-shadow: 0 1px 2px #1c100b7a, 0 3px 4px #1c100b4a;
 }

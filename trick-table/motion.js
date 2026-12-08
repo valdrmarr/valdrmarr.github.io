@@ -124,7 +124,7 @@ const TableMotion = (() => {
 
   function mix(a, b, t) { return a + (b - a) * t; }
 
-  async function fly(layer, from, to, {face, flip, via, duration, slam = false, onLand}, signal) {
+  async function fly(layer, from, to, {face, flip, via, duration, slam = false, insert = false, onLand}, signal) {
     if (!from || !to || signal.aborted) return;
     const width = Math.max(1, face?.offsetWidth || to.w);
     const height = Math.max(1, face?.offsetHeight || to.h);
@@ -145,7 +145,8 @@ const TableMotion = (() => {
     shadow.className = "card-flight-shadow";
     object.append(shadow, planes);
     layer.append(object);
-    const pose = p => "translate3d(" + (p.x - width / 2) + "px," + (p.y - height / 2) + "px,0)" +
+    const origin = layer.getBoundingClientRect();
+    const pose = p => "translate3d(" + (p.x - origin.left - width / 2) + "px," + (p.y - origin.top - height / 2) + "px,0)" +
       " rotate(" + p.r + "deg) scale(" + p.w / width + "," + p.h / height + ")";
     let path, easing;
     if (slam) {
@@ -156,6 +157,15 @@ const TableMotion = (() => {
       path = [
         {transform:pose(from), easing:easeOut},
         {transform:pose(lifted), offset:.4, easing:easeInExpo},
+        {transform:pose(to)}
+      ];
+      easing = "linear";
+    } else if (insert) {
+      const distance = Math.max(1, Math.hypot(to.x - from.x, to.y - from.y));
+      const beyond = {...to, x:to.x + 2 * (to.x-from.x)/distance, y:to.y + 2 * (to.y-from.y)/distance};
+      path = [
+        {transform:pose(from), easing:"cubic-bezier(.27,.12,.19,1)"},
+        {transform:pose(beyond), offset:.83, easing:easeOut},
         {transform:pose(to)}
       ];
       easing = "linear";
@@ -182,23 +192,69 @@ const TableMotion = (() => {
     }
     const moving = animate(object, path, {duration, easing, fill:"both"}, signal);
     const close = {transform:"translate(1px,2px) scale(.99)", filter:"blur(1px)", opacity:.34};
-    const high = {transform:"translate(4px,12px) scale(.96)", filter:"blur(5px)", opacity:.18};
+    const high = insert ? close : {transform:"translate(4px,12px) scale(.96)", filter:"blur(5px)", opacity:.18};
     const shading = animate(shadow, [
       {...close, easing:slam ? easeOut : "linear"},
       {...high, offset:slam ? .4 : .5, easing:slam ? easeInExpo : "linear"},
       close
     ], {duration, easing, fill:"both"}, signal);
-    const flipKeys = flip === "show"
-      ? [{transform:"rotateY(180deg)"}, {transform:"rotateY(0deg)", offset:slam ? .4 : 1}]
-      : [{transform:"rotateY(0deg)"}, {transform:"rotateY(180deg)"}];
+    let flipKeys;
+    if (flip === "turn-down" || flip === "show-then-turn-down") {
+      const turn = angle => "perspective(480px) rotateY(" + angle + "deg)";
+      flipKeys = flip === "turn-down"
+        ? [{transform:turn(0)}, {transform:turn(0), offset:.17}, {transform:turn(180)}]
+        : [{transform:turn(180)}, {transform:turn(0), offset:.31}, {transform:turn(0), offset:.57}, {transform:turn(180)}];
+    } else {
+      flipKeys = flip === "show"
+        ? [{transform:"rotateY(180deg)"}, {transform:"rotateY(0deg)", offset:slam ? .4 : 1}]
+        : [{transform:"rotateY(0deg)"}, {transform:"rotateY(180deg)"}];
+    }
     if (slam && flip === "show") flipKeys.push({transform:"rotateY(0deg)", offset:1});
     const turning = front && flip ? animate(planes, flipKeys,
-      {duration, easing:slam ? "linear" : easeOut, fill:"both"}, signal) : null;
+      {duration, easing:slam || flip === "turn-down" || flip === "show-then-turn-down" ? "linear" : easeOut, fill:"both"}, signal) : null;
     try {
       await Promise.all([moving, turning, shading]);
       if (!signal.aborted) onLand?.();
     }
     finally { object.remove(); }
+  }
+
+  async function tuck(layer, seat, from, to, back, card, own, onLand, signal) {
+    const seats = document.getElementById("seats");
+    const covers = [...seats.querySelectorAll(".slot > .card")].filter(cover => cover !== back);
+    const bounds = covers.map(card => card.getBoundingClientRect());
+    const dx = [0,-1,0,1][seat], dy = [1,0,-1,0][seat];
+    const lip = {...to};
+    if (dx) {
+      const edge = dx < 0 ? Math.min(to.x, ...bounds.map(r => r.left)) : Math.max(to.x, ...bounds.map(r => r.right));
+      lip.x = edge + dx * (to.w * .56 + 3);
+    } else {
+      const edge = dy < 0 ? Math.min(to.y, ...bounds.map(r => r.top)) : Math.max(to.y, ...bounds.map(r => r.bottom));
+      lip.y = edge + dy * (to.h * .55 + 3);
+    }
+    // Turn the actual print face down outside the edge. The exposed back then
+    // slides in the real table's stacking context below the existing pile.
+    const face = window.TableCards.create(card);
+    await fly(layer, from, lip, {face, flip:own ? "turn-down" : "show-then-turn-down", duration:own ? 325 : 470}, signal);
+    if (signal.aborted) return;
+    const below = document.createElement("div");
+    below.className = "tuck-layer";
+    below.setAttribute("aria-hidden", "true");
+    below.inert = true;
+    below.style.zIndex = back.parentElement.style.zIndex;
+    seats.append(below);
+    const lift = "perspective(440px) translate(" + -dx * 2 + "px," + (-3-dy) + "px) rotateX(" + -dy * 6 + "deg) rotateY(" + dx * 6 + "deg)";
+    try {
+      await Promise.all([
+        fly(below, lip, to, {face:back, insert:true, duration:260, onLand}, signal),
+        ...covers.map(card => animate(card, [
+          {transform:"none", boxShadow:getComputedStyle(card).boxShadow},
+          {transform:lift, boxShadow:"1px 5px 8px #170e0a70", offset:.26},
+          {transform:lift, boxShadow:"1px 5px 8px #170e0a70", offset:.64},
+          {transform:"none", boxShadow:getComputedStyle(card).boxShadow}
+        ], {duration:260, easing:"ease-in-out"}, signal))
+      ]);
+    } finally { below.remove(); }
   }
 
   function countText(n) {
@@ -233,6 +289,7 @@ const TableMotion = (() => {
       try {
         await wait(i * 58, signal);
         if (signal.aborted) return;
+        TableFeedback.deal();
         const anchor = footprint(own || playerAnchor(seatAt(event.seat)));
         if (start && anchor) {
           const w = Math.max(24, Math.min(start.w, 49));
@@ -261,12 +318,14 @@ const TableMotion = (() => {
     const own = !lottery && event.seat === 0 && previous.get(event.card.id);
     const width = Math.min(finish.w * .78, Math.max(28, anchor.w * .9));
     const start = own || at(anchor, width, width * finish.h / finish.w, (event.seat - 2) * 11);
-    const slam = !lottery && event.card.suit === -1;
+    const mode = !lottery && event.card.suit === -1 ? event.state.trick.find(entry => entry.seat === event.seat)?.mode : null;
+    const slam = mode === "high";
+    if (lottery) TableFeedback.deal();
     const show = temporaryHide(face);
     let shake;
     function contact() {
       show();
-      TableFeedback.impact(slam, !reduced.matches);
+      if (!lottery) TableFeedback.impact(slam, !reduced.matches, mode);
       if (slam) {
         shake = animate(document.querySelector(".game-shell"), [
           {transform:"translate(0,0)"}, {transform:"translate(-2px,2px)", offset:.16},
@@ -278,7 +337,8 @@ const TableMotion = (() => {
     try {
       await Promise.all([
         settleHand(previous, signal),
-        fly(layer, start, finish, {face, flip:own ? null : "show", duration:lottery ? 420 : slam ? 200 : 250, slam, onLand:contact}, signal)
+        mode === "low" ? tuck(layer, event.seat, start, finish, face, event.card, own, contact, signal)
+          : fly(layer, start, finish, {face, flip:own ? null : "show", duration:lottery ? 420 : slam ? 200 : 250, slam, onLand:contact}, signal)
       ]);
     } finally { show(); }
     await Promise.all([shake, wait(lottery ? 310 : 150, signal)]);
@@ -287,15 +347,17 @@ const TableMotion = (() => {
   async function collect(winner, layer, signal) {
     const target = footprint(playerAnchor(seatAt(winner)));
     const pile = [...document.querySelectorAll("#seats .slot .card")]
-      .map(face => ({face, from:footprint(face)})).filter(item => item.from);
+      .map(face => ({face, from:footprint(face)})).filter(item => item.from)
+      .sort((a,b) => Number(a.face.parentElement.style.zIndex) - Number(b.face.parentElement.style.zIndex));
     if (!target || !pile.length) return;
+    TableFeedback.collect();
     const cx = pile.reduce((sum, item) => sum + item.from.x, 0) / pile.length;
     const cy = pile.reduce((sum, item) => sum + item.from.y, 0) / pile.length;
     await Promise.all(pile.map(async ({face, from}, index) => {
       const show = temporaryHide(face);
       const via = {x:cx + index * 1.7,y:cy - index * 1.8,w:from.w*.9,h:from.h*.9,r:-7 + index * 2};
       const end = at(target, from.w * .3, from.h * .3, (winner - 2) * 8);
-      try { await fly(layer, from, end, {face, flip:"hide", via, duration:510}, signal); }
+      try { await fly(layer, from, end, {face, flip:face.classList.contains("card-back") ? null : "hide", via, duration:510}, signal); }
       finally { show(); }
     }));
   }
@@ -318,19 +380,20 @@ const TableMotion = (() => {
     layer.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:1000;overflow:hidden";
     document.body.append(layer);
     try {
-      if (frames[0]?.type === "lottery" || frames.some(e => e.type === "deal" && e.state.players.every(p => p.hand.length <= 1))) {
-        TableFeedback.shuffle();
-      }
       if (reduced.matches || !Element.prototype.animate) {
-        for (const event of frames) {
+        if (Number.isInteger(collectSeat)) TableFeedback.collect();
+        for (const [i,event] of frames.entries()) {
           if (signal.aborted) break;
           if (event.type === "lottery") {
             paint(event);
-            TableFeedback.impact(false, false);
+            TableFeedback.deal();
             await wait(730, signal);
+          } else if (event.type === "deal" && frames[i-1]?.type !== "deal") {
+            TableFeedback.deal();
           } else if (event.type === "play") {
             paint(event);
-            TableFeedback.impact(event.card.suit === -1, false);
+            const mode = event.card.suit === -1 ? event.state.trick.find(entry => entry.seat === event.seat)?.mode : null;
+            TableFeedback.impact(mode === "high", false, mode);
             if (TableFeedback.audible()) await wait(170, signal);
           }
         }

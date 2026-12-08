@@ -81,24 +81,19 @@
   pointer-events: none;
 }
 #team-hud {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 2px clamp(8px,2vw,28px);
-  min-height: 28px;
-  padding: 3px 8px;
+  padding: 4px 10px;
   border-top: 1px solid #b69b6b66;
   background: #1c2422;
-  font-size: .75rem;
   color: #efe3cd;
 }
-#team-hud > span:first-child { color: #c9c6ae; }
-#team-hud > span:nth-child(2) { --team-color: var(--home-team); }
-#team-hud > span:nth-child(3) { --team-color: var(--away-team); }
-#team-hud > span + span::before { content: ""; display: inline-block; width: 3px; height: .8em; margin-right: 5px; border-radius: 2px; background: var(--team-color); }
-#team-hud b { margin-inline-start: 4px; color: var(--team-color); font-variant-numeric: tabular-nums; white-space: nowrap; }
-#sheet-team-result:not(:empty) { font-weight: 650; }
+#team-hud table { margin: 0 auto; border-collapse: collapse; font: .72rem/1.18 var(--ui); }
+#team-hud th, #team-hud td { padding: 1px clamp(5px, 1.5vw, 19px); white-space: nowrap; }
+#team-hud th:first-child { padding-left: 0; color: #c6c8ba; text-align: left; font-weight: 500; }
+#team-hud tr > :nth-child(2) { --team-color: var(--home-team); }
+#team-hud tr > :nth-child(3) { --team-color: var(--away-team); }
+#team-hud thead th:not(:first-child)::before { content: ""; display: inline-block; width: 3px; height: .8em; margin-right: 5px; border-radius: 2px; background: var(--team-color); }
+#team-hud td { color: var(--team-color); text-align: center; font-variant-numeric: tabular-nums; }
+#team-hud .team-points td { font-size: .88rem; font-weight: 700; }
 #set-intro {
   position: absolute;
   z-index: 15;
@@ -118,10 +113,10 @@
 .intro-rule, #intro-rule { font-size: .9rem; line-height: 1.45; }
 #set-details { max-width: min(400px, calc(100vw - 30px)); }
 #intro-continue { margin: 16px auto 0; }
-#game[data-format="pairs"] .felt-body { height: clamp(440px,calc(100svh - 174px),810px); }
+#game[data-format="pairs"] .felt-body { height: clamp(418px,calc(100svh - 205px),810px); }
 @media (max-width: 600px) and (orientation: portrait) {
-  #team-hud { gap: 3px 10px; font-size: .65rem; }
-  #game[data-format="pairs"] .felt-body { height: clamp(460px,calc(100svh - 149px),850px); }
+  #team-hud table { font-size: .69rem; }
+  #game[data-format="pairs"] .felt-body { height: clamp(430px,calc(100svh - 180px),850px); }
   .rotation-suit { min-width: 20px; min-height: 20px; }
   #set-help { width: 24px; height: 24px; }
 }
@@ -129,8 +124,10 @@
   .format-picker { margin-bottom: 5px; }
   .format-picker label span { padding: 3px 6px; }
   #pair-help { margin: 0 0 4px; }
-  #team-hud { min-height: 22px; font-size: .67rem; padding: 0 6px; }
-  #game[data-format="pairs"] .felt-body { height: max(215px,calc(100svh - 97px)); }
+  #team-hud { padding: 1px 6px; }
+  #team-hud table { font-size: .67rem; }
+  #team-hud td, #team-hud th { padding-block: 0; }
+  #game[data-format="pairs"] .felt-body { height: max(215px,calc(100svh - 123px)); }
   #suit-track { margin-top: 2px; }
   .rotation-suit { min-width: 18px; min-height: 17px; font-size: .82rem; }
   #set-help { width: 24px; height: 24px; }
