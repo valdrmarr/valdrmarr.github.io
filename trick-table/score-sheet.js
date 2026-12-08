@@ -1,0 +1,158 @@
+// The ledger shows the recorded deals, including any cut made at the end of a set.
+const GameScoreSheet = (() => {
+  "use strict";
+  const romans = ["I", "II", "III", "IV"];
+  const hundreds = new Intl.NumberFormat("ru-RU", {
+    minimumFractionDigits: 1, maximumFractionDigits: 2, useGrouping: false
+  });
+
+  function node(tag, className, value) {
+    const element = document.createElement(tag);
+    if (className) element.className = className;
+    if (value !== undefined) element.textContent = value;
+    return element;
+  }
+  function heading(row, text, span, scope) {
+    const th = node("th", "", text);
+    th.colSpan = span;
+    th.scope = scope;
+    row.append(th);
+    return th;
+  }
+  function header(table, view, names) {
+    const columns = document.createElement("colgroup");
+    columns.append(node("col", "round-column"));
+    names.forEach(() => columns.append(node("col","bid-column"), node("col","score-column")));
+    table.append(columns);
+    const head = table.createTHead();
+    const players = head.insertRow();
+    const cards = heading(players, "Карт", 1, "col");
+    cards.rowSpan = 2;
+    names.forEach((name, seat) => {
+      const title = heading(players, name, 2, "colgroup");
+      if (seat === view.dealer) {
+        const dealer = node("span", "sheet-dealer", "D");
+        dealer.title = "Сдающий";
+        dealer.setAttribute("aria-label", "Сдающий");
+        title.append(dealer);
+      }
+    });
+    const labels = head.insertRow();
+    names.forEach(() => {
+      heading(labels, "З.", 1, "col").title = "Заказ взяток";
+      heading(labels, "Очки", 1, "col");
+    });
+  }
+  function roundLine(body, view, record, round, cuts, names) {
+    const row = body.insertRow();
+    const current = round === view.round && view.phase !== "lottery";
+    if (current) row.className = "current-deal";
+    const first = heading(row, String(view.count), 1, "row");
+    first.setAttribute("aria-label", "Сдача " + (round % 4 + 1) + ", по " + view.count + " карт");
+    names.forEach((name, seat) => {
+      const player = record ? record.players[seat] : current ? view.players[seat] : null;
+      const bid = row.insertCell();
+      bid.className = "ledger-bid";
+      if (player && player.bid !== null) {
+        bid.textContent = player.bid === 0 ? "—" : player.bid;
+        bid.title = name + " · заказ " + player.bid;
+      }
+      const cell = row.insertCell();
+      if (!record) return;
+      const value = player.delta;
+      const text = String(value).replace("-", "−");
+      cell.title = name + " · заказ " + player.bid + " · взято " + player.won + " · очки " + text;
+      if (cuts.some(cut => cut.seat === seat && cut.round === round)) {
+        cell.append(node("del", "cut-score", text));
+        cell.setAttribute("aria-label", text + " очков вычеркнуты по премии");
+        cell.title += " · вычеркнуто по премии";
+      } else if (value < 0 && player.won === 0 && player.bid > 0) {
+        const mark = node("span", "ledger-bar");
+        mark.setAttribute("aria-hidden", "true");
+        cell.append(mark, node("span","bar-amount",text));
+        cell.setAttribute("aria-label", "Штанга " + text);
+      } else cell.textContent = text;
+    });
+  }
+  function totalLine(body, scores, cumulative, premium) {
+    const row = body.insertRow();
+    row.className = cumulative ? "ledger-cumulative" : "ledger-subtotal";
+    const label = cumulative ? "Всего" : "Итог";
+    heading(row, label, 1, "row");
+    scores.forEach((points, seat) => {
+      const winner = premium?.winner === seat;
+      if (!cumulative) {
+        const marker = row.insertCell();
+        marker.className = "ledger-mark";
+        marker.textContent = winner ? "⊗" : "×";
+        marker.setAttribute("aria-label", winner ? "Премия" : "Итог пульки");
+      }
+      const value = row.insertCell();
+      if (cumulative) value.colSpan = 2;
+      value.textContent = hundreds.format(points / 100).replace("-", "−");
+      value.title = points + " очк.";
+      value.setAttribute("aria-label", label + " " + points + " очков");
+    });
+  }
+  function ranks(table, view, names) {
+    const footer = table.createTFoot();
+    const labels = footer.insertRow();
+    heading(labels, "", 1, "col");
+    names.forEach(name => heading(labels, name, 2, "colgroup"));
+    const places = footer.insertRow();
+    const pairs = view.format === "pairs";
+    heading(places, pairs ? "Пара" : "Место", 1, "row");
+    const scores = pairs ? TableFormat.teamResults(view).map(team => team.points) :
+      view.players.map(player => player.points);
+    names.forEach((name, seat) => {
+      const points = scores[pairs ? seat % 2 : seat];
+      const place = 1 + scores.filter(score => score > points).length;
+      const td = places.insertCell();
+      td.colSpan = 2;
+      if (place === 1) {
+        const crown = node("span", "ledger-crown", "♛");
+        crown.setAttribute("aria-hidden", "true");
+        td.append(crown);
+      }
+      td.append(node("b", "", romans[place - 1]));
+      td.setAttribute("aria-label", name + ", " + place + (pairs ? " место в паре, " : " место, ") + points + " очков");
+    });
+  }
+  function render(table, view, names, setNames) {
+    table.replaceChildren();
+    header(table, view, names);
+    const cumulative = names.map(() => 0);
+    for (let set = 1; set <= setNames.length; set++) {
+      const records = view.history.filter(deal => deal.set === set);
+      const body = table.createTBody();
+      body.id = "sheet-set-" + set;
+      if (set > view.set) body.classList.add("future-set");
+      const group = body.insertRow();
+      group.className = "ledger-group";
+      const title = heading(group, "Пулька " + set + " · " + setNames[set-1], 9, "rowgroup");
+      const premium = records.at(-1)?.premium;
+      if (premium) title.append(node("span", "premium-name", "Премия · " + names[premium.winner]));
+      const cuts = premium?.cuts || [];
+      for (let n = 0; n < 4; n++) roundLine(body, view, records[n], (set-1)*4+n, cuts, names);
+      if (records.length === 4) {
+        const subtotal = names.map((_, seat) => {
+          const sum = records.reduce((total, deal) => total + deal.players[seat].delta, 0);
+          return sum - (cuts.find(cut => cut.seat === seat)?.points || 0);
+        });
+        subtotal.forEach((points, seat) => { cumulative[seat] += points; });
+        totalLine(body, subtotal, false, premium);
+        totalLine(body, cumulative, true);
+      }
+    }
+    if (view.phase === "end") ranks(table, view, names);
+  }
+  function scrollToSet(view) {
+    const scroller = document.getElementById("sheet-scroll");
+    const table = document.getElementById("history");
+    const target = document.getElementById("sheet-set-" + view.set);
+    if (!target || !scroller) return;
+    const offset = target.getBoundingClientRect().top - table.getBoundingClientRect().top;
+    scroller.scrollTop = Math.max(0, offset - table.tHead.getBoundingClientRect().height);
+  }
+  return {render, scrollToSet};
+})();

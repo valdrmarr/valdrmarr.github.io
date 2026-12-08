@@ -10,9 +10,15 @@ const TableMotion = (() => {
     const hand = seat?.querySelector("[data-hand-source]");
     return hand && !hand.hidden ? hand : seat?.querySelector(".avatar") || seat;
   }
-  const easeOut = "cubic-bezier(.16,.76,.22,1)";
+  const easeOut = "cubic-bezier(.333333,1,.666667,1)";
+  const easeInExpo = "cubic-bezier(.95,.05,.795,.035)";
   const travel = "cubic-bezier(.3,.06,.22,1)";
   let active;
+
+  function landingAngle(card, seat) {
+    const seed = card.rank * 17 + (card.suit + 1) * 11 + seat * 13;
+    return ((seed % 33) - 16) / 4;
+  }
 
   function cancel() {
     active?.abort();
@@ -57,8 +63,9 @@ const TableMotion = (() => {
     if (!rect.width || !rect.height) return null;
     let matrix = new DOMMatrix();
     for (let node = element; node && node !== document.body; node = node.parentElement) {
-      const transform = getComputedStyle(node).transform;
+      const {transform, rotate} = getComputedStyle(node);
       if (transform !== "none") matrix = new DOMMatrix(transform).multiply(matrix);
+      if (rotate && rotate !== "none") matrix = new DOMMatrix().rotate(parseFloat(rotate)).multiply(matrix);
     }
     return {
       x: rect.left + rect.width / 2, y: rect.top + rect.height / 2,
@@ -117,7 +124,7 @@ const TableMotion = (() => {
 
   function mix(a, b, t) { return a + (b - a) * t; }
 
-  async function fly(layer, from, to, {face, flip, via, duration}, signal) {
+  async function fly(layer, from, to, {face, flip, via, duration, slam = false, onLand}, signal) {
     if (!from || !to || signal.aborted) return;
     const width = Math.max(1, face?.offsetWidth || to.w);
     const height = Math.max(1, face?.offsetHeight || to.h);
@@ -134,25 +141,63 @@ const TableMotion = (() => {
       if (front) back.style.transform = "rotateY(180deg)";
       planes.append(back);
     }
-    object.append(planes);
+    const shadow = document.createElement("div");
+    shadow.className = "card-flight-shadow";
+    object.append(shadow, planes);
     layer.append(object);
     const pose = p => "translate3d(" + (p.x - width / 2) + "px," + (p.y - height / 2) + "px,0)" +
       " rotate(" + p.r + "deg) scale(" + p.w / width + "," + p.h / height + ")";
-    const mid = via || {
-      x: mix(from.x, to.x, .52), y: mix(from.y, to.y, .52) - Math.min(20, Math.hypot(to.x-from.x,to.y-from.y) * .075),
-      w: mix(from.w, to.w, .52) * 1.035, h: mix(from.h, to.h, .52) * 1.035, r: mix(from.r, to.r, .52)
-    };
-    const endOpacity = flip === "hide" || !face ? .08 : 1;
-    const moving = animate(object, [
-      {transform: pose(from), opacity: 1},
-      {transform: pose(mid), opacity: 1, offset: via ? .48 : .5},
-      {transform: pose(to), opacity: endOpacity}
-    ], {duration, easing: travel, fill: "both"}, signal);
-    const turning = front && flip ? animate(planes,
-      flip === "show" ? [{transform:"rotateY(180deg)"},{transform:"rotateY(0deg)"}]
-        : [{transform:"rotateY(0deg)"},{transform:"rotateY(180deg)"}],
-      {duration, easing: travel, fill:"both"}, signal) : null;
-    try { await Promise.all([moving, turning]); }
+    let path, easing;
+    if (slam) {
+      const lifted = {
+        x:mix(from.x, to.x, .7), y:mix(from.y, to.y, .7) - 20,
+        w:from.w * 1.15, h:from.h * 1.15, r:mix(from.r, to.r, .7)
+      };
+      path = [
+        {transform:pose(from), easing:easeOut},
+        {transform:pose(lifted), offset:.4, easing:easeInExpo},
+        {transform:pose(to)}
+      ];
+      easing = "linear";
+    } else if (via) {
+      path = [{transform:pose(from)}, {transform:pose(via), offset:.48}, {transform:pose(to)}];
+      easing = travel;
+    } else {
+      const distance = Math.hypot(to.x - from.x, to.y - from.y);
+      const lift = Math.min(46, Math.max(12, distance * .16));
+      path = Array.from({length:13}, (_, i) => {
+        const t = i / 12;
+        const arc = 4 * t * (1 - t);
+        const scale = 1 + .055 * arc;
+        return {offset:t, transform:pose({
+          x:mix(from.x, to.x, t), y:mix(from.y, to.y, t) - lift * arc,
+          w:mix(from.w, to.w, t) * scale, h:mix(from.h, to.h, t) * scale, r:mix(from.r, to.r, t)
+        })};
+      });
+      easing = easeOut;
+    }
+    if (flip === "hide" || !face) {
+      path[path.length - 2].opacity = 1;
+      path.at(-1).opacity = .08;
+    }
+    const moving = animate(object, path, {duration, easing, fill:"both"}, signal);
+    const close = {transform:"translate(1px,2px) scale(.99)", filter:"blur(1px)", opacity:.34};
+    const high = {transform:"translate(4px,12px) scale(.96)", filter:"blur(5px)", opacity:.18};
+    const shading = animate(shadow, [
+      {...close, easing:slam ? easeOut : "linear"},
+      {...high, offset:slam ? .4 : .5, easing:slam ? easeInExpo : "linear"},
+      close
+    ], {duration, easing, fill:"both"}, signal);
+    const flipKeys = flip === "show"
+      ? [{transform:"rotateY(180deg)"}, {transform:"rotateY(0deg)", offset:slam ? .4 : 1}]
+      : [{transform:"rotateY(0deg)"}, {transform:"rotateY(180deg)"}];
+    if (slam && flip === "show") flipKeys.push({transform:"rotateY(0deg)", offset:1});
+    const turning = front && flip ? animate(planes, flipKeys,
+      {duration, easing:slam ? "linear" : easeOut, fill:"both"}, signal) : null;
+    try {
+      await Promise.all([moving, turning, shading]);
+      if (!signal.aborted) onLand?.();
+    }
     finally { object.remove(); }
   }
 
@@ -192,8 +237,8 @@ const TableMotion = (() => {
         if (start && anchor) {
           const w = Math.max(24, Math.min(start.w, 49));
           const from = at(start, w, w * 1.44, -7);
-          const to = own ? anchor : at(anchor, w * .6, w * .88, (event.seat - 2) * 13);
-          await fly(layer, from, to, {face:own, flip:own ? "show" : null, duration:255}, signal);
+          const to = own ? anchor : at(anchor, w * .6, w * .88, landingAngle(event.card, event.seat));
+          await fly(layer, from, to, {face:own, flip:own ? "show" : null, duration:250}, signal);
         }
         counts[event.seat] = event.state.players[event.seat].hand.length;
         showCount(event.seat);
@@ -216,14 +261,27 @@ const TableMotion = (() => {
     const own = !lottery && event.seat === 0 && previous.get(event.card.id);
     const width = Math.min(finish.w * .78, Math.max(28, anchor.w * .9));
     const start = own || at(anchor, width, width * finish.h / finish.w, (event.seat - 2) * 11);
+    const slam = !lottery && event.card.suit === -1;
     const show = temporaryHide(face);
+    let shake;
+    function contact() {
+      show();
+      TableFeedback.impact(slam, !reduced.matches);
+      if (slam) {
+        shake = animate(document.querySelector(".game-shell"), [
+          {transform:"translate(0,0)"}, {transform:"translate(-2px,2px)", offset:.16},
+          {transform:"translate(1.5px,-1px)", offset:.45}, {transform:"translate(-.6px,.4px)", offset:.73},
+          {transform:"translate(0,0)"}
+        ], {duration:105, easing:"linear"}, signal);
+      }
+    }
     try {
       await Promise.all([
         settleHand(previous, signal),
-        fly(layer, start, finish, {face, flip:own ? null : "show", duration:lottery ? 210 : 270}, signal)
+        fly(layer, start, finish, {face, flip:own ? null : "show", duration:lottery ? 420 : slam ? 200 : 250, slam, onLand:contact}, signal)
       ]);
     } finally { show(); }
-    await wait(lottery ? 30 : 100, signal);
+    await Promise.all([shake, wait(lottery ? 310 : 150, signal)]);
   }
 
   async function collect(winner, layer, signal) {
@@ -250,7 +308,7 @@ const TableMotion = (() => {
 
   async function run(frames, paint, {collectSeat = null} = {}) {
     cancel();
-    if (reduced.matches || document.hidden || !Element.prototype.animate) return;
+    if (document.hidden) return;
     const controller = new AbortController();
     const {signal} = controller;
     active = controller;
@@ -260,6 +318,24 @@ const TableMotion = (() => {
     layer.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:1000;overflow:hidden";
     document.body.append(layer);
     try {
+      if (frames[0]?.type === "lottery" || frames.some(e => e.type === "deal" && e.state.players.every(p => p.hand.length <= 1))) {
+        TableFeedback.shuffle();
+      }
+      if (reduced.matches || !Element.prototype.animate) {
+        for (const event of frames) {
+          if (signal.aborted) break;
+          if (event.type === "lottery") {
+            paint(event);
+            TableFeedback.impact(false, false);
+            await wait(730, signal);
+          } else if (event.type === "play") {
+            paint(event);
+            TableFeedback.impact(event.card.suit === -1, false);
+            if (TableFeedback.audible()) await wait(170, signal);
+          }
+        }
+        return;
+      }
       if (Number.isInteger(collectSeat)) await collect(collectSeat, layer, signal);
       for (let i = 0; i < frames.length && !signal.aborted; i++) {
         const event = frames[i];
@@ -301,5 +377,5 @@ const TableMotion = (() => {
     }
   }
 
-  return {run, cancel};
+  return {run, cancel, landingAngle};
 })();

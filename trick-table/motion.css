@@ -1,0 +1,54 @@
+/* Keep every played rank upright, including the cards played from the sides. */
+#seats .seat .slot {
+  transform: translate(-50%,-50%) rotate(var(--landing-angle, 0deg));
+}
+.slot .card {
+  box-shadow: 0 1px 2px #1c100b7a, 0 3px 4px #1c100b4a;
+}
+.card-flight-shadow {
+  position: absolute;
+  inset: 1%;
+  transform-origin: center;
+  border-radius: 7% / 5%;
+  background: #1c100b;
+}
+#sound-toggle[aria-pressed="true"] .sound-off,
+#sound-toggle[aria-pressed="false"] .sound-waves { display: none; }
+.music-setting {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  width: fit-content;
+  min-height: 44px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.music-setting input { width: 18px; height: 18px; accent-color: #825728; }
+#hand .card {
+  transform: translateY(var(--drop));
+  rotate: var(--tilt);
+  transition: translate 120ms cubic-bezier(.33,1,.67,1), rotate 120ms ease-out, filter 140ms, box-shadow 140ms;
+}
+#hand .card.selected, #hand .card:focus-visible, #hand button.available:active, #hand button.dragging {
+  z-index: 2;
+  translate: 0 -18px;
+  rotate: 0deg;
+  transform: translateY(var(--drop));
+  box-shadow: 0 7px 14px #21120a61, 0 2px 3px #21120a44;
+}
+@media (hover:hover) {
+  #hand button.available:hover {
+    translate: 0 -18px;
+    rotate: 0deg;
+    transform: translateY(var(--drop));
+    box-shadow: 0 7px 14px #21120a61, 0 2px 3px #21120a44;
+    transition: translate 120ms cubic-bezier(.33,1,.67,1), rotate 120ms ease-out, filter 140ms, box-shadow 140ms;
+  }
+}
+#hand button.available.dragging {
+  z-index: 15;
+  transition: translate 120ms cubic-bezier(.33,1,.67,1), rotate 120ms ease-out;
+}
+@media (prefers-reduced-motion:reduce) {
+  #hand .card { transition: none; }
+}

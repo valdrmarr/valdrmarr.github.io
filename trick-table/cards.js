@@ -1,5 +1,5 @@
 // Court portraits and both jester engravings are adapted from AustinGabriel's
-// Public Domain Playing Cards (CC0 1.0, including the bonus joker no. 1).
+// Public Domain Playing Cards (CC0 1.0; bonus jesters no. 1 and no. 3).
 // https://github.com/AustinGabriel/Public-Domain-and-CC0-Playing-Cards/tree/3765067c32fcef42a30e87022332db729658e7cd
 window.TableCards = (() => {
   "use strict";
@@ -23,7 +23,7 @@ window.TableCards = (() => {
   const svgNS = "http://www.w3.org/2000/svg";
 
   function pip(suit, x, y, scale = 1, inverted = false) {
-    return '<path transform="translate(' + x + ' ' + y + ') rotate(' + (inverted ? 180 : 0) + ') scale(' + scale + ')" d="' + suitPaths[suit] + '"/>';
+    return '<path transform="translate(' + x + ' ' + y + ') rotate(' + (inverted ? 180 : 0) + ') scale(' + (scale*.96) + ' ' + (scale*1.08) + ')" d="' + suitPaths[suit] + '"/>';
   }
 
   function indices(card, rank) {
@@ -38,6 +38,7 @@ window.TableCards = (() => {
         value.append(line);
       });
       value.setAttribute("class","joker-index");
+      upper.innerHTML = '<path class="joker-foil" d="m10 65 2.4 4.2L10 73.4l-2.4-4.2Z"/>';
     } else {
       value.setAttribute("class","rank-index");
       value.setAttribute("x","11");
@@ -96,8 +97,8 @@ window.TableCards = (() => {
     if (interactive) node.type = "button";
     else node.setAttribute("role","img");
     const joker = card.suit === -1;
-    if (card.suit === 1 || card.suit === 3 || (joker && card.id === "2-6")) node.classList.add("red");
-    if (joker) node.classList.add("joker");
+    if (card.suit === 1 || card.suit === 3) node.classList.add("red");
+    if (joker) node.classList.add("joker",card.id === "2-6" ? "joker-silver" : "joker-gold");
     node.setAttribute("aria-label",label || (joker ? "Джокер" : (ranksSpoken[card.rank] || card.rank) + ", " + suitNames[card.suit]));
     node.append(face(card,rank || rankNames[card.rank] || card.rank));
     return node;

@@ -4,7 +4,7 @@ const JokerGame = (() => {
   "use strict";
 
   const seats = 4;
-  const rotatingTrumps = [1, 2, 3, 0];
+  const rotatingTrumps = Object.freeze([1, 2, 3, 0]);
   const randomSources = new WeakMap();
   const timelines = new WeakMap();
 
@@ -68,11 +68,12 @@ const JokerGame = (() => {
     return cards;
   }
 
-  function create(penalty = 500, rng = Math.random) {
+  function create(penalty = 500, rng = Math.random, format = "solo") {
     if (![500, 1000].includes(penalty)) throw new RangeError("Invalid elephant penalty");
+    if (!["solo", "pairs"].includes(format)) throw new RangeError("Invalid game format");
     const deck = shuffledDeck(rng);
     const state = {
-      version: 1, penalty, firstDealer: null, dealer: null, lottery: [], phase: "lottery",
+      version: 1, penalty, format, firstDealer: null, dealer: null, lottery: [], phase: "lottery",
       totalRounds: 20, count: 9, round: 0, set: 1, trick: [], winner: null,
       leader: null, chooser: null, turn: null, trump: null, indicator: null, remaining: [],
       history: [], roundTricks: [], lastTrick: null,
@@ -270,7 +271,14 @@ const JokerGame = (() => {
   function botPlay(state) {
     const seat = state.turn;
     const player = state.players[seat];
-    const wantsTrick = player.won < player.bid;
+    let wantsTrick = player.won < player.bid;
+    if (state.format === "pairs" && state.trick.length) {
+      const partnerSeat = (seat + 2) % seats;
+      const partner = state.players[partnerSeat];
+      if (winningEntry(state.trick, state.trump).seat === partnerSeat && partner.won < partner.bid) {
+        wantsTrick = false;
+      }
+    }
     const choices = legalCards(state);
     function value(card) {
       if (card.suit === -1) return 100;
@@ -323,6 +331,42 @@ const JokerGame = (() => {
     runBots(state);
   }
 
+  function elephantReward() {
+    return 400;
+  }
+
+  // The cut belongs to the end of the set. Earlier immutable deal records keep
+  // their original scores so the sheet can display exactly which one was lost.
+  function settlePremium(state, lastDeal) {
+    if (lastDeal.round % 4 !== 3) return;
+    const deals = [...state.history.slice(-3), lastDeal];
+    if (deals.length !== 4 || deals.some(deal => deal.set !== lastDeal.set)) return;
+    const qualifiers = state.players.map((_, seat) =>
+      deals.every(deal => deal.players[seat].bid === deal.players[seat].won));
+    if (qualifiers.filter(Boolean).length !== 1) return;
+
+    const winner = qualifiers.indexOf(true);
+    const cuts = [];
+    for (let seat = 0; seat < seats; seat++) {
+      if (seat === winner) continue;
+      let highest = 0;
+      let round = null;
+      for (const deal of deals) {
+        const score = deal.players[seat].delta;
+        if (score > highest) {
+          highest = score;
+          round = deal.round;
+        }
+      }
+      if (round !== null) {
+        cuts.push({seat, round, points: highest});
+        state.players[seat].points -= highest;
+        lastDeal.players[seat].points = state.players[seat].points;
+      }
+    }
+    lastDeal.premium = {winner, cuts};
+  }
+
   function finishDeal(state) {
     for (const player of state.players) {
       if (player.bid > 0 && player.won === 0) {
@@ -330,7 +374,7 @@ const JokerGame = (() => {
       } else if (player.won !== player.bid) {
         player.delta = player.won * (state.set === 3 ? 20 : 10);
       } else if (state.set === 3) {
-        player.delta = 400;
+        player.delta = elephantReward();
       } else if (player.won === state.count) {
         player.delta = player.won * 100;
       } else {
@@ -339,12 +383,14 @@ const JokerGame = (() => {
       player.points += player.delta;
     }
     state.phase = state.round === state.totalRounds - 1 ? "end" : "round";
-    state.history.push(freezeRecord({
+    const lastDeal = {
       round: state.round, set: state.set, dealer: state.dealer, trump: state.trump,
       indicator: state.indicator && {...state.indicator},
       players: state.players.map(({bid, won, delta, points}) => ({bid, won, delta, points})),
       tricks: [...state.roundTricks]
-    }));
+    };
+    settlePremium(state, lastDeal);
+    state.history.push(freezeRecord(lastDeal));
     frame(state, "score");
   }
 
@@ -374,7 +420,8 @@ const JokerGame = (() => {
   function restore(state) {
     const phases = ["lottery", "reveal", "trump", "bid", "play", "trick", "round", "end"];
     if (!state || state.version !== 1 || !phases.includes(state.phase) ||
-        ![500, 1000].includes(state.penalty) || !Array.isArray(state.players) ||
+        ![500, 1000].includes(state.penalty) || ![undefined, "solo", "pairs"].includes(state.format) ||
+        !Array.isArray(state.players) ||
         state.players.length !== seats || !state.players.every(player => Array.isArray(player.hand)) ||
         !Array.isArray(state.lottery) || !Array.isArray(state.remaining) ||
         !Array.isArray(state.roundTricks) || !Array.isArray(state.trick) ||
@@ -383,13 +430,14 @@ const JokerGame = (() => {
       throw new RangeError("Invalid saved game");
     }
     state.history.forEach(freezeRecord);
+    state.format ??= "solo";
     state.roundTricks.forEach(freezeRecord);
     freezeRecord(state.lastTrick);
     return state;
   }
 
   return {
-    create, restore, takeTimeline, legalBids, legalCards,
+    create, restore, takeTimeline, legalBids, legalCards, rotatingTrumps, elephantReward,
     chooseTrump: command(chooseTrump), bid: command(bid), play: command(play), next: command(next)
   };
 })();
