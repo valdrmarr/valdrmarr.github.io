@@ -71,6 +71,10 @@ function build() {
   function notices(pattern,match,id) {
     const dirs=new Set([...assets.keys()].filter(name=>pattern.test(name)).map(name=>path.posix.dirname(name)));
     const files=[...dirs].sort().flatMap(dir=>fs.readdirSync(path.join(source,dir),{withFileTypes:true}).filter(e=>e.isFile() && match.test(e.name)).map(e=>path.posix.join(dir,e.name)).sort());
+    if(!files.length && id === 'audio-credits') {
+      assert(html.includes('Kenney, Casino Audio and Impact Sounds, CC0 1.0'),'Missing embedded audio credit');
+      return;
+    }
     assert(files.length,'Required notices missing for '+id);
     const body=files.map(name=>'--- '+name+' ---\n'+read(name)).join('\n\n').replace(/<\/script/gi,'<\\/script');
     html=html.replace('</body>',()=>'<script type="text/plain" id="'+id+'">\n'+body+'\n</script>\n</body>');
