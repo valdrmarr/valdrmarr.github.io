@@ -81,6 +81,7 @@ const TableFeedback = (() => {
       tone.start(start);
       tone.stop(start + duration);
     }
+    let sliceStart = performance.now();
     for (let measure = -2; measure < melody.length; measure++) {
       const i = (measure + melody.length) % melody.length;
       const at = leadIn + measure * bar;
@@ -91,6 +92,12 @@ const TableFeedback = (() => {
       note(chord[3], at + beat * 1.55, beat * 2.42, .12);
       note(melody[i][0], at + beat * (i % 2 ? .05 : .52), beat * 2.75, .19);
       note(melody[i][1], at + beat * 2.55, beat * 2.38, .16);
+      // Creating Web Audio nodes uses the main thread. Let the deal paint
+      // between bars on slower devices, before handing the score to the audio thread.
+      if (measure + 1 < melody.length && performance.now() - sliceStart >= 4) {
+        await new Promise(resolve => setTimeout(resolve, 0));
+        sliceStart = performance.now();
+      }
     }
     return studio.startRendering();
   }

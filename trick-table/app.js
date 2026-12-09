@@ -27,7 +27,7 @@ let online = null;
 let soloBeforeRoom = null;
 let onlineRequest = null;
 let clockTick;
-let deferredRoomUpdates = null;
+const deferredRoomUpdates = [];
 const seatViews = [];
 const handViews = new Map();
 
@@ -144,7 +144,7 @@ function enterGame() {
 }
 function lobby() {
   generation++;
-  deferredRoomUpdates = null;
+  deferredRoomUpdates.length = 0;
   window.clearTimeout(advanceTimer);
   TableFormat.cancelIntro();
   TableMotion.cancel();
@@ -244,11 +244,6 @@ async function animateTable(frames, collectSeat) {
   playingFrames = true;
   hideTurnClock();
   const guest = online && !online.room.host;
-  const firstFrame = frames[0];
-  if (guest && (firstFrame?.type === "lottery" || (firstFrame?.type === "deal" && firstFrame.state.set === 1))) {
-    // Keep the entire public sequence in view: the ace, the trump cut and its blind return.
-    deferredRoomUpdates = [];
-  }
   menu();
   try {
     if (frames[0]?.type === "lottery" && frames[0].state.lottery.length === 1) {
@@ -284,10 +279,11 @@ async function animateTable(frames, collectSeat) {
   } finally {
     if (turn === generation) {
       playingFrames = false;
-      present();
-      const updates = deferredRoomUpdates || [];
-      deferredRoomUpdates = null;
-      for (const update of updates) receiveOnline(update);
+      if (deferredRoomUpdates.length) {
+        // A faster device may already have bid or played. Finish each visible
+        // batch before starting the next one or enabling the local controls.
+        while (!playingFrames && deferredRoomUpdates.length) receiveOnline(deferredRoomUpdates.shift());
+      } else present();
     }
   }
 }
@@ -643,9 +639,9 @@ function present() {
   scheduleAdvance();
   paintTurnClock();
 }
-function stopTableAnimations(keepIntro = false) {
+function stopTableAnimations(keepIntro = false, discardQueue = true) {
   generation++;
-  deferredRoomUpdates = null;
+  if (discardQueue) deferredRoomUpdates.length = 0;
   clearTimeout(advanceTimer);
   TableMotion.cancel();
   if (!keepIntro) TableFormat.cancelIntro();
@@ -667,7 +663,7 @@ function receiveOnline(update) {
     return;
   }
   if (!update.view && !online) return;
-  if ((update.events?.length || deferredRoomUpdates) && !document.hidden) {
+  if ((update.events?.length || playingFrames) && !document.hidden) {
     window.TableRooms?.presentingTurn?.(update.room.gameRevision);
   }
   const first = !online || online.room.code !== update.room.code || online.room.seat !== update.room.seat;
@@ -676,8 +672,8 @@ function receiveOnline(update) {
   const rosterChanged = !first && update.view && update.view.players.some((player, seat) =>
     player.name !== previous.players[seat].name ||
     update.view.humanSeats.includes(seat) !== previous.humanSeats.includes(seat));
-  if (deferredRoomUpdates && !first && !document.hidden && update.status === "ready" &&
-      update.view && (changed || rosterChanged)) {
+  if (playingFrames && !first && !document.hidden && update.status === "ready" &&
+      update.view && (changed || rosterChanged || deferredRoomUpdates.length)) {
     deferredRoomUpdates.push(update);
     return;
   }
@@ -691,12 +687,12 @@ function receiveOnline(update) {
     if (!playingFrames) present();
     return;
   }
-  stopTableAnimations(!first && previous.set === update.view.set);
+  stopTableAnimations(!first && previous.set === update.view.set, first || document.hidden);
   pendingJoker = null;
   state = update.view;
   if (first) {
     enterGame();
-    paint(update.events?.[0]?.state || state);
+    if (!update.events?.length) paint(state);
   } else if (rosterChanged) showRoster(state);
   const collectSeat = changed && previous?.phase === "trick" ? previous.winner : null;
   if (update.events?.length || Number.isInteger(collectSeat) || TableFormat.activeIntro) {
