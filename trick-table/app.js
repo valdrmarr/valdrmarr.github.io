@@ -101,11 +101,27 @@ function readSave() {
   } catch { return null; }
 }
 function storeGame() { try { localStorage.setItem(saveKey, JSON.stringify(state)); } catch {} }
+const originalPortraits = new Map([
+  ["Попо", "art/seat-1.webp"], ["Шапир", "art/seat-2.webp"], ["Робе", "art/seat-3.webp"]
+]);
+// Row-major positions in the portrait sheet. The player's name is also its key in old saves.
+const portraitTiles = ["Малхаз", "Вазген", "Доменти", "Кока", "Сандро", "Цупик", "Пцык", "Сос",
+  "Вало", "Эбу", "Бубу", "Хох", "Чико"];
 function showRoster(view) {
   TableFormat.showPlayers(view);
   seatViews.forEach(({profile}, seat) => {
-    const human = view.humanSeats?.includes(seat);
-    profile.querySelector(".avatar img").src = "art/seat-" + (human ? 0 : seat) + ".webp?v=0.4.0";
+    const player = view.players[seat];
+    const human = view.humanSeats.includes(seat) || player.takenOver;
+    const portrait = profile.querySelector(".avatar img");
+    const tile = human ? -1 : portraitTiles.indexOf(player.name);
+    portrait.classList.toggle("portrait-tile", tile >= 0);
+    if (tile >= 0) {
+      portrait.style.setProperty("--portrait-x", -25 * (tile % 4) + "%");
+      portrait.style.setProperty("--portrait-y", -25 * Math.floor(tile / 4) + "%");
+      portrait.src = "art/bot-portraits.webp";
+    } else {
+      portrait.src = (!human && originalPortraits.get(player.name)) || "art/seat-0.webp";
+    }
   });
 }
 function enterGame() {
@@ -403,10 +419,12 @@ function setupSeats() {
   state.players.forEach((_, i) => {
     const seat = make("div","seat");
     seat.dataset.seat = i;
+    seat.dataset.player = i;
     const profile = make("div","identity");
     profile.dataset.team = i % 2;
     const avatar = make("div","avatar");
-    const img = make("img"); img.alt = ""; avatar.append(img);
+    const crop = make("span","portrait-crop");
+    const img = make("img"); img.alt = ""; crop.append(img); avatar.append(crop);
     const plaque = make("div","plaque");
     const stat = make("small");
     const nameLabel = make("strong");
@@ -451,8 +469,10 @@ function paintSeats(view, event) {
   const lottery = view.phase === "lottery";
   const resolved = view.phase === "trick" || view.phase === "round" || view.phase === "end";
   const turn = event ? event.seat : view.turn;
-  view.players.forEach((p,i) => {
+  JokerGame.seatOrder(view).forEach((i, tablePosition) => {
+    const p = view.players[i];
     const {seat,stat,slot,bubble,dealer,hiddenHand,call,modeLabel,suitLabel} = seatViews[i];
+    if (seat.dataset.seat !== String(tablePosition)) seat.dataset.seat = tablePosition;
     dealer.hidden = view.dealer !== i;
     seat.classList.toggle("active", !resolved && turn === i);
     seat.classList.toggle("winner", resolved && view.winner === i || lottery && view.dealer === i);
@@ -465,7 +485,7 @@ function paintSeats(view, event) {
     const position = view.trick.findIndex(v => v.seat === i);
     const entry = lottery ? view.lottery.filter(v => v.seat === i).at(-1) : view.trick[position];
     const under = !lottery && entry?.card.suit === -1 && entry.mode === "low";
-    if (entry) slot.style.setProperty("--landing-angle", TableMotion.landingAngle(entry.card, i) + "deg");
+    if (entry) slot.style.setProperty("--landing-angle", TableMotion.landingAngle(entry.card, tablePosition) + "deg");
     // A card pushed underneath becomes the new bottom. Awarding the trick
     // highlights its winner without physically lifting their card through the pile.
     slot.style.zIndex = String(lottery ? (view.dealer === i ? 5 : 2) : under ? 4 - position : 5 + position);

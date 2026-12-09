@@ -79,6 +79,7 @@ const TableNetGame = (() => {
     requireHuman(state, viewer);
     const projected = {
       online: true, hostSeat: relative(0, viewer),
+      seatOrder: rotate(JokerGame.seatOrder(state), viewer).map(player => relative(player, viewer)),
       humanSeats: state.humanSeats.map(seat => relative(seat, viewer)).sort((a, b) => a - b),
       version: state.version, penalty: state.penalty, format: state.format, phase: state.phase,
       count: state.count, round: state.round, set: state.set, totalRounds: state.totalRounds,
@@ -87,8 +88,9 @@ const TableNetGame = (() => {
       turn: relative(state.turn, viewer), winner: relative(state.winner, viewer),
       trump: state.trump, indicator: visibleCard(state.indicator),
       remaining: Array(state.remaining.length).fill(null),
-      players: rotate(state.players, viewer).map(({name, bid, won, delta, bonus, points, hand}, seat) => ({
+      players: rotate(state.players, viewer).map(({name, bid, won, delta, bonus, points, hand, takenOver}, seat) => ({
         name, bid, won, delta, bonus, points,
+        ...(takenOver ? {takenOver: true} : {}),
         hand: seat === 0 ? hand.map(visibleCard) : Array(hand.length).fill(null)
       })),
       trick: state.trick.map(play => entry(play, viewer)),

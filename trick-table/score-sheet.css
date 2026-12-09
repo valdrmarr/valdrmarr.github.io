@@ -168,6 +168,8 @@
   #sheet-team-result dl { justify-content: flex-start; }
   #sheet-team-result dl > div { flex: 1; }
   #history .pair-stats { column-gap: 5px; }
+  #history .round-column { width: max(9%, 38px); }
+  #history tfoot th[scope="row"] { white-space: nowrap; }
   #history th, #history td { padding-inline: 1px; }
   #history thead tr:nth-child(2) th, #history th[scope="row"] { font-size: .6rem; }
   #history .sheet-dealer { font-size: 7px; line-height: 10px; padding-inline: 2px; }

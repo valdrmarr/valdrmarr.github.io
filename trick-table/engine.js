@@ -4,6 +4,7 @@ const JokerGame = (() => {
   "use strict";
 
   const seats = 4;
+  const startingOrder = Object.freeze([0, 1, 2, 3]);
   const legacyNames = ["Вы", "Диод", "Айрон", "Тостер"];
   const botNames = ["Малхаз", "Вазген", "Доменти", "Кока", "Сандро", "Цупик", "Пцык", "Сос",
     "Вало", "Шапир", "Эбу", "Бубу", "Попо", "Робе", "Хох", "Чико"];
@@ -78,6 +79,32 @@ const JokerGame = (() => {
     return cards;
   }
 
+  // The score sheet and room address players by their original IDs. Only the
+  // clockwise seating changes between deals; a single order lasts the whole deal.
+  function seatOrder(state) {
+    return state.seatOrder ?? startingOrder;
+  }
+
+  function clockwise(state, player, steps = 1) {
+    const order = seatOrder(state);
+    return order[(order.indexOf(player) + steps) % seats];
+  }
+
+  function reseatBots(state) {
+    const order = [...seatOrder(state)];
+    const groups = state.format === "pairs" ? [[0, 2], [1, 3]] : [startingOrder];
+    const rng = randomSources.get(state) || Math.random;
+    for (const group of groups) {
+      const positions = group.filter(i => !state.humanSeats.includes(order[i]) && !state.players[order[i]].takenOver);
+      // One random cycle moves every eligible bot when there are at least two.
+      for (let i = positions.length - 1; i > 0; i--) {
+        const a = positions[i], b = positions[Math.floor(rng() * i)];
+        [order[a], order[b]] = [order[b], order[a]];
+      }
+    }
+    state.seatOrder = order;
+  }
+
   function create(penalty = 500, rng = Math.random, format = "solo", seatNames = ["Вы", null, null, null]) {
     if (![500, 1000].includes(penalty)) throw new RangeError("Invalid elephant penalty");
     if (!["solo", "pairs"].includes(format)) throw new RangeError("Invalid game format");
@@ -119,7 +146,7 @@ const JokerGame = (() => {
     state.phase = "dealing";
     state.turn = null;
     for (let i = 0; i < amount; i++) {
-      const seat = (state.leader + i) % seats;
+      const seat = clockwise(state, state.leader, i);
       const card = state.remaining.shift();
       const hand = state.players[seat].hand;
       hand.push(card);
@@ -145,8 +172,9 @@ const JokerGame = (() => {
 
   function deal(state) {
     state.set = Math.floor(state.round / 4) + 1;
+    if (state.round > 0) reseatBots(state);
     state.dealer = (state.firstDealer + state.round) % seats;
-    state.leader = state.chooser = (state.dealer + 1) % seats;
+    state.leader = state.chooser = clockwise(state, state.dealer);
     state.turn = null;
     state.trick = [];
     state.roundTricks = [];
@@ -205,7 +233,7 @@ const JokerGame = (() => {
     const seat = state.turn;
     state.players[seat].bid = bid;
     if (state.turn === state.dealer) state.phase = "play";
-    state.turn = (state.turn + 1) % seats;
+    state.turn = clockwise(state, state.turn);
     frame(state, "bid", {seat, bid});
   }
 
@@ -272,7 +300,7 @@ const JokerGame = (() => {
       frame(state, "trick", {seat: state.winner});
       return;
     }
-    state.turn = (state.turn + 1) % seats;
+    state.turn = clockwise(state, state.turn);
   }
 
   function botBid(state) {
@@ -494,6 +522,12 @@ const JokerGame = (() => {
         !state.humanSeats.every(seat => Number.isInteger(seat) && seat >= 0 && seat < seats)) {
       throw new RangeError("Invalid human seats");
     }
+    const order = seatOrder(state);
+    if (!Array.isArray(order) || order.length !== seats || !startingOrder.every(player => order.includes(player)) ||
+        state.humanSeats.some(player => order[player] !== player) ||
+        (state.format === "pairs" && order.some((player, position) => player % 2 !== position % 2))) {
+      throw new RangeError("Invalid seating order");
+    }
     state.players.forEach((player, seat) => {
       player.name ??= legacyNames[seat];
       if (!state.humanSeats.includes(seat) && !player.takenOver && player.name === "Пыцык") player.name = "Пцык";
@@ -506,7 +540,7 @@ const JokerGame = (() => {
   }
 
   return {
-    create, restore, takeTimeline, legalBids, legalCards, rotatingTrumps, elephantReward,
+    create, restore, takeTimeline, legalBids, legalCards, rotatingTrumps, elephantReward, seatOrder,
     chooseTrump: command(chooseTrump), bid: command(bid), play: command(play), next: command(next),
     replaceWithBot: command(replaceWithBot)
   };

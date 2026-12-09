@@ -406,6 +406,11 @@ body[data-screen="game"] .nav-button { border-radius: inherit; }
 }
 
 .avatar img{display:block;width:100%;height:100%;object-fit:cover;border-radius:inherit}
+.portrait-crop{display:block;width:100%;height:100%;overflow:hidden;border-radius:inherit}
+.portrait-crop .portrait-tile {
+  width:400%;height:400%;max-width:none;border-radius:0;object-fit:fill;
+  transform:translate(var(--portrait-x),var(--portrait-y));
+}
 .seat.active .avatar {
   border-color: #e6c981;
   box-shadow: 0 0 0 2px #c8a45d, 0 0 0 5px #c8a45d26, 0 3px 9px #0006;

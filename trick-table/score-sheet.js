@@ -124,10 +124,13 @@ const GameScoreSheet = (() => {
     const places = footer.insertRow();
     const final = view.phase === "end";
     heading(places, final ? "Место" : "Сейчас", 1, "row").title = final ? "Личное место по итогам партии" : "Текущее личное место";
-    const scores = view.players.map(player => player.points);
+    // Both seat indices rotate in a guest's view; their order from the first dealer stays fixed.
+    const first = view.firstDealer ?? view.hostSeat ?? 0;
+    const order = view.players.map((_, offset) => (first + offset) % view.players.length);
+    order.sort((a, b) => view.players[b].points - view.players[a].points);
     names.forEach((name, seat) => {
-      const points = scores[seat];
-      const place = 1 + scores.filter(score => score > points).length;
+      const points = view.players[seat].points;
+      const place = order.indexOf(seat) + 1;
       const td = places.insertCell();
       td.colSpan = 2;
       if (final && place === 1) {

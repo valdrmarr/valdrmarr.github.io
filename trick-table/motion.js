@@ -3,7 +3,7 @@ const TableMotion = (() => {
   "use strict";
 
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const seatAt = index => document.querySelector('#seats .seat[data-seat="' + index + '"]');
+  const seatFor = player => document.querySelector('#seats .seat[data-player="' + player + '"]');
   const handCards = () => [...document.querySelectorAll("#hand .card[data-card-id]")];
   const deck = () => document.querySelector("[data-deck]");
   function playerAnchor(seat) {
@@ -329,7 +329,7 @@ const TableMotion = (() => {
     const emptied = source?.classList.contains("empty");
     if (emptied) source.classList.remove("empty");
     const start = footprint(source);
-    const counters = first.state.players.map((_, index) => seatAt(index)?.querySelector("[data-deal-count]"));
+    const counters = first.state.players.map((_, index) => seatFor(index)?.querySelector("[data-deal-count]"));
     function showCount(index) {
       const label = countText(counts[index]);
       if (counters[index]) counters[index].textContent = label;
@@ -346,15 +346,17 @@ const TableMotion = (() => {
         await wait(i * 58, signal);
         if (signal.aborted) return;
         TableFeedback.deal();
-        const anchor = footprint(own || playerAnchor(seatAt(event.seat)));
+        const seat = seatFor(event.seat);
+        const position = Number(seat.dataset.seat);
+        const anchor = footprint(own || playerAnchor(seat));
         if ((exposedSource || start) && anchor) {
           const w = Math.max(24, Math.min(start?.w || anchor.w, 49));
           const from = exposedSource || at(start, w, w * 1.44, -7);
-          const angle = ((i + event.seat) % 7) - 3;
+          const angle = ((i + position) % 7) - 3;
           const to = own ? anchor : at(anchor, w * .6, w * .88, angle);
           const face = exposedSource ? indicator : own;
           const flip = exposedSource ? (own ? null : "hide") : (own ? "show" : null);
-          await fly(layer, from, to, {face,flip,flipAxis:event.seat%2===0 ? "x" : "y",duration:250}, signal);
+          await fly(layer, from, to, {face,flip,flipAxis:position%2===0 ? "x" : "y",duration:250}, signal);
         }
         counts[event.seat] = event.state.players[event.seat].hand.length;
         showCount(event.seat);
@@ -366,9 +368,9 @@ const TableMotion = (() => {
 
   async function play(event, paint, layer, signal) {
     const previous = handLayout();
-    const previousSeat = footprint(playerAnchor(seatAt(event.seat)));
+    const previousSeat = footprint(playerAnchor(seatFor(event.seat)));
     paint(event);
-    const seat = seatAt(event.seat);
+    const seat = seatFor(event.seat);
     const face = seat?.querySelector(".slot .card");
     const finish = footprint(face);
     const lottery = event.type === "lottery";
@@ -376,7 +378,8 @@ const TableMotion = (() => {
     if (!finish || !anchor) return;
     const own = !lottery && event.seat === 0 && previous.get(event.card.id);
     const width = Math.min(finish.w * .78, Math.max(28, anchor.w * .9));
-    const start = own || at(anchor, width, width * finish.h / finish.w, (event.seat - 2) * 11);
+    const position = Number(seat.dataset.seat);
+    const start = own || at(anchor, width, width * finish.h / finish.w, (position - 2) * 11);
     const mode = !lottery && event.card.suit === -1 ? event.state.trick.find(entry => entry.seat === event.seat)?.mode : null;
     const slam = mode === "high";
     if (lottery) TableFeedback.deal();
@@ -398,8 +401,8 @@ const TableMotion = (() => {
     try {
       await Promise.all([
         settleHand(previous, signal),
-        mode === "low" ? tuck(layer, event.seat, start, finish, face, event.card, own, contact, signal)
-          : fly(layer, start, finish, {face, flip:own ? null : "show", flipAxis:event.seat%2===0 ? "x" : "y",
+        mode === "low" ? tuck(layer, position, start, finish, face, event.card, own, contact, signal)
+          : fly(layer, start, finish, {face, flip:own ? null : "show", flipAxis:position%2===0 ? "x" : "y",
             duration:lottery ? 420 : slam ? 200 : 250, slam, onLand:contact}, signal)
       ]);
     } finally { show(); }
@@ -407,7 +410,8 @@ const TableMotion = (() => {
   }
 
   async function collect(winner, layer, signal) {
-    const target = footprint(playerAnchor(seatAt(winner)));
+    const seat = seatFor(winner);
+    const target = footprint(playerAnchor(seat));
     const pile = [...document.querySelectorAll("#seats .slot .card")]
       .map(face => ({face, from:footprint(face)})).filter(item => item.from)
       .sort((a,b) => Number(a.face.parentElement.style.zIndex) - Number(b.face.parentElement.style.zIndex));
@@ -418,7 +422,7 @@ const TableMotion = (() => {
     await Promise.all(pile.map(async ({face, from}, index) => {
       const show = temporaryHide(face);
       const via = {x:cx + index * 1.7,y:cy - index * 1.8,w:from.w*.9,h:from.h*.9,r:-7 + index * 2};
-      const end = at(target, from.w * .3, from.h * .3, (winner - 2) * 8);
+      const end = at(target, from.w * .3, from.h * .3, (Number(seat.dataset.seat) - 2) * 8);
       try { await fly(layer, from, end, {face, flip:face.classList.contains("card-back") ? null : "hide", via, duration:510}, signal); }
       finally { show(); }
     }));
@@ -492,7 +496,7 @@ const TableMotion = (() => {
           paint(event);
           if (event.type === "bid" || event.type === "trick") {
             if (event.type === "bid") TableFeedback.bid(event.bid);
-            const seat = seatAt(event.seat);
+            const seat = seatFor(event.seat);
             await accent(seat?.querySelector(event.type === "bid" ? "[data-bid], small, .avatar" : ".avatar"), signal);
             await wait(event.type === "bid" ? 65 : 120, signal);
           } else if (event.type === "trump") {
