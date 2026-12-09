@@ -182,20 +182,11 @@ function scheduleAdvance() {
   if (online) {
     if (!online.room.host || !onlineReady()) return;
   } else if (document.hidden || document.querySelector("dialog[open]")) return;
-  const delay = {lottery:2000, reveal:1450, trick:980}[state.phase];
+  const delay = {lottery:2000, reveal:725, trick:490}[state.phase];
   if (delay) advanceTimer = window.setTimeout(advance, TableMotion.gameDuration(delay));
 }
-async function advance() {
+function advance() {
   if (playingFrames || $("game").hidden || (online && (!online.room.host || !onlineReady()))) return;
-  if (!online && state.phase === "round" && state.round % 4 === 3 && [3, 5].includes(state.set + 1)) {
-    const turn = ++generation;
-    clearTimeout(advanceTimer);
-    playingFrames = true;
-    menu();
-    await TableFormat.introduce(state.set + 1, state);
-    if (turn !== generation) return;
-    playingFrames = false;
-  }
   takeAction({type:"next"});
 }
 function onlineReady() {
@@ -237,13 +228,20 @@ function runTimeline(collectSeat = null) {
   storeGame();
   return animateTable(JokerGame.takeTimeline(state), collectSeat);
 }
-async function animateTable(frames, collectSeat, introSet) {
+async function animateTable(frames, collectSeat) {
   const turn = ++generation;
   playingFrames = true;
   menu();
   try {
-    if (introSet) {
-      await TableFormat.introduce(introSet, state);
+    // Only a live opening deal has these frames. A saved table resumes without replaying the title.
+    const opening = frames[0]?.state;
+    if (!document.hidden && opening?.round % 4 === 0 && opening.phase === "dealing" && TableMotion.startsFreshDeck(frames)) {
+      paint({...opening, players:opening.players.map(player => ({...player, hand:[]}))});
+      say("Начинается пулька", sets[opening.set - 1]);
+      TableFormat.introduce(opening);
+    }
+    if (TableFormat.activeIntro) {
+      await TableFormat.activeIntro;
       if (turn !== generation) return;
     }
     await TableMotion.run(frames, event => {
@@ -572,11 +570,11 @@ function present() {
   prompts();
   scheduleAdvance();
 }
-function stopTableAnimations() {
+function stopTableAnimations(keepIntro = false) {
   generation++;
   clearTimeout(advanceTimer);
   TableMotion.cancel();
-  TableFormat.cancelIntro();
+  if (!keepIntro) TableFormat.cancelIntro();
   playingFrames = false;
 }
 function receiveOnline(update) {
@@ -611,7 +609,7 @@ function receiveOnline(update) {
     if (!playingFrames) present();
     return;
   }
-  stopTableAnimations();
+  stopTableAnimations(!first && previous.set === update.view.set);
   pendingJoker = null;
   state = update.view;
   if (first) {
@@ -619,9 +617,8 @@ function receiveOnline(update) {
     paint(update.events?.[0]?.state || state);
   } else if (rosterChanged) showRoster(state);
   const collectSeat = changed && previous?.phase === "trick" ? previous.winner : null;
-  const introSet = previous?.set < state.set && [3, 5].includes(state.set) ? state.set : null;
-  if (update.events?.length || Number.isInteger(collectSeat) || introSet) {
-    animateTable(update.events || [], collectSeat, introSet);
+  if (update.events?.length || Number.isInteger(collectSeat) || TableFormat.activeIntro) {
+    animateTable(update.events || [], collectSeat);
   } else present();
 }
 function scoreSheet() {
@@ -752,6 +749,7 @@ if (state) {
 updateTableSettings();
 lobby();
 if (typeof TableRooms !== "undefined") TableRooms.on(receiveOnline);
+window.addEventListener("pagehide", () => stopTableAnimations());
 window.addEventListener("pageshow", event => {
   if (!event.persisted) return;
   for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();

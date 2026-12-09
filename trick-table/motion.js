@@ -18,6 +18,11 @@ const TableMotion = (() => {
   // All authored table timings use the same clock, including autonomous pauses.
   const gameDuration = milliseconds => milliseconds * 1.5;
 
+  // Only the fourth landing leads into a winner cue and an automatic pickup.
+  function landingHoldScale(event) {
+    return event.type === "play" && event.state.trick.length === 4 ? .5 : 1;
+  }
+
   function landingAngle(card, seat) {
     const seed = card.rank * 17 + (card.suit + 1) * 11 + seat * 13;
     return ((seed % 33) - 16) / 4;
@@ -382,6 +387,7 @@ const TableMotion = (() => {
     const start = own || at(anchor, width, width * finish.h / finish.w, (position - 2) * 11);
     const mode = !lottery && event.card.suit === -1 ? event.state.trick.find(entry => entry.seat === event.seat)?.mode : null;
     const slam = mode === "high";
+    const holdScale = landingHoldScale(event);
     if (lottery) TableFeedback.deal();
     else if (slam) TableFeedback.declare(mode);
     else if (!mode) TableFeedback.move();
@@ -395,7 +401,7 @@ const TableMotion = (() => {
           {transform:"translate(0,0)"}, {transform:"translate(-2px,2px)", offset:.16},
           {transform:"translate(1.5px,-1px)", offset:.45}, {transform:"translate(-.6px,.4px)", offset:.73},
           {transform:"translate(0,0)"}
-        ], {duration:105, easing:"linear"}, signal);
+        ], {duration:105 * holdScale, easing:"linear"}, signal);
       }
     }
     try {
@@ -406,7 +412,7 @@ const TableMotion = (() => {
             duration:lottery ? 420 : slam ? 200 : 250, slam, onLand:contact}, signal)
       ]);
     } finally { show(); }
-    await Promise.all([shake, wait(lottery ? 310 : 150, signal)]);
+    await Promise.all([shake, wait(lottery ? 310 : 150 * holdScale, signal)]);
   }
 
   async function collect(winner, layer, signal) {
@@ -428,10 +434,10 @@ const TableMotion = (() => {
     }));
   }
 
-  async function accent(element, signal) {
+  async function accent(element, duration, signal) {
     await animate(element, [
       {scale:"1"}, {scale:"1.09",offset:.42}, {scale:"1"}
-    ], {duration:270,easing:easeOut}, signal);
+    ], {duration,easing:easeOut}, signal);
   }
 
   async function run(frames, paint, {collectSeat = null} = {}) {
@@ -468,16 +474,17 @@ const TableMotion = (() => {
             if (TableFeedback.audible()) await wait(150, signal);
           } else if (event.type === "play") {
             paint(event);
+            const holdScale = landingHoldScale(event);
             const mode = event.card.suit === -1 ? event.state.trick.find(entry => entry.seat === event.seat)?.mode : null;
             if (mode) {
               TableFeedback.declare(mode);
-              if (TableFeedback.audible()) await wait(90, signal);
+              if (TableFeedback.audible()) await wait(90 * holdScale, signal);
               if (signal.aborted) break;
             }
             TableFeedback.impact(mode === "high", false, mode);
             // Give the declaration and its suit a readable beat even in silence.
-            if (mode) await wait(600, signal);
-            else if (TableFeedback.audible()) await wait(170, signal);
+            if (mode) await wait(600 * holdScale, signal);
+            else if (TableFeedback.audible()) await wait(170 * holdScale, signal);
           }
         }
         return;
@@ -494,11 +501,13 @@ const TableMotion = (() => {
           await play(event, paint, layer, signal);
         } else {
           paint(event);
-          if (event.type === "bid" || event.type === "trick") {
-            if (event.type === "bid") TableFeedback.bid(event.bid);
-            const seat = seatFor(event.seat);
-            await accent(seat?.querySelector(event.type === "bid" ? "[data-bid], small, .avatar" : ".avatar"), signal);
-            await wait(event.type === "bid" ? 65 : 120, signal);
+          if (event.type === "bid") {
+            TableFeedback.bid(event.bid);
+            await accent(seatFor(event.seat)?.querySelector("[data-bid], small, .avatar"), 270, signal);
+            await wait(65, signal);
+          } else if (event.type === "trick") {
+            await accent(seatFor(event.seat)?.querySelector(".avatar"), 135, signal);
+            await wait(60, signal);
           } else if (event.type === "trump") {
             const face = document.querySelector("[data-indicator] .card");
             const finish = footprint(face);
@@ -507,10 +516,10 @@ const TableMotion = (() => {
               const show = temporaryHide(face);
               try {
                 TableFeedback.move();
-                await fly(layer,source,finish,{face,flip:"show",flipAxis:"x",duration:590},signal);
+                await fly(layer,source,finish,{face,flip:"show",flipAxis:"x",duration:295},signal);
               }
               finally { show(); }
-            } else await accent(document.getElementById("trump"), signal);
+            } else await accent(document.getElementById("trump"), 135, signal);
           }
         }
       }
@@ -521,5 +530,5 @@ const TableMotion = (() => {
     }
   }
 
-  return {run, cancel, landingAngle, gameDuration};
+  return {run, cancel, landingAngle, gameDuration, startsFreshDeck};
 })();

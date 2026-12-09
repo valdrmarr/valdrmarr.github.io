@@ -3,6 +3,7 @@ const TableFormat = (() => {
   "use strict";
   const teams = [[0, 2], [1, 3]];
   let stopIntro;
+  let activeIntro;
 
   function teamTotals(points) {
     return teams.map(([first, second]) => points[first] + points[second]);
@@ -46,28 +47,57 @@ const TableFormat = (() => {
     openDialog("set-details");
   }
 
-  function introduce(set, view) {
+  function introRule(view) {
+    switch (view.set) {
+      case 1: return "Козырь покажет открытая карта.";
+      case 2: return "По первым трём картам выбирают одну из четырёх мастей.";
+      case 3: return "Три взятки +" + JokerGame.elephantReward() + " · Штанга −" + view.penalty;
+      case 4: return "Четыре раздачи без козыря.";
+      case 5: return JokerGame.rotatingTrumps.map(suit => signs[suit]).join("  →  ");
+    }
+  }
+
+  function introduce(view) {
+    stopIntro?.();
     const cover = $("set-intro");
+    const set = view.set;
     const title = sets[set - 1];
-    const rule = rulesFor(set, view);
+    cover.dataset.set = set;
     cover.querySelector(".intro-number").textContent = "Пулька " + set + " / 5";
     cover.querySelector(".intro-title").textContent = title;
-    cover.querySelector(".intro-rule").textContent = set === 3 ?
-      "Три взятки · +" + JokerGame.elephantReward() + "     Штанга · −" + view.penalty :
-      JokerGame.rotatingTrumps.map(suit => signs[suit]).join("   →   ");
-    $("set-announcement").textContent = "Пулька " + set + ". " + title + ". " + rule;
+    cover.querySelector(".intro-rule").textContent = introRule(view);
+    $("set-announcement").textContent = "Пулька " + set + ". " + title + ". " + rulesFor(set, view);
     const duration = TableMotion.gameDuration(1450);
+    const priorFocus = document.activeElement;
     cover.style.setProperty("--intro-duration", duration + "ms");
     cover.hidden = false;
-    return new Promise(resolve => {
-      const finish = () => {
+    if (!document.querySelector("dialog[open]")) cover.focus({preventScroll:true});
+    activeIntro = new Promise(resolve => {
+      function finish(restoreFocus) {
         clearTimeout(timer);
+        const hadFocus = document.activeElement === cover;
+        cover.onclick = null;
         cover.hidden = true;
+        cover.classList.remove("is-leaving");
+        cover.style.removeProperty("--intro-opacity");
         stopIntro = null;
+        activeIntro = null;
+        if (restoreFocus && hadFocus) {
+          const target = priorFocus?.getClientRects().length && priorFocus !== document.body ? priorFocus : $("set-help");
+          target.focus({preventScroll:true});
+        }
         resolve();
+      }
+      let timer = setTimeout(() => finish(true), duration);
+      stopIntro = () => finish(false);
+      cover.onclick = () => {
+        if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) { finish(true); return; }
+        cover.onclick = null;
+        cover.style.setProperty("--intro-opacity", getComputedStyle(cover).opacity);
+        cover.classList.add("is-leaving");
+        clearTimeout(timer);
+        timer = setTimeout(() => finish(true), 150);
       };
-      const timer = setTimeout(finish, duration);
-      stopIntro = finish;
     });
   }
 
@@ -131,5 +161,6 @@ const TableFormat = (() => {
     });
   }
 
-  return {teamTotals, teamResults, resultTitle, showPlayers, showDetails, introduce, cancelIntro: () => stopIntro?.(), paint};
+  return {teamTotals, teamResults, resultTitle, showPlayers, showDetails, introduce,
+    get activeIntro() { return activeIntro; }, cancelIntro: () => stopIntro?.(), paint};
 })();

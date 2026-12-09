@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="fonts.css?v=0.4.2">
 <link rel="stylesheet" href="table.css?v=0.4.4">
 <link rel="stylesheet" href="cards.css?v=0.4.2">
-<link rel="stylesheet" href="mode.css?v=0.4.2">
+<link rel="stylesheet" href="mode.css?v=0.4.6">
 <link rel="stylesheet" href="score-sheet.css?v=0.4.4">
 <link rel="stylesheet" href="motion.css?v=0.4.2">
 <link rel="stylesheet" href="rooms.css?v=0.4.2">
@@ -62,7 +62,7 @@
       </div>
     </details>
     <div class="lobby-cta"><button type="button" id="start" class="gold-button">Новая игра <svg><use href="#i-arrow"/></svg></button><button type="button" id="continue" class="continue" hidden>Продолжить игру</button>
-      <a id="friends-open" href="https://valdrmarr.github.io/trick-table/?v=0.4.5&amp;friends=1"><svg aria-hidden="true"><use href="#i-friends"/></svg><span id="friends-label">Играть с друзьями</span></a>
+      <a id="friends-open" href="https://valdrmarr.github.io/trick-table/?v=0.4.6&amp;friends=1"><svg aria-hidden="true"><use href="#i-friends"/></svg><span id="friends-label">Играть с друзьями</span></a>
     </div>
   </div>
 </section>
@@ -124,7 +124,17 @@
       <div class="table-stamp" aria-hidden="true"><span>♠</span></div>
       <div data-deck aria-hidden="true"></div>
       <div id="seats"></div>
-      <div id="set-intro" hidden aria-hidden="true"><div class="intro-panel"><span class="intro-number"></span><strong class="intro-title"></strong><p class="intro-rule"></p></div></div>
+      <button type="button" id="set-intro" aria-label="Пропустить заставку пульки" hidden>
+        <span class="intro-panel">
+          <span class="intro-plate" aria-hidden="true"><span class="intro-art"></span></span>
+          <span class="intro-copy">
+            <span class="intro-number"></span>
+            <strong class="intro-title"></strong>
+            <span class="intro-rule"></span>
+            <span class="intro-skip" aria-hidden="true">Пропустить</span>
+          </span>
+        </span>
+      </button>
       <span class="sr" id="set-announcement" role="status"></span>
       <div id="player-hand" class="hand" aria-label="Ваша рука"><div id="hand"></div><span id="hand-count" class="sr"></span></div>
       <div id="decision" class="decision" hidden>
@@ -195,14 +205,14 @@
 <script src="card-suits.js?v=0.4.2"></script>
 <script src="engine.js?v=0.4.5"></script>
 <script src="net-game.js?v=0.4.4"></script>
-<script src="rooms.js?v=0.4.5"></script>
+<script src="rooms.js?v=0.4.6"></script>
 <script src="back-art.js?v=0.4.2"></script>
 <script src="cards.js?v=0.4.2"></script>
 <script src="feedback.js?v=0.4.2"></script>
-<script src="motion.js?v=0.4.4"></script>
-<script src="mode.js?v=0.4.2"></script>
+<script src="motion.js?v=0.4.6"></script>
+<script src="mode.js?v=0.4.6"></script>
 <script src="score-sheet.js?v=0.4.4"></script>
-<script src="app.js?v=0.4.4"></script>
+<script src="app.js?v=0.4.6"></script>
 <script src="rooms-ui.js?v=0.4.3"></script>
 </body>
 </html>
