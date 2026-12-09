@@ -5,12 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#101916">
 <title>Ирон Джокер · Стол взяток</title>
-<link rel="stylesheet" href="fonts.css?v=0.3.2">
-<link rel="stylesheet" href="table.css?v=0.3.2">
-<link rel="stylesheet" href="cards.css?v=0.3.2">
-<link rel="stylesheet" href="mode.css?v=0.3.2">
-<link rel="stylesheet" href="score-sheet.css?v=0.3.2">
-<link rel="stylesheet" href="motion.css?v=0.3.2">
+<link rel="stylesheet" href="fonts.css?v=0.4.0">
+<link rel="stylesheet" href="table.css?v=0.4.0">
+<link rel="stylesheet" href="cards.css?v=0.4.0">
+<link rel="stylesheet" href="mode.css?v=0.4.0">
+<link rel="stylesheet" href="score-sheet.css?v=0.4.0">
+<link rel="stylesheet" href="motion.css?v=0.4.0">
+<link rel="stylesheet" href="rooms.css?v=0.4.0">
 </head>
 <body>
 <svg aria-hidden="true" class="icons" xmlns="http://www.w3.org/2000/svg"><defs>
@@ -22,6 +23,9 @@
 <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 12H5m6-6-6 6 6 6"/></symbol>
 <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
 <symbol id="i-speaker" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/></symbol>
+<symbol id="i-friends" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M15 5a3 3 0 0 1 0 6m2 3a5 5 0 0 1 4 5v1"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15.5 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h3"/></symbol>
+<symbol id="i-link" viewBox="0 0 24 24"><path d="m9 15 6-6m-2.5-2.5 2-2a4.2 4.2 0 0 1 6 6l-4 4a4.2 4.2 0 0 1-6 0m1 3-2 2a4.2 4.2 0 0 1-6-6l4-4a4.2 4.2 0 0 1 6 0"/></symbol>
 </defs></svg>
 <main>
 <header class="top">
@@ -55,8 +59,57 @@
         <label class="table-preference"><input type="checkbox" data-card-hints> Подсвечивать доступные карты</label>
       </div>
     </details>
-    <div class="lobby-cta"><button type="button" id="start" class="gold-button">Новая игра <svg><use href="#i-arrow"/></svg></button><button type="button" id="continue" class="continue" hidden>Продолжить</button></div>
+    <div class="lobby-cta"><button type="button" id="start" class="gold-button">Новая игра <svg><use href="#i-arrow"/></svg></button><button type="button" id="continue" class="continue" hidden>Продолжить</button>
+      <a id="friends-open" href="https://valdrmarr.github.io/trick-table/?v=0.4.0&amp;friends=1"><svg aria-hidden="true"><use href="#i-friends"/></svg>Играть с друзьями</a>
+    </div>
   </div>
+</section>
+<section id="friends-room" class="room-panel" hidden aria-labelledby="room-heading">
+  <button id="room-back" type="button" class="room-back"><svg aria-hidden="true"><use href="#i-back"/></svg><span>В лобби</span></button>
+  <header class="room-header">
+    <div><h1 id="room-heading" tabindex="-1">Играть с друзьями</h1><p id="room-subtitle">Создайте стол или присоединитесь по приглашению.</p></div>
+    <span id="room-connection" hidden></span>
+  </header>
+  <div id="room-entry">
+    <div id="room-deck" aria-hidden="true"></div>
+    <button id="room-resume" class="room-resume" type="button" hidden>Вернуться к столу <strong id="room-resume-code"></strong><svg aria-hidden="true"><use href="#i-arrow"/></svg></button>
+    <form id="room-form">
+      <fieldset class="room-toggle room-mode"><legend class="sr">Вход в комнату</legend>
+        <label><input id="room-mode-create" name="room-mode" type="radio" value="create" checked><span>Создать стол</span></label>
+        <label><input id="room-mode-join" name="room-mode" type="radio" value="join"><span>Войти по коду</span></label>
+      </fieldset>
+      <label class="room-field" for="room-nick">Ваше имя<input id="room-nick" name="nick" autocomplete="nickname" required enterkeyhint="next" placeholder="Как вас называть?"></label>
+      <label id="room-code-field" class="room-field" for="room-code-input" hidden>Код или ссылка на стол<input id="room-code-input" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Код из приглашения" enterkeyhint="go"></label>
+      <div id="room-options">
+        <fieldset class="room-toggle"><legend>Формат партии</legend>
+          <label><input name="room-format" type="radio" value="solo" checked><span>Каждый за себя</span></label>
+          <label><input name="room-format" type="radio" value="pairs"><span>Пара на пару</span></label>
+        </fieldset>
+        <fieldset class="room-toggle"><legend>Штанга в «Параде слонов»</legend>
+          <label><input name="room-penalty" type="radio" value="500" checked><span>−500</span></label>
+          <label><input name="room-penalty" type="radio" value="1000"><span>−1000</span></label>
+        </fieldset>
+      </div>
+      <button id="room-submit" type="submit" class="room-primary"><span>Создать стол</span><svg aria-hidden="true"><use href="#i-arrow"/></svg></button>
+    </form>
+  </div>
+  <div id="room-wait" hidden>
+    <div class="room-invite">
+      <span class="room-label">Код стола</span>
+      <button type="button" id="room-copy-code" title="Копировать код"><strong id="room-code"></strong><svg aria-hidden="true"><use href="#i-copy"/></svg></button>
+      <button type="button" id="room-copy-link" class="room-light"><svg aria-hidden="true"><use href="#i-link"/></svg>Скопировать ссылку</button>
+      <label id="room-manual-copy" class="room-field" hidden>Для копирования<input id="room-invite-text" readonly></label>
+      <span id="room-copy-status" role="status"></span>
+    </div>
+    <section class="room-seating" aria-labelledby="room-seats-heading">
+      <div class="room-seats-head"><h2 id="room-seats-heading">За столом</h2><span id="room-occupancy"></span></div>
+      <ol id="room-seats"></ol>
+    </section>
+    <div class="room-start-line"><button type="button" id="room-start" class="room-primary">Начать партию <svg aria-hidden="true"><use href="#i-arrow"/></svg></button><p id="room-start-note" aria-live="polite"></p></div>
+    <p class="room-host-note">Стол работает, пока вкладка ведущего открыта.</p>
+  </div>
+  <p id="room-feedback" role="status" aria-live="polite" hidden></p>
+  <button type="button" id="room-retry" class="room-light" hidden>Повторить подключение</button>
 </section>
 <section id="game" hidden aria-label="Игровой стол">
   <div class="game-shell">
@@ -89,6 +142,10 @@
 </section>
 <noscript>Для игры включите JavaScript в браузере.</noscript>
 </main>
+<dialog id="room-leave-dialog" aria-labelledby="room-leave-heading" aria-describedby="room-leave-info">
+  <div class="modal-head"><h2 id="room-leave-heading">Выйти из комнаты?</h2></div>
+  <p id="room-leave-info"></p><div class="dialog-actions"><button type="button" data-close autofocus>Остаться</button><button type="button" id="room-leave-confirm" class="gold-button">Выйти</button></div>
+</dialog>
 <dialog id="rules" aria-labelledby="rules-title"><div class="modal-head"><h2 id="rules-title">Правила и настройки</h2><button class="close" type="button" data-close aria-label="Закрыть правила"><svg><use href="#i-close"/></svg></button></div>
 <div class="table-preferences"><label class="table-preference"><input type="checkbox" data-card-hints> Подсвечивать доступные карты</label>
 <label class="table-preference"><input id="music-enabled" type="checkbox"> Фоновая музыка за столом</label></div>
@@ -130,13 +187,16 @@
   </div>
 </dialog>
 <dialog id="last-dialog" aria-labelledby="last-title"><div class="modal-head"><h2 id="last-title">Последняя взятка</h2><button class="close" type="button" data-close aria-label="Закрыть последнюю взятку"><svg><use href="#i-close"/></svg></button></div><div id="last-cards"></div><p id="last-winner"></p></dialog>
-<script src="engine.js?v=0.3.2"></script>
-<script src="back-art.js?v=0.3.2"></script>
-<script src="cards.js?v=0.3.2"></script>
-<script src="feedback.js?v=0.3.2"></script>
-<script src="motion.js?v=0.3.2"></script>
-<script src="mode.js?v=0.3.2"></script>
-<script src="score-sheet.js?v=0.3.2"></script>
-<script src="app.js?v=0.3.2"></script>
+<script src="engine.js?v=0.4.0"></script>
+<script src="net-game.js?v=0.4.0"></script>
+<script src="rooms.js?v=0.4.0"></script>
+<script src="back-art.js?v=0.4.0"></script>
+<script src="cards.js?v=0.4.0"></script>
+<script src="feedback.js?v=0.4.0"></script>
+<script src="motion.js?v=0.4.0"></script>
+<script src="mode.js?v=0.4.0"></script>
+<script src="score-sheet.js?v=0.4.0"></script>
+<script src="app.js?v=0.4.0"></script>
+<script src="rooms-ui.js?v=0.4.0"></script>
 </body>
 </html>

@@ -328,7 +328,8 @@ const TableMotion = (() => {
         if (start && anchor) {
           const w = Math.max(24, Math.min(start.w, 49));
           const from = at(start, w, w * 1.44, -7);
-          const to = own ? anchor : at(anchor, w * .6, w * .88, landingAngle(event.card, event.seat));
+          const angle = event.card ? landingAngle(event.card, event.seat) : (event.seat - 2) * 4;
+          const to = own ? anchor : at(anchor, w * .6, w * .88, angle);
           await fly(layer, from, to, {face:own, flip:own ? "show" : null, duration:250}, signal);
         }
         counts[event.seat] = event.state.players[event.seat].hand.length;

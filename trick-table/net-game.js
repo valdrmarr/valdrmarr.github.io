@@ -1,0 +1,124 @@
+// The room host owns the deck. A guest receives only its own seat's projection.
+const TableNetGame = (() => {
+  "use strict";
+  const seatCount = 4;
+
+  function create({format = "solo", penalty = 500, seats} = {}) {
+    if (!Array.isArray(seats) || seats.filter(name => typeof name === "string").length < 2) {
+      throw new RangeError("Для сетевой партии нужны хотя бы два игрока");
+    }
+    return JokerGame.create(penalty, Math.random, format, seats);
+  }
+
+  function requireHuman(state, seat) {
+    if (!Number.isInteger(seat) || !state.humanSeats.includes(seat)) {
+      throw new RangeError("За этим местом нет подключённого игрока");
+    }
+  }
+
+  function exec(state, seat, action) {
+    requireHuman(state, seat);
+    if (!action || typeof action !== "object" || Array.isArray(action)) throw new RangeError("Неизвестный ход");
+    if (action.type === "next") {
+      if (seat !== 0) throw new RangeError("Раздачу продолжает ведущий");
+      return JokerGame.next(state);
+    }
+    if (seat !== state.turn) throw new RangeError("Сейчас ход другого игрока");
+    if (action.type === "trump") return JokerGame.chooseTrump(state, action.suit, seat);
+    if (action.type === "bid") return JokerGame.bid(state, action.amount, seat);
+    if (action.type === "play") {
+      const card = state.players[seat].hand.find(card => card.id === action.cardId);
+      if (!card || card.suit !== -1 && (action.mode != null || action.suit != null) ||
+          state.trick.length && action.suit != null) throw new RangeError("Недопустимое объявление карты");
+      return JokerGame.play(state, action.cardId, action.mode, action.suit, seat);
+    }
+    throw new RangeError("Неизвестный ход");
+  }
+
+  function relative(seat, viewer) {
+    return seat == null ? null : (seat - viewer + seatCount) % seatCount;
+  }
+
+  function rotate(values, viewer) {
+    return [...values.slice(viewer), ...values.slice(0, viewer)];
+  }
+
+  function visibleCard(card) {
+    return card ? {id: card.id, suit: card.suit, rank: card.rank} : null;
+  }
+
+  function entry(play, viewer) {
+    return {seat: relative(play.seat, viewer), card: visibleCard(play.card), mode: play.mode, suit: play.suit};
+  }
+
+  function finishedTrick(trick, viewer) {
+    return trick && {
+      round: trick.round, winner: relative(trick.winner, viewer),
+      cards: trick.cards.map(play => entry(play, viewer))
+    };
+  }
+
+  function result(deal, viewer) {
+    const record = {
+      round: deal.round, set: deal.set, dealer: relative(deal.dealer, viewer),
+      trump: deal.trump, indicator: visibleCard(deal.indicator),
+      players: rotate(deal.players, viewer).map(({bid, won, delta, points}) => ({bid, won, delta, points})),
+      tricks: deal.tricks.map(trick => finishedTrick(trick, viewer))
+    };
+    if (deal.premium) {
+      const {winner, cuts} = deal.premium;
+      record.premium = {
+        winner: relative(winner, viewer),
+        cuts: cuts.map(({seat, round, points}) => ({seat: relative(seat, viewer), round, points}))
+      };
+    }
+    return record;
+  }
+
+  function snapshot(state, viewer, compact, historySince = 0) {
+    requireHuman(state, viewer);
+    const projected = {
+      online: true, hostSeat: relative(0, viewer),
+      humanSeats: state.humanSeats.map(seat => relative(seat, viewer)).sort((a, b) => a - b),
+      version: state.version, penalty: state.penalty, format: state.format, phase: state.phase,
+      count: state.count, round: state.round, set: state.set, totalRounds: state.totalRounds,
+      firstDealer: relative(state.firstDealer, viewer), dealer: relative(state.dealer, viewer),
+      leader: relative(state.leader, viewer), chooser: relative(state.chooser, viewer),
+      turn: relative(state.turn, viewer), winner: relative(state.winner, viewer),
+      trump: state.trump, indicator: visibleCard(state.indicator),
+      remaining: Array(state.remaining.length).fill(null),
+      players: rotate(state.players, viewer).map(({name, bid, won, delta, bonus, points, hand}, seat) => ({
+        name, bid, won, delta, bonus, points,
+        hand: seat === 0 ? hand.map(visibleCard) : Array(hand.length).fill(null)
+      })),
+      trick: state.trick.map(play => entry(play, viewer)),
+      // The public lottery grows card by card; never substitute the final list in an early event.
+      lottery: state.lottery.map(({seat, card}) => ({seat: relative(seat, viewer), card: visibleCard(card)})),
+      lastTrick: finishedTrick(state.lastTrick, viewer)
+    };
+    if (!compact) {
+      projected.history = state.history.slice(historySince).map(deal => result(deal, viewer));
+      projected.roundTricks = state.roundTricks.map(trick => finishedTrick(trick, viewer));
+    }
+    return projected;
+  }
+
+  function view(state, seat, {historySince = 0} = {}) {
+    if (!Number.isInteger(historySince) || historySince < 0 || historySince > state.history.length) {
+      throw new RangeError("Некорректное начало истории партии");
+    }
+    return snapshot(state, seat, false, historySince);
+  }
+
+  function event(frame, seat, {compact = false} = {}) {
+    const message = {type: frame.type, state: snapshot(frame.state, seat, compact)};
+    if (frame.seat != null) message.seat = relative(frame.seat, seat);
+    if ("card" in frame) message.card = frame.type === "deal" && frame.seat !== seat ? null : visibleCard(frame.card);
+    if ("suit" in frame) message.suit = frame.suit;
+    if ("bid" in frame) message.bid = frame.bid;
+    return message;
+  }
+
+  return {create, exec, view, event, replaceWithBot: JokerGame.replaceWithBot};
+})();
+if (typeof window !== "undefined") window.TableNetGame = TableNetGame;

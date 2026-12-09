@@ -5,7 +5,7 @@ const JokerGame = (() => {
 
   const seats = 4;
   const legacyNames = ["Вы", "Диод", "Айрон", "Тостер"];
-  const botNames = ["Малхаз", "Вазген", "Доменти", "Кока", "Сандро", "Цупик", "Пыцык", "Сос",
+  const botNames = ["Малхаз", "Вазген", "Доменти", "Кока", "Сандро", "Цупик", "Пцык", "Сос",
     "Вало", "Шапир", "Эбу", "Бубу", "Попо", "Робе", "Хох", "Чико"];
   const rotatingTrumps = Object.freeze([1, 2, 3, 0]);
   const randomSources = new WeakMap();
@@ -49,8 +49,15 @@ const JokerGame = (() => {
 
   function command(action) {
     return (state, ...args) => {
+      const previous = timelines.get(state);
       timelines.set(state, []);
-      action(state, ...args);
+      try {
+        action(state, ...args);
+      } catch (error) {
+        if (previous) timelines.set(state, previous);
+        else timelines.delete(state);
+        throw error;
+      }
       return state;
     };
   }
@@ -71,18 +78,24 @@ const JokerGame = (() => {
     return cards;
   }
 
-  function create(penalty = 500, rng = Math.random, format = "solo") {
+  function create(penalty = 500, rng = Math.random, format = "solo", seatNames = ["Вы", null, null, null]) {
     if (![500, 1000].includes(penalty)) throw new RangeError("Invalid elephant penalty");
     if (!["solo", "pairs"].includes(format)) throw new RangeError("Invalid game format");
+    if (!Array.isArray(seatNames) || seatNames.length !== seats || typeof seatNames[0] !== "string" ||
+        !Array.from(seatNames).every(name => name === null || typeof name === "string" && name.trim())) {
+      throw new RangeError("Invalid seat assignments");
+    }
+    const humanSeats = [0, 1, 2, 3].filter(seat => seatNames[seat] !== null);
+    const reserved = new Set(humanSeats.map(seat => seatNames[seat].trim().toLowerCase()));
+    const availableNames = botNames.filter(name => !reserved.has(name.toLowerCase()));
     const deck = shuffledDeck(rng);
-    const availableNames = [...botNames];
     const state = {
-      version: 1, penalty, format, firstDealer: null, dealer: null, lottery: [], phase: "lottery",
+      version: 1, penalty, format, humanSeats, firstDealer: null, dealer: null, lottery: [], phase: "lottery",
       totalRounds: 20, count: 9, round: 0, set: 1, trick: [], winner: null,
       leader: null, chooser: null, turn: null, trump: null, indicator: null, remaining: [],
       history: [], roundTricks: [], lastTrick: null,
       players: Array.from({length: seats}, (_, seat) => ({
-        name: seat === 0 ? legacyNames[0] : availableNames.splice(Math.floor(rng() * availableNames.length), 1)[0],
+        name: seatNames[seat]?.trim() ?? availableNames.splice(Math.floor(rng() * availableNames.length), 1)[0],
         points: 0, hand: [], bid: null, won: 0, delta: 0, bonus: 0
       }))
     };
@@ -154,9 +167,9 @@ const JokerGame = (() => {
         state.indicator = state.remaining[0];
         state.trump = state.indicator.suit === -1 ? null : state.indicator.suit;
         frame(state, "trump", {suit: state.trump, card: state.indicator});
-      } else if (state.chooser === 0) {
+      } else if (state.humanSeats.includes(state.chooser)) {
         state.phase = "trump";
-        state.turn = 0;
+        state.turn = state.chooser;
       } else {
         state.trump = botTrump(state.players[state.chooser].hand);
         frame(state, "trump", {seat: state.chooser, suit: state.trump});
@@ -169,18 +182,19 @@ const JokerGame = (() => {
     }
   }
 
-  function chooseTrump(state, suit) {
-    if (state.phase !== "trump" || state.chooser !== 0 || ![0, 1, 2, 3].includes(suit)) {
+  function chooseTrump(state, suit, seat = 0) {
+    if (state.phase !== "trump" || state.chooser !== seat || state.turn !== seat ||
+        !state.humanSeats.includes(seat) || ![0, 1, 2, 3].includes(suit)) {
       throw new RangeError("A suit must be selected by the first player");
     }
     state.trump = suit;
-    frame(state, "trump", {seat: 0, suit});
+    frame(state, "trump", {seat, suit});
     completeDeal(state);
     runBots(state);
   }
 
   function legalBids(state) {
-    if (state.phase !== "bid") return [];
+    if (state.phase !== "bid" || state.online && state.turn !== 0) return [];
     const amounts = Array.from({length: state.count + 1}, (_, bid) => bid);
     if (state.turn !== state.dealer) return amounts;
     const total = state.players.reduce((sum, p) => sum + (p.bid || 0), 0);
@@ -201,7 +215,7 @@ const JokerGame = (() => {
   }
 
   function legalCards(state) {
-    if (state.phase !== "play") return [];
+    if (state.phase !== "play" || state.online && state.turn !== 0) return [];
     const hand = state.players[state.turn].hand;
     if (!state.trick.length) return [...hand];
     const suit = leadSuit(state.trick);
@@ -309,28 +323,42 @@ const JokerGame = (() => {
   }
 
   function runBots(state) {
-    while (state.turn !== 0 && (state.phase === "bid" || state.phase === "play")) {
+    while ((state.phase === "bid" || state.phase === "play") && !state.humanSeats.includes(state.turn)) {
       if (state.phase === "bid") recordBid(state, botBid(state));
       else recordPlay(state, botPlay(state));
     }
   }
 
-  function bid(state, amount) {
-    if (state.turn !== 0 || !legalBids(state).includes(amount)) throw new RangeError("Invalid bid");
+  function replaceWithBot(state, seat) {
+    if (seat === 0 || !state.humanSeats.includes(seat)) throw new RangeError("Invalid replacement seat");
+    // Keep the score column and the nickname that its owner chose.
+    state.players[seat].takenOver = true;
+    state.humanSeats = state.humanSeats.filter(human => human !== seat);
+    if (state.phase === "trump" && state.chooser === seat) {
+      state.trump = botTrump(state.players[seat].hand);
+      state.turn = null;
+      state.phase = "reveal";
+      frame(state, "trump", {seat, suit: state.trump});
+    }
+    runBots(state);
+  }
+
+  function bid(state, amount, seat = 0) {
+    if (state.turn !== seat || !state.humanSeats.includes(seat) || !legalBids(state).includes(amount)) throw new RangeError("Invalid bid");
     recordBid(state, amount);
     runBots(state);
   }
 
-  function play(state, cardId, mode, declaredSuit) {
+  function play(state, cardId, mode, declaredSuit, seat = 0) {
     const card = legalCards(state).find(card => card.id === cardId);
-    if (state.turn !== 0 || !card) throw new RangeError("Invalid card");
+    if (state.turn !== seat || !state.humanSeats.includes(seat) || !card) throw new RangeError("Invalid card");
     const joker = card.suit === -1;
     if (joker && mode !== "high" && mode !== "low") throw new RangeError("Declare the joker");
     if (joker && !state.trick.length && ![0, 1, 2, 3].includes(declaredSuit)) {
       throw new RangeError("Declare the suit");
     }
     recordPlay(state, {
-      seat: 0, card, mode: joker ? mode : null,
+      seat, card, mode: joker ? mode : null,
       suit: joker && !state.trick.length ? declaredSuit : null
     });
     runBots(state);
@@ -449,7 +477,7 @@ const JokerGame = (() => {
 
   function restore(state) {
     const phases = ["lottery", "reveal", "trump", "bid", "play", "trick", "round", "end"];
-    if (!state || state.version !== 1 || !phases.includes(state.phase) ||
+    if (!state || state.online || state.version !== 1 || !phases.includes(state.phase) ||
         ![500, 1000].includes(state.penalty) || ![undefined, "solo", "pairs"].includes(state.format) ||
         !Array.isArray(state.players) ||
         state.players.length !== seats || !state.players.every(player => Array.isArray(player.hand)) ||
@@ -460,7 +488,16 @@ const JokerGame = (() => {
       throw new RangeError("Invalid saved game");
     }
     state.format ??= "solo";
-    state.players.forEach((player, seat) => { player.name ??= legacyNames[seat]; });
+    state.humanSeats ??= [0];
+    if (!Array.isArray(state.humanSeats) || !state.humanSeats.includes(0) ||
+        new Set(state.humanSeats).size !== state.humanSeats.length ||
+        !state.humanSeats.every(seat => Number.isInteger(seat) && seat >= 0 && seat < seats)) {
+      throw new RangeError("Invalid human seats");
+    }
+    state.players.forEach((player, seat) => {
+      player.name ??= legacyNames[seat];
+      if (!state.humanSeats.includes(seat) && !player.takenOver && player.name === "Пыцык") player.name = "Пцык";
+    });
     restorePremiumCuts(state);
     state.history.forEach(freezeRecord);
     state.roundTricks.forEach(freezeRecord);
@@ -470,6 +507,7 @@ const JokerGame = (() => {
 
   return {
     create, restore, takeTimeline, legalBids, legalCards, rotatingTrumps, elephantReward,
-    chooseTrump: command(chooseTrump), bid: command(bid), play: command(play), next: command(next)
+    chooseTrump: command(chooseTrump), bid: command(bid), play: command(play), next: command(next),
+    replaceWithBot: command(replaceWithBot)
   };
 })();

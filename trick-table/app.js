@@ -17,6 +17,9 @@ let pendingJoker = null;
 let playingFrames = false;
 let generation = 0;
 let advanceTimer;
+let online = null;
+let soloBeforeRoom = null;
+let onlineRequest = null;
 const seatViews = [];
 const handViews = new Map();
 
@@ -52,9 +55,16 @@ function readSave() {
   } catch { return null; }
 }
 function storeGame() { try { localStorage.setItem(saveKey, JSON.stringify(state)); } catch {} }
+function showRoster(view) {
+  TableFormat.showPlayers(view);
+  seatViews.forEach(({profile}, seat) => {
+    const human = view.humanSeats?.includes(seat);
+    profile.querySelector(".avatar img").src = "art/seat-" + (human ? 0 : seat) + ".webp?v=0.4.0";
+  });
+}
 function enterGame() {
   if (!seatViews.length) setupSeats();
-  TableFormat.showPlayers(state);
+  showRoster(state);
   document.body.dataset.screen = "game";
   $("setup").hidden = true;
   $("game").hidden = false;
@@ -75,6 +85,10 @@ function lobby() {
   $("continue").hidden = !state || state.phase === "end";
   $("setup").classList.toggle("has-save", !$("continue").hidden);
 }
+function leaveTable() {
+  if (online) window.TableRoomUI.leave();
+  else lobby();
+}
 function start() {
   const penalty = Number(document.querySelector('input[name="penalty"]:checked').value);
   const format = document.querySelector('input[name="format"]:checked').value;
@@ -94,13 +108,16 @@ function choice(title, hint = "") {
 }
 function scheduleAdvance() {
   window.clearTimeout(advanceTimer);
-  if (!state || $("game").hidden || playingFrames || document.hidden || document.querySelector("dialog[open]")) return;
+  if (!state || $("game").hidden || playingFrames) return;
+  if (online) {
+    if (!online.room.host || !onlineReady()) return;
+  } else if (document.hidden || document.querySelector("dialog[open]")) return;
   const delay = {lottery:2000, reveal:1450, trick:980}[state.phase];
   if (delay) advanceTimer = window.setTimeout(advance, TableMotion.gameDuration(delay));
 }
 async function advance() {
-  if (playingFrames || $("game").hidden) return;
-  if (state.phase === "round" && state.round % 4 === 3 && [3, 5].includes(state.set + 1)) {
+  if (playingFrames || $("game").hidden || (online && (!online.room.host || !onlineReady()))) return;
+  if (!online && state.phase === "round" && state.round % 4 === 3 && [3, 5].includes(state.set + 1)) {
     const turn = ++generation;
     clearTimeout(advanceTimer);
     playingFrames = true;
@@ -109,23 +126,56 @@ async function advance() {
     if (turn !== generation) return;
     playingFrames = false;
   }
-  takeAction(() => JokerGame.next(state));
+  takeAction({type:"next"});
 }
-function takeAction(fn) {
+function onlineReady() {
+  return online?.status === "ready" && !online.pending && !onlineRequest;
+}
+async function submitOnline(action) {
+  if (!onlineReady()) return;
+  const request = {};
+  onlineRequest = request;
+  present();
+  let message;
+  try { await TableRooms.act(action); }
+  catch (error) { message = error.message || "Не удалось передать ход"; }
+  finally {
+    if (onlineRequest === request) {
+      onlineRequest = null;
+      if (online && !playingFrames) {
+        present();
+        if (message) say("Ход не принят", message);
+      }
+    }
+  }
+}
+function takeAction(action) {
   if (playingFrames || $("game").hidden) return;
   clearTimeout(advanceTimer);
-  const collectSeat = state.phase === "trick" ? state.winner : null;
   pendingJoker = null;
-  fn();
+  if (online) { submitOnline(action); return; }
+  const collectSeat = state.phase === "trick" ? state.winner : null;
+  switch (action.type) {
+    case "next": JokerGame.next(state); break;
+    case "trump": JokerGame.chooseTrump(state, action.suit); break;
+    case "bid": JokerGame.bid(state, action.amount); break;
+    case "play": JokerGame.play(state, action.cardId, action.mode, action.suit); break;
+  }
   runTimeline(collectSeat);
 }
-async function runTimeline(collectSeat = null) {
-  const turn = ++generation;
-  const frames = JokerGame.takeTimeline(state);
+function runTimeline(collectSeat = null) {
   storeGame();
+  return animateTable(JokerGame.takeTimeline(state), collectSeat);
+}
+async function animateTable(frames, collectSeat, introSet) {
+  const turn = ++generation;
   playingFrames = true;
   menu();
   try {
+    if (introSet) {
+      await TableFormat.introduce(introSet, state);
+      if (turn !== generation) return;
+    }
     await TableMotion.run(frames, event => {
       if (turn !== generation) return;
       paint(event.state, event);
@@ -139,11 +189,12 @@ async function runTimeline(collectSeat = null) {
   }
 }
 function choose(card) {
-  if (playingFrames || state.phase !== "play" || state.turn !== 0 || !JokerGame.legalCards(state).some(c => c.id === card.id)) return;
+  if (playingFrames || (online && !onlineReady()) || state.phase !== "play" ||
+      state.turn !== 0 || !JokerGame.legalCards(state).some(c => c.id === card.id)) return;
   if (card.suit === -1) {
     pendingJoker = card;
     present();
-  } else takeAction(() => JokerGame.play(state, card.id));
+  } else takeAction({type:"play", cardId:card.id});
 }
 
 // Keep the card under the pointer. A release above the hand commits the move.
@@ -197,7 +248,7 @@ function jokerChoices() {
   if (state.trick.length) {
     choice("Как положить джокера?");
     for (const [mode, title] of Object.entries(jokerModes)) {
-      const option = button(actions, title, () => takeAction(() => JokerGame.play(state, card.id, mode)), "option");
+      const option = button(actions, title, () => takeAction({type:"play", cardId:card.id, mode}), "option");
       option.dataset.jokerMode = mode;
       option.title = "Сыграть джокером " + title.toLowerCase();
     }
@@ -208,7 +259,7 @@ function jokerChoices() {
       row.dataset.jokerMode = mode;
       row.append(make("span","",title));
       signs.forEach((sign, suit) => {
-        const b = button(row, sign, () => takeAction(() => JokerGame.play(state, card.id, mode, suit)), "suit-button suit-" + suit);
+        const b = button(row, sign, () => takeAction({type:"play", cardId:card.id, mode, suit}), "suit-button suit-" + suit);
         b.setAttribute("aria-label", title + " · " + suits[suit]);
       });
       actions.append(row);
@@ -221,20 +272,37 @@ function prompts() {
   const actions = $("actions");
   actions.dataset.kind = state.phase;
   const dock = $("dock-actions");
-  if (pendingJoker) {
+  const canAdvance = !online || online.room.host;
+  if (online && !onlineReady()) {
+    if (online.status === "ready") say("Передаём ход");
+    else say("Связь со столом прервана", online.error || "Ждём восстановления соединения");
+  } else if (online && ["bid","trump","play"].includes(state.phase) && state.turn !== 0) {
+    const player = state.players[state.turn];
+    const verbs = {bid:"Заказывает взятки", trump:"Выбирает козырь", play:"Ходит"};
+    const absoluteSeat = (online.room.seat + state.turn) % 4;
+    const absent = online.room.seats[absoluteSeat]?.online === false;
+    say(absent ? "Ждём возвращения игрока" : verbs[state.phase], player?.name || "");
+    if (absent && online.room.host) {
+      button(dock, "Заменить ботом", async () => {
+        if (!window.confirm("Заменить игрока «" + player.name + "» ботом до конца партии?")) return;
+        try { await TableRooms.releaseOffline(absoluteSeat); }
+        catch (error) { say("Замена не выполнена", error.message); }
+      });
+    }
+  } else if (pendingJoker) {
     say("Ваш ход", "Объявите джокера");
     jokerChoices();
   } else if (state.phase === "lottery") {
     say(state.dealer === 0 ? "Первый туз у вас" : "Первый туз — " + state.players[state.dealer].name, "Определён сдающий");
-    button(dock,"К раздаче",advance);
+    if (canAdvance) button(dock,"К раздаче",advance);
   } else if (state.phase === "reveal") {
     say(state.trump === null ? "Без козыря" : "Козырь — " + suits[state.trump], "Досдаём ещё по шесть карт");
-    button(dock,"Досдать",advance);
+    if (canAdvance) button(dock,"Досдать",advance);
   } else if (state.phase === "trump") {
     say("Ваш выбор", "Определите козырь по первым трём картам");
     choice("Выберите козырь");
     signs.forEach((sign,suit) => {
-      const b = button(actions,sign,() => takeAction(() => JokerGame.chooseTrump(state,suit)),"suit-button suit-" + suit);
+      const b = button(actions,sign,() => takeAction({type:"trump", suit}),"suit-button suit-" + suit);
       b.setAttribute("aria-label",suits[suit]);
     });
   } else if (state.phase === "bid") {
@@ -243,7 +311,7 @@ function prompts() {
     say("Ваш заказ", "Посмотрите карты в руке");
     choice("Сколько взяток возьмёте?", forbidden === undefined ? "" : "Заказ " + forbidden + " дал бы в сумме девять взяток.");
     for (let i = 0; i <= state.count; i++) {
-      const b = button(actions,i ? String(i) : "Пас",() => takeAction(() => JokerGame.bid(state,i)),"bid-option");
+      const b = button(actions,i ? String(i) : "Пас",() => takeAction({type:"bid", amount:i}),"bid-option");
       b.disabled = !legal.includes(i);
     }
   } else if (state.phase === "play") {
@@ -252,14 +320,14 @@ function prompts() {
     say("Ваш ход", hint);
   } else if (state.phase === "trick") {
     say(state.winner === 0 ? "Вы забираете взятку" : state.players[state.winner].name + " забирает взятку");
-    button(dock,state.players[0].hand.length ? "Дальше" : "Посчитать очки",advance);
+    if (canAdvance) button(dock,state.players[0].hand.length ? "Дальше" : "Посчитать очки",advance);
   } else if (state.phase === "round") {
     const pairs = state.format === "pairs";
     const p = pairs ? TableFormat.teamResults(state)[0] : state.players[0];
-    say("Раздача завершена","Взято " + p.won + " из " + p.bid + " заказанных");
+    say("Раздача завершена",canAdvance ? "Взято " + p.won + " из " + p.bid + " заказанных" : "Следующую раздачу начинает хозяин");
     choice("Итоги раздачи", pairs ? p.name + " · очки пары" : "Ваш результат");
     actions.append(make("b","score-delta",scoreText(p.delta)));
-    button(actions,state.round % 4 === 3 ? "Следующая пулька" : "Следующая раздача",advance,"gold-button");
+    if (canAdvance) button(actions,state.round % 4 === 3 ? "Следующая пулька" : "Следующая раздача",advance,"gold-button");
   } else if (state.phase === "end") {
     say("Партия завершена");
     if (state.format === "pairs") {
@@ -271,7 +339,7 @@ function prompts() {
       choice(leaders.length > 1 ? "Ничья" : leaders[0] === state.players[0] ? "Вы победили" : "Победитель — " + leaders[0].name, leaders.map(player => player.name).join(", ") + " · " + best + " очков");
     }
     button(actions,"Лист счёта",() => openDialog("sheet"),"option");
-    button(actions,"В лобби",lobby,"gold-button");
+    button(actions,"В лобби",leaveTable,"gold-button");
   }
 }
 function setupSeats() {
@@ -281,7 +349,7 @@ function setupSeats() {
     const profile = make("div","identity");
     profile.dataset.team = i % 2;
     const avatar = make("div","avatar");
-    const img = make("img"); img.alt = ""; img.src = "art/seat-" + i + ".webp"; avatar.append(img);
+    const img = make("img"); img.alt = ""; avatar.append(img);
     const plaque = make("div","plaque");
     const stat = make("small");
     const nameLabel = make("strong");
@@ -353,7 +421,7 @@ function paintSeats(view, event) {
 function paintHand(view) {
   const cards = view.players[0].hand;
   const hand = $("hand");
-  const isPlay = view.phase === "play" && !playingFrames && view.turn === 0;
+  const isPlay = view.phase === "play" && !playingFrames && view.turn === 0 && (!online || onlineReady());
   const legal = isPlay ? new Set(JokerGame.legalCards(view).map(card => card.id)) : new Set();
   for (const [id,node] of handViews) {
     if (!cards.some(c => c.id === id)) { node.remove(); handViews.delete(id); }
@@ -404,6 +472,58 @@ function present() {
   prompts();
   scheduleAdvance();
 }
+function stopTableAnimations() {
+  generation++;
+  clearTimeout(advanceTimer);
+  TableMotion.cancel();
+  TableFormat.cancelIntro();
+  playingFrames = false;
+}
+function receiveOnline(update) {
+  if (!update.room?.started) {
+    if (online) {
+      online = null;
+      onlineRequest = null;
+      state = soloBeforeRoom;
+      soloBeforeRoom = null;
+      displayedState = null;
+      for (const id of ["rules","set-details","sheet","last-dialog"]) {
+        if ($(id).open) $(id).close();
+      }
+      lobby();
+    }
+    return;
+  }
+  if (!update.view && !online) return;
+  const first = !online || online.room.code !== update.room.code || online.room.seat !== update.room.seat;
+  const changed = first || update.room.gameRevision !== online.room.gameRevision;
+  const previous = first ? null : state;
+  const rosterChanged = !first && update.view && update.view.players.some((player, seat) =>
+    player.name !== previous.players[seat].name ||
+    update.view.humanSeats.includes(seat) !== previous.humanSeats.includes(seat));
+  if (!online) soloBeforeRoom = state;
+  online = update;
+  if ((!changed && !rosterChanged) || !update.view) {
+    if (online.status !== "ready") {
+      stopTableAnimations();
+      pendingJoker = null;
+    }
+    if (!playingFrames) present();
+    return;
+  }
+  stopTableAnimations();
+  pendingJoker = null;
+  state = update.view;
+  if (first) {
+    enterGame();
+    paint(update.events?.[0]?.state || state);
+  } else if (rosterChanged) showRoster(state);
+  const collectSeat = changed && previous?.phase === "trick" ? previous.winner : null;
+  const introSet = previous?.set < state.set && [3, 5].includes(state.set) ? state.set : null;
+  if (update.events?.length || Number.isInteger(collectSeat) || introSet) {
+    animateTable(update.events || [], collectSeat, introSet);
+  } else present();
+}
 function scoreSheet() {
   const view = displayedState || state;
   const names = view.players.map(player => player.name);
@@ -445,12 +565,13 @@ function openDialog(id) {
   if (id === "sheet") scoreSheet();
   if (id === "last-dialog") lastTrick();
   $(id).showModal();
+  if (online) scheduleAdvance();
   if (id === "sheet") GameScoreSheet.scrollToSet(displayedState || state);
 }
 $("start").onclick = () => { if (state && state.phase !== "end") openDialog("restart-dialog"); else start(); };
 $("confirm").onclick = () => { $("restart-dialog").close(); start(); };
 $("continue").onclick = () => { enterGame(); present(); };
-$("restart").onclick = lobby;
+$("restart").onclick = leaveTable;
 $("rules-open").onclick = () => openDialog("rules");
 $("set-help").onclick = () => TableFormat.showDetails(displayedState || state);
 function updateTableSettings() {
@@ -504,4 +625,5 @@ if (state) {
 }
 updateTableSettings();
 if (state) { enterGame(); present(); } else lobby();
+if (typeof TableRooms !== "undefined") TableRooms.on(receiveOnline);
 
