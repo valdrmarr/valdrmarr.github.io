@@ -2,7 +2,7 @@
 const TableMotion = (() => {
   "use strict";
 
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const reduced = () => window.TableMotionPrefs.reduced();
   const seatFor = player => document.querySelector('#seats .seat[data-player="' + player + '"]');
   const handCards = () => [...document.querySelectorAll("#hand .card[data-card-id]")];
   const deck = () => document.querySelector("[data-deck]");
@@ -19,7 +19,7 @@ const TableMotion = (() => {
   const gameDuration = milliseconds => milliseconds * 1.5;
   const cutSlide = 90;
   const returnTurn = 180;
-  const revealPause = view => view.set === 1 && view.indicator && !reduced.matches && Element.prototype.animate
+  const revealPause = view => view.set === 1 && view.indicator && !reduced()
     ? 725 - cutSlide - returnTurn : 725;
 
   // Only the fourth landing leads into a winner cue and an automatic pickup.
@@ -36,9 +36,9 @@ const TableMotion = (() => {
     active?.abort();
   }
 
-  reduced.addEventListener("change", cancel);
+  window.addEventListener("tablemotionchange", () => { checkClockAgain = true; });
   window.addEventListener("pagehide", cancel);
-  document.addEventListener("visibilitychange", () => { if (document.hidden) cancel(); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) { checkClockAgain = true; cancel(); } });
 
   function wait(ms, signal) {
     if (signal.aborted || ms <= 0) return Promise.resolve();
@@ -51,6 +51,157 @@ const TableMotion = (() => {
       const timer = setTimeout(stop, gameDuration(ms));
       signal.addEventListener("abort", stop, {once: true});
     });
+  }
+
+  // Some embedded browsers expose animate() but snap to the last frame. Test
+  // for real intermediate motion once on touch screens before dealing.
+  let verifiedClock = null;
+  let checkClockAgain = false;
+  async function checkAnimationClock(layer, signal) {
+    if (verifiedClock && !checkClockAgain) return;
+    checkClockAgain = false;
+    if (!Element.prototype.animate || !window.Animation || !("finished" in Animation.prototype) ||
+        typeof window.KeyframeEffect?.prototype.setKeyframes !== "function") {
+      verifiedClock = "frames";
+      return;
+    }
+    if (!navigator.maxTouchPoints && !matchMedia("(any-pointer:coarse)").matches) {
+      verifiedClock = "native";
+      return;
+    }
+    const probe = document.createElement("i");
+    probe.style.cssText = "position:absolute;width:1px;height:1px;pointer-events:none";
+    layer.append(probe);
+    let effect, frame, timeout;
+    try {
+      effect = probe.animate([{transform:"translateX(0px)"}, {transform:"translateX(100px)"}],
+        {duration:300, fill:"both", easing:"linear"});
+      effect.finished.catch(() => {});
+      await new Promise(resolve => {
+        function settle(clock) {
+          clearTimeout(timeout);
+          cancelAnimationFrame(frame);
+          signal.removeEventListener("abort", stop);
+          if (!signal.aborted) verifiedClock = clock;
+          resolve();
+        }
+        function stop() { settle(null); }
+        function sample() {
+          const value = getComputedStyle(probe).transform;
+          const x = value === "none" ? 0 : new DOMMatrix(value).m41;
+          if (x > .1 && x < 99.9) settle("native");
+          else if (effect.playState === "finished") settle("frames");
+          else frame = requestAnimationFrame(sample);
+        }
+        signal.addEventListener("abort", stop, {once:true});
+        timeout = setTimeout(() => settle("frames"), 160);
+        frame = requestAnimationFrame(sample);
+      });
+    } catch { verifiedClock = "frames"; }
+    finally { effect?.cancel(); probe.remove(); }
+  }
+
+  const frameEffects = new Set();
+  let frameRequest = 0;
+  function drawEffects(now) {
+    frameRequest = 0;
+    for (const draw of frameEffects) draw(now);
+    if (frameEffects.size) frameRequest = requestAnimationFrame(drawEffects);
+  }
+
+  // Invert the x coordinate of a CSS cubic-bezier so the fallback follows
+  // exactly the same easing and the same authored keyframes as the compositor.
+  const easingCurves = new Map();
+  function easingCurve(name = "linear") {
+    if (easingCurves.has(name)) return easingCurves.get(name);
+    let curve = t => t;
+    const control = name === "ease-in-out" ? [.42,0,.58,1] : name.match(/^cubic-bezier\(([^)]+)\)$/)?.[1].split(",").map(Number);
+    if (control) {
+      const [x1,y1,x2,y2] = control;
+      const axis = (s,p,q) => 3*(1-s)*(1-s)*s*p + 3*(1-s)*s*s*q + s*s*s;
+      // The easing is constant for all flights. Cache a small lookup table,
+      // leaving each display frame just a pair of reads and an interpolation.
+      const samples = Array.from({length:161}, (_,i) => {
+        if (i===0 || i===160) return i/160;
+        const x = i/160;
+        let lo=0, hi=1;
+        for (let k=0;k<14;k++) {
+          const mid=(lo+hi)/2;
+          if (axis(mid,x1,x2)<x) lo=mid; else hi=mid;
+        }
+        return axis((lo+hi)/2,y1,y2);
+      });
+      curve = t => { const i=Math.min(159,Math.floor(t*160)); return mix(samples[i],samples[i+1],t*160-i); };
+    }
+    easingCurves.set(name,curve);
+    return curve;
+  }
+
+  // All flight/flip frames share their transform function list. For a hand
+  // settling from a compound transform to its CSS matrix, normalize matrices.
+  function interpolateValue(property, a, b) {
+    if (a === b) return () => a;
+    const numbers = /-?(?:\d*\.\d+|\d+)(?:e[+-]?\d+)?/gi;
+    const shape = value => String(value).replace(numbers, "#");
+    if (shape(a) !== shape(b)) {
+      if (property !== "transform") return t => t < .5 ? a : b;
+      const matrix = value => "matrix3d(" + Array.from(new DOMMatrix(value === "none" ? undefined : value).toFloat64Array()).join(",") + ")";
+      a = matrix(a);
+      b = matrix(b);
+    }
+    const pieces = String(a).split(numbers), starts = String(a).match(numbers)?.map(Number) || [];
+    const ends = String(b).match(numbers)?.map(Number) || [];
+    return t => {
+      let output = pieces[0];
+      for (let i=0;i<starts.length;i++) output += (starts[i] === ends[i] ? starts[i] : Math.round(mix(starts[i],ends[i],t)*100000)/100000) + pieces[i+1];
+      return output;
+    };
+  }
+
+  function frameAnimation(element, keys, options) {
+    const properties = [...new Set(keys.flatMap(key => Object.keys(key)))].filter(p => p !== "offset" && p !== "easing");
+    const resting = Object.fromEntries(properties.map(p => [p,element.style[p]]));
+    const ease = easingCurve(options.easing);
+    let tracks, resolve;
+    const finished = new Promise(done => { resolve = done; });
+    function setKeyframes(frames) {
+      tracks = properties.map(property => {
+        const points = frames.flatMap((f,i) => f[property] === undefined ? [] :
+          [{t:f.offset ?? i/(frames.length-1), value:f[property], ease:easingCurve(f.easing)}]);
+        if (points[0].t > 0) points.unshift({t:0, value:getComputedStyle(element)[property], ease:easingCurve()});
+        if (points.at(-1).t < 1) points.push({t:1, value:getComputedStyle(element)[property]});
+        const blends = points.slice(1).map((p,i) => interpolateValue(property,points[i].value,p.value));
+        return t => {
+          let i=0;
+          while (i+2<points.length && t>points[i+1].t) i++;
+          const start=points[i], end=points[i+1];
+          const f = end.t>start.t ? (t-start.t)/(end.t-start.t) : 1;
+          element.style[property] = blends[i](start.ease(Math.max(0,Math.min(1,f))));
+        };
+      });
+    }
+    setKeyframes(keys);
+    const started = performance.now();
+    function draw(now) {
+      const progress = Math.max(0,Math.min(1,(now-started)/options.duration));
+      const t = ease(progress);
+      for (const track of tracks) track(t);
+      if (progress === 1) { frameEffects.delete(draw); resolve(); }
+    }
+    draw(started);
+    frameEffects.add(draw);
+    if (!frameRequest) frameRequest = requestAnimationFrame(drawEffects);
+    return {finished, effect:{setKeyframes}, finish:() => draw(started+options.duration+1), cancel() {
+      frameEffects.delete(draw); Object.assign(element.style,resting); resolve();
+    }};
+  }
+
+  function startAnimation(element, keys, options) {
+    if (verifiedClock === "native") {
+      try { return element.animate(keys,options); }
+      catch { verifiedClock = "frames"; }
+    }
+    return frameAnimation(element,keys,options);
   }
 
   async function finishTogether(effects, signal, onLand) {
@@ -69,7 +220,7 @@ const TableMotion = (() => {
 
   function animate(element, keys, options, signal) {
     if (!element || signal.aborted) return;
-    return finishTogether([element.animate(keys, {...options, duration:gameDuration(options.duration)})], signal);
+    return finishTogether([startAnimation(element, keys, {...options, duration:gameDuration(options.duration)})], signal);
   }
 
   // The bounding box of a fanned card includes the empty space around its corners.
@@ -120,7 +271,7 @@ const TableMotion = (() => {
 
   function makeBack() {
     const back = window.TableCards.back();
-    back.style.cssText = "position:absolute;inset:0;width:100%;height:100%;margin:0;transform:none;backface-visibility:hidden";
+    back.style.cssText = "position:absolute;inset:0;width:100%;height:100%;margin:0;transform:none";
     return back;
   }
 
@@ -131,7 +282,7 @@ const TableMotion = (() => {
     copy.style.cssText += ";position:absolute;inset:0;margin:0;width:100%;height:100%;min-width:0;min-height:0;" +
       "max-width:none;max-height:none;transform:none;rotate:none;translate:none;scale:none;" +
       "visibility:visible;opacity:1;filter:none;animation:none;transition:none;pointer-events:none;" +
-      "backface-visibility:hidden;outline:none";
+      "z-index:auto;outline:none";
     return copy;
   }
 
@@ -212,15 +363,14 @@ const TableMotion = (() => {
       "width:" + width + "px;height:" + height + "px;will-change:transform";
     const planes = document.createElement("div");
     planes.className = "card-flight-planes";
-    planes.style.cssText = "position:absolute;inset:0;transform-style:preserve-3d";
     const front = face ? makeFace(face) : null;
     if (front) {
-      if (flip) front.style.transform = "translateZ(.15px)";
+      if (flip) front.style.transform = "translateZ(.5px)";
       planes.append(front);
     }
     if (!front || flip) {
       const back = makeBack();
-      if (front) back.style.transform = (flipAxis === "x" ? "rotateX(180deg)" : "rotateY(180deg)") + " translateZ(.15px)";
+      if (front) back.style.transform = (flipAxis === "x" ? "rotateX(180deg)" : "rotateY(180deg)") + " translateZ(.5px)";
       planes.append(back);
     }
     const shadow = document.createElement("div");
@@ -248,9 +398,9 @@ const TableMotion = (() => {
         opacity:(.27-.1*lift)*(.55+.45*projection)};
     });
     const timing = {duration:gameDuration(duration), easing:"linear", fill:"both"};
-    const moving = object.animate(path, {...timing,easing});
-    const effects = [moving, shadow.animate(shade,timing)];
-    if (rotation) effects.push(planes.animate(rotation,timing));
+    const moving = startAnimation(object,path, {...timing,easing});
+    const effects = [moving, startAnimation(shadow,shade,timing)];
+    if (rotation) effects.push(startAnimation(planes,rotation,timing));
     function reframe() {
       const bounds = layer.getBoundingClientRect();
       if (bounds.width === origin.width && bounds.height === origin.height) return;
@@ -402,6 +552,15 @@ const TableMotion = (() => {
     const source = deck();
     const emptied = source?.classList.contains("empty");
     if (emptied) source.classList.remove("empty");
+    // The entire packet shares a deck and four destinations. Reuse coordinates
+    // while the viewport is stable instead of walking every ancestor per card.
+    const anchors = new Map();
+    const anchorAt = el => {
+      if (!anchors.has(el)) anchors.set(el,footprint(el));
+      return anchors.get(el);
+    };
+    const onResize = () => anchors.clear();
+    window.addEventListener("resize",onResize);
     const counters = first.state.players.map((_, index) => seatFor(index)?.querySelector("[data-deal-count]"));
     function showCount(index) {
       const label = countText(counts[index]);
@@ -421,8 +580,8 @@ const TableMotion = (() => {
         TableFeedback.deal();
         const seat = seatFor(event.seat);
         const position = Number(seat.dataset.seat);
-        const anchor = footprint(own || playerAnchor(seat));
-        const start = footprint(source);
+        const anchor = anchorAt(own || playerAnchor(seat));
+        const start = anchorAt(source);
         if ((exposedSource || start) && anchor) {
           const w = Math.max(24, Math.min(start?.w || anchor.w, 49));
           const from = exposedSource || start;
@@ -439,20 +598,23 @@ const TableMotion = (() => {
       } finally { show(); }
     });
     try { await Promise.all([settling, ...cards]); }
-    finally { if (emptied) source.classList.add("empty"); }
+    finally {
+      window.removeEventListener("resize",onResize);
+      if (emptied) source.classList.add("empty");
+    }
   }
 
   async function play(event, paint, layer, signal) {
-    const previous = handLayout();
-    const previousSeat = footprint(playerAnchor(seatFor(event.seat)));
+    const lottery = event.type === "lottery";
+    const previous = !lottery && event.seat === 0 ? handLayout() : null;
+    const previousSeat = !lottery && footprint(playerAnchor(seatFor(event.seat)));
     paint(event);
     const seat = seatFor(event.seat);
     const face = seat?.querySelector(".slot")?.lastElementChild;
     const finish = footprint(face);
-    const lottery = event.type === "lottery";
     const anchor = lottery ? footprint(deck()) : previousSeat || footprint(playerAnchor(seat));
     if (!finish || !anchor) return;
-    const own = !lottery && event.seat === 0 && previous.get(event.card.id);
+    const own = previous?.get(event.card.id);
     const width = Math.min(finish.w * .78, Math.max(28, anchor.w * .9));
     const position = Number(seat.dataset.seat);
     const start = own || (lottery ? anchor : at(anchor, width, width * finish.h / finish.w, (position - 2) * 11));
@@ -466,7 +628,7 @@ const TableMotion = (() => {
     let shake;
     function contact() {
       show();
-      if (!lottery) TableFeedback.impact(slam, !reduced.matches, mode);
+      if (!lottery) TableFeedback.impact(slam, !reduced(), mode);
       if (slam) {
         shake = animate(document.querySelector(".game-shell"), [
           {transform:"translate(0,0)"}, {transform:"translate(-2px,2px)", offset:.16},
@@ -477,7 +639,7 @@ const TableMotion = (() => {
     }
     try {
       await Promise.all([
-        settleHand(previous, signal),
+        previous && settleHand(previous, signal),
         mode === "low" ? tuck(layer, position, start, finish, face, event.card, own, contact, signal)
           : fly(layer, start, finish, {face, flip:own ? null : "show", flipAxis:position%2===0 ? "x" : "y",
             duration:lottery ? 420 : slam ? 200 : 250, slam, onLand:contact,
@@ -524,7 +686,9 @@ const TableMotion = (() => {
     layer.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:1000;overflow:hidden";
     document.body.append(layer);
     try {
-      const still = reduced.matches || !Element.prototype.animate;
+      const still = reduced();
+      if (!still) await checkAnimationClock(layer, signal);
+      if (signal.aborted) return;
       if (startsFreshDeck(frames)) await shuffle(layer, signal, still);
       if (signal.aborted) return;
       if (still) {

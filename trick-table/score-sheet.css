@@ -210,13 +210,11 @@
   #history tbody td, #history tbody th[scope="row"] { height: 25px; }
   #history .ledger-cumulative th[scope="row"], #history .ledger-subtotal th[scope="row"] { font-size: .56rem; }
 }
-@media (prefers-reduced-motion: no-preference) {
-  #sheet {
-    opacity: 0;
-    transform: translateY(min(28svh, 150px));
-    transition: opacity .2s ease-out, transform .26s cubic-bezier(.2,.72,.24,1),
-      overlay .26s allow-discrete, display .26s allow-discrete;
-  }
-  #sheet[open] { opacity: 1; transform: translateY(0); }
-  @starting-style { #sheet[open] { opacity: 0; transform: translateY(min(28svh, 150px)); } }
+html[data-motion="full"] #sheet {
+  opacity: 0;
+  transform: translateY(min(28svh, 150px));
+  transition: opacity .2s ease-out, transform .26s cubic-bezier(.2,.72,.24,1),
+    overlay .26s allow-discrete, display .26s allow-discrete;
 }
+html[data-motion="full"] #sheet[open] { opacity: 1; transform: translateY(0); }
+@starting-style { html[data-motion="full"] #sheet[open] { opacity: 0; transform: translateY(min(28svh, 150px)); } }

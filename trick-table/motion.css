@@ -47,6 +47,16 @@
 .slot .card {
   box-shadow: 0 1px 2px #1c100b7a, 0 3px 4px #1c100b4a;
 }
+.card-flight-planes {
+  position: absolute;
+  inset: 0;
+  -webkit-transform-style: preserve-3d;
+  transform-style: preserve-3d;
+}
+.card-flight-planes > .card {
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
 .card-flight-shadow {
   position: absolute;
   inset: 1%;
@@ -54,6 +64,12 @@
   border-radius: 7% / 5%;
   background: #1c100b;
   filter: blur(2px);
+}
+@media (any-pointer:coarse) {
+  .card-flight-shadow {
+    filter: none;
+    box-shadow: 0 0 4px 1px #1c100b99;
+  }
 }
 #sound-toggle[aria-pressed="true"] .sound-off,
 #sound-toggle[aria-pressed="false"] .sound-waves { display: none; }
@@ -98,6 +114,4 @@
   z-index: 15;
   transition: translate 120ms cubic-bezier(.33,1,.67,1), rotate 120ms ease-out;
 }
-@media (prefers-reduced-motion:reduce) {
-  #hand .card { transition: none; }
-}
+html[data-motion="reduced"] #hand .card { transition: none; }

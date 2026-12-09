@@ -331,7 +331,7 @@ function bindCard(node, card) {
     if (drag.moved) {
       swallowClick = true;
       if (e.clientY < $("hand").getBoundingClientRect().top + 8) choose(card);
-      else if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      else if (!TableMotionPrefs.reduced() && typeof node.animate === "function") {
         const from = node.style.transform, to = drag.transform;
         node.animate([{transform:from},{transform:to}],{duration:170,easing:"ease-out"});
       }

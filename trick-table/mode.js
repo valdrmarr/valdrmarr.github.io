@@ -80,7 +80,7 @@ const TableFormat = (() => {
     if (!document.querySelector("dialog[open]")) cover.focus({preventScroll:true});
     activeIntro = new Promise(resolve => {
       // Change the underlying table only once the old layout is in shadow.
-      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const reduced = TableMotionPrefs.reduced();
       function revealTable() {
         clearTimeout(sceneTimer);
         prepareTable?.();
@@ -107,7 +107,7 @@ const TableFormat = (() => {
       stopIntro = () => finish(false);
       cover.onclick = () => {
         revealTable();
-        if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) { finish(true); return; }
+        if (TableMotionPrefs.reduced()) { finish(true); return; }
         cover.onclick = null;
         cover.style.setProperty("--intro-opacity", getComputedStyle(cover).opacity);
         cover.classList.add("is-leaving");

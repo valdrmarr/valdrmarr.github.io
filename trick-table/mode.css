@@ -279,15 +279,25 @@
   .intro-title { font-size: clamp(1.55rem, 3.3vw, 2.05rem); }
   .intro-skip { margin-top: 8px; }
 }
-@media (prefers-reduced-motion: no-preference) {
-  #set-intro:not([hidden])::before { animation: pulka-light var(--intro-duration, 2175ms) ease-in-out both; }
-  #set-intro:not([hidden]) .intro-panel { animation: pulka-title var(--intro-duration, 2175ms) ease-in-out both; }
-  #game[data-phase="lottery"] .felt-body:has(#set-intro:not([hidden])) .lottery-card { animation: pulka-clear var(--intro-duration, 2175ms) ease-in-out both; }
-  #set-intro:not([hidden]) .intro-art { animation: pulka-engraving var(--intro-duration, 2175ms) ease-out both; }
-  #set-intro.is-leaving:not([hidden]) { animation: pulka-dismiss 150ms ease-out both; }
-  @keyframes pulka-light { 0%, 100% { opacity: 0; } 20%, 76% { opacity: 1; } }
-  @keyframes pulka-title { 0%, 12%, 91%, 100% { opacity: 0; } 29%, 72% { opacity: 1; } }
-  @keyframes pulka-clear { 0%, 7% { opacity: 1; } 34%, 100% { opacity: 0; } }
-  @keyframes pulka-engraving { from { transform: var(--art-start); } to { transform: var(--art-end); } }
-  @keyframes pulka-dismiss { from { opacity: var(--intro-opacity, 1); } to { opacity: 0; } }
+html[data-motion="full"] #set-intro:not([hidden])::before { animation: pulka-light var(--intro-duration, 2175ms) ease-in-out both; }
+html[data-motion="full"] #set-intro:not([hidden]) .intro-panel { animation: pulka-title var(--intro-duration, 2175ms) ease-in-out both; }
+html[data-motion="full"] #game[data-phase="lottery"] .felt-body:has(#set-intro:not([hidden])) .lottery-card { animation: pulka-clear var(--intro-duration, 2175ms) ease-in-out both; }
+html[data-motion="full"] #set-intro:not([hidden]) .intro-art { animation: pulka-engraving var(--intro-duration, 2175ms) ease-out both; }
+html[data-motion="full"] #set-intro.is-leaving:not([hidden]) { animation: pulka-dismiss 150ms ease-out both; }
+@keyframes pulka-light { 0%, 100% { opacity: 0; } 20%, 76% { opacity: 1; } }
+@keyframes pulka-title { 0%, 12%, 91%, 100% { opacity: 0; } 29%, 72% { opacity: 1; } }
+@keyframes pulka-clear { 0%, 7% { opacity: 1; } 34%, 100% { opacity: 0; } }
+@keyframes pulka-engraving { from { transform: var(--art-start); } to { transform: var(--art-end); } }
+@keyframes pulka-dismiss { from { opacity: var(--intro-opacity, 1); } to { opacity: 0; } }
+
+.motion-setting { gap: .8rem; flex-wrap: wrap; }
+.motion-setting select {
+  font: inherit;
+  min-height: 44px;
+  padding: .35rem .65rem;
+  border: 1px solid var(--line);
+  border-radius: .45rem;
+  background: #15241f;
+  color: #eae6df;
+  color-scheme: dark;
 }
