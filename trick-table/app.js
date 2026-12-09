@@ -35,20 +35,25 @@ function namedSuit(suit) {
   const name = suits[suit];
   return name[0].toUpperCase() + name.slice(1) + " " + signs[suit];
 }
-function jokerDeclaration(entry, leading) {
-  const suit = leading && Number.isInteger(entry.suit) ? namedSuit(entry.suit) : "";
-  const adjectives = entry.mode === "high" ? ["Старшие","Старшее","Старший","Старший"] :
-    ["Любые","Любое","Любой","Любой"];
-  const instruction = suit ? adjectives[entry.suit] + " " + suits[entry.suit] + " " + signs[entry.suit] :
-    "Без заказа масти";
-  return {mode:jokerModes[entry.mode], suit, instruction};
+function jokerDeclaration(entry, leading, trump) {
+  if (!leading || !Number.isInteger(entry.suit)) {
+    return {mode:jokerModes[entry.mode], instruction:"Без заказа масти"};
+  }
+  const suit = entry.suit;
+  const isTrump = suit === trump;
+  const name = isTrump ? "козырь" : suits[suit];
+  if (entry.mode === "high") {
+    const highest = isTrump ? "Высший" : ["Высшие", "Высшее", "Высший", "Высший"][suit];
+    return {mode:"Сверху", instruction:highest + " " + name + " " + signs[suit]};
+  }
+  const takes = !isTrump && suit === 0 ? "забирают" : "забирает";
+  return {mode:"Заказ", instruction:name[0].toUpperCase() + name.slice(1) + " " + takes + " " + signs[suit]};
 }
-function suitChoice(container, suit, action, mode = "") {
+function suitChoice(container, suit, action, label = suits[suit]) {
   const control = button(container, "", action, "suit-button suit-" + suit);
   const symbol = make("b","suit-symbol",signs[suit]);
   symbol.setAttribute("aria-hidden", "true");
   control.append(symbol, make("span","suit-name",suits[suit]));
-  const label = (mode ? mode + " · " : "") + suits[suit];
   control.setAttribute("aria-label", label);
   control.title = label;
 }
@@ -56,8 +61,8 @@ function playPrompt(view) {
   const lead = view.trick[0];
   if (!lead) return ["Ваш ход", "Вы открываете взятку"];
   if (lead.card.suit !== -1) return ["Ваш ход", "Масть хода · " + namedSuit(lead.card.suit)];
-  const call = jokerDeclaration(lead, true);
-  const title = "Ваш ход · " + call.mode + " · " + call.suit;
+  const call = jokerDeclaration(lead, true, view.trump);
+  const title = "Ваш ход · " + call.mode + " · " + call.instruction;
   const options = JokerGame.legalCards(view);
   const otherJoker = options.some(card => card.suit === -1);
   const suited = options.filter(card => card.suit !== -1);
@@ -223,7 +228,7 @@ async function animateTable(frames, collectSeat, introSet) {
       if (event.type === "play" && event.card.suit === -1) {
         const trick = event.state.trick;
         const entry = trick.find(play => play.seat === event.seat);
-        const call = jokerDeclaration(entry, entry === trick[0]);
+        const call = jokerDeclaration(entry, entry === trick[0], event.state.trump);
         say(event.state.players[event.seat].name + " · Джокер", call.mode + " · " + call.instruction);
       } else {
         say(phases[event.type], event.type === "play" || event.type === "bid" ? event.state.players[event.seat].name : "");
@@ -301,12 +306,15 @@ function jokerChoices() {
       option.title = "Сыграть джокером " + title.toLowerCase();
     }
   } else {
-    choice("Ход джокером", "Сверху — запрос старшей карты масти. Снизу — любой карты масти.");
+    choice("Ход джокером", "Сверху — запросите высшую карту. Снизу — назовите масть, которая забирает.");
     for (const [mode, title] of Object.entries(jokerModes)) {
       const row = make("div","suit-row");
       row.dataset.jokerMode = mode;
       row.append(make("span","",title));
-      signs.forEach((_, suit) => suitChoice(row, suit, () => takeAction({type:"play", cardId:card.id, mode, suit}), title));
+      signs.forEach((_, suit) => {
+        const call = jokerDeclaration({mode,suit}, true, state.trump);
+        suitChoice(row, suit, () => takeAction({type:"play", cardId:card.id, mode, suit}), call.mode + " · " + call.instruction);
+      });
       actions.append(row);
     }
   }
@@ -460,14 +468,15 @@ function paintSeats(view, event) {
     if (event?.type === "bid" && turn === i) text = event.bid ? "Беру " + event.bid : "Пас";
     call.hidden = !(entry?.card.suit === -1 && !lottery && ["play","trick"].includes(view.phase));
     if (!call.hidden) {
-      const declaration = jokerDeclaration(entry, position === 0);
+      const leading = position === 0;
+      const declaration = jokerDeclaration(entry, leading, view.trump);
       call.dataset.mode = entry.mode;
-      call.dataset.leading = String(position === 0);
-      const label = declaration.suit ? declaration.mode : "Джокер " + declaration.mode.toLowerCase();
+      call.dataset.leading = String(leading);
+      const label = leading ? declaration.mode : "Джокер " + declaration.mode.toLowerCase();
       if (modeLabel.textContent !== label) modeLabel.textContent = label;
-      suitLabel.hidden = !declaration.suit;
+      suitLabel.hidden = !leading;
       if (suitLabel.textContent !== declaration.instruction) suitLabel.textContent = declaration.instruction;
-      call.title = p.name + " · " + declaration.mode + (declaration.suit ? " · " + declaration.suit : " без объявления масти");
+      call.title = p.name + " · " + label + (leading ? " · " + declaration.instruction : " без объявления масти");
     }
     bubble.textContent = text;
     bubble.hidden = !text;
@@ -609,12 +618,13 @@ function lastTrick() {
   const view = displayedState || state;
   const last = view.lastTrick;
   if (!last) return;
+  const lastTrump = last.round === view.round ? view.trump : view.history.find(deal => deal.round === last.round)?.trump;
   $("last-cards").replaceChildren(...last.cards.map((entry, position) => {
     const {card, seat, mode} = entry;
     const column = make("div",seat === last.winner ? "last winning" : "last");
     column.append(face(card),make("b","",view.players[seat].name));
     if (mode) {
-      const call = jokerDeclaration(entry, position === 0);
+      const call = jokerDeclaration(entry, position === 0, lastTrump);
       column.append(make("small","last-call",call.mode + " · " + call.instruction));
     }
     return column;

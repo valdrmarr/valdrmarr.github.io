@@ -52,6 +52,14 @@
     transform: translateY(-85%);
   }
 }
+@container card-table (max-height:350px) and (min-aspect-ratio:1.15) {
+  .felt-body:has(#suit-track:not([hidden])) .seat[data-seat="1"] .joker-call {
+    transform: translateY(-18%);
+  }
+  .felt-body:has(#suit-track:not([hidden])) .seat[data-seat="1"] .identity:has(.joker-call:not([hidden])) .back-fan {
+    visibility: hidden;
+  }
+}
 @media (max-width:760px) and (orientation:portrait) {
   .joker-call { padding-inline: 5px; }
   .seat[data-seat="0"] .joker-call { left: 0; transform: none; }
