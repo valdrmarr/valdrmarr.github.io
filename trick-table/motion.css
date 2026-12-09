@@ -20,6 +20,7 @@
   transform-origin: center;
   border-radius: 7% / 5%;
   background: #1c100b;
+  filter: blur(2px);
 }
 #sound-toggle[aria-pressed="true"] .sound-off,
 #sound-toggle[aria-pressed="false"] .sound-waves { display: none; }

@@ -34,7 +34,8 @@ const TableFormat = (() => {
       case 2: return "Игрок слева от сдающего выбирает козырь по первым трём картам.";
       case 3: return "Каждый заказывает три. Ровно три взятки приносят " + JokerGame.elephantReward().toLocaleString("ru-RU") + " очков. Штанга −" + view.penalty + ".";
       case 4: return "Все четыре раздачи играем без козыря.";
-      case 5: return "Козырь меняется каждую раздачу. Сначала червы, затем трефы, бубны и пики.";
+      case 5: return "Козырь меняется каждую раздачу. Порядок мастей — " +
+        JokerGame.rotatingTrumps.map(suit => TableSuits.signs[suit] + " " + TableSuits.names[suit]).join(", ") + ".";
     }
   }
 

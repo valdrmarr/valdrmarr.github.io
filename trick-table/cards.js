@@ -3,7 +3,7 @@
 // https://github.com/AustinGabriel/Public-Domain-and-CC0-Playing-Cards/tree/3765067c32fcef42a30e87022332db729658e7cd
 window.TableCards = (() => {
   "use strict";
-  const suitNames = ["пики", "червы", "трефы", "бубны"];
+  const suitNames = TableSuits.names;
   const rankNames = {11:"J", 12:"Q", 13:"K", 14:"A"};
   const ranksSpoken = {11:"Валет", 12:"Дама", 13:"Король", 14:"Туз"};
   const suitPaths = [

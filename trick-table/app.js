@@ -1,8 +1,8 @@
 "use strict";
 
 const $ = id => document.getElementById(id);
-const signs = ["♠", "♥", "♣", "♦"];
-const suits = ["пики", "червы", "трефы", "бубны"];
+const signs = TableSuits.signs;
+const suits = TableSuits.names;
 const rankWords = {11:"валет", 12:"дама", 13:"король", 14:"туз"};
 const jokerModes = {high:"Сверху", low:"Снизу"};
 const sets = ["Показ козыря", "Выбор козыря", "Парад слонов", "Бескозырка", "Козыри по кругу"];
@@ -31,6 +31,47 @@ function face(card, interactive = false) {
 }
 function countText(n) { return n + (n === 1 ? " карта" : n >= 2 && n <= 4 ? " карты" : " карт"); }
 function scoreText(n) { return n > 0 ? "+" + n : String(n).replace("-", "−"); }
+function namedSuit(suit) {
+  const name = suits[suit];
+  return name[0].toUpperCase() + name.slice(1) + " " + signs[suit];
+}
+function jokerDeclaration(entry, leading) {
+  const suit = leading && Number.isInteger(entry.suit) ? namedSuit(entry.suit) : "";
+  const adjectives = entry.mode === "high" ? ["Старшие","Старшее","Старший","Старший"] :
+    ["Любые","Любое","Любой","Любой"];
+  const instruction = suit ? adjectives[entry.suit] + " " + suits[entry.suit] + " " + signs[entry.suit] :
+    "Без заказа масти";
+  return {mode:jokerModes[entry.mode], suit, instruction};
+}
+function suitChoice(container, suit, action, mode = "") {
+  const control = button(container, "", action, "suit-button suit-" + suit);
+  const symbol = make("b","suit-symbol",signs[suit]);
+  symbol.setAttribute("aria-hidden", "true");
+  control.append(symbol, make("span","suit-name",suits[suit]));
+  const label = (mode ? mode + " · " : "") + suits[suit];
+  control.setAttribute("aria-label", label);
+  control.title = label;
+}
+function playPrompt(view) {
+  const lead = view.trick[0];
+  if (!lead) return ["Ваш ход", "Вы открываете взятку"];
+  if (lead.card.suit !== -1) return ["Ваш ход", "Масть хода · " + namedSuit(lead.card.suit)];
+  const call = jokerDeclaration(lead, true);
+  const title = "Ваш ход · " + call.mode + " · " + call.suit;
+  const options = JokerGame.legalCards(view);
+  const otherJoker = options.some(card => card.suit === -1);
+  const suited = options.filter(card => card.suit !== -1);
+  if (!suited.length) return [title, "Сыграйте джокером."];
+  const alternative = otherJoker ? " или сыграйте джокером." : ".";
+  if (suited.some(card => card.suit === lead.suit)) {
+    const rank = lead.mode === "high" ? "старшую карту" : "любую карту";
+    return [title, "Положите " + rank + " объявленной масти" + alternative];
+  }
+  if (view.trump !== null && suited.some(card => card.suit === view.trump)) {
+    return [title, "Масти нет. Положите козырь (" + namedSuit(view.trump) + ")" + alternative];
+  }
+  return [title, "Масти нет. Можно сыграть любой картой."];
+}
 function make(tag, cls, text) {
   const node = document.createElement(tag);
   if (cls) node.className = cls;
@@ -179,7 +220,14 @@ async function animateTable(frames, collectSeat, introSet) {
     await TableMotion.run(frames, event => {
       if (turn !== generation) return;
       paint(event.state, event);
-      say(phases[event.type], event.type === "play" || event.type === "bid" ? event.state.players[event.seat].name : "");
+      if (event.type === "play" && event.card.suit === -1) {
+        const trick = event.state.trick;
+        const entry = trick.find(play => play.seat === event.seat);
+        const call = jokerDeclaration(entry, entry === trick[0]);
+        say(event.state.players[event.seat].name + " · Джокер", call.mode + " · " + call.instruction);
+      } else {
+        say(phases[event.type], event.type === "play" || event.type === "bid" ? event.state.players[event.seat].name : "");
+      }
     }, {collectSeat});
   } finally {
     if (turn === generation) {
@@ -246,22 +294,19 @@ function jokerChoices() {
   const actions = $("actions");
   actions.dataset.kind = "joker";
   if (state.trick.length) {
-    choice("Как положить джокера?");
+    choice("Как положить джокера?", "Масть хода сохраняется.");
     for (const [mode, title] of Object.entries(jokerModes)) {
       const option = button(actions, title, () => takeAction({type:"play", cardId:card.id, mode}), "option");
       option.dataset.jokerMode = mode;
       option.title = "Сыграть джокером " + title.toLowerCase();
     }
   } else {
-    choice("Ход джокером", "Выберите масть и объявление.");
+    choice("Ход джокером", "Сверху — запрос старшей карты масти. Снизу — любой карты масти.");
     for (const [mode, title] of Object.entries(jokerModes)) {
       const row = make("div","suit-row");
       row.dataset.jokerMode = mode;
       row.append(make("span","",title));
-      signs.forEach((sign, suit) => {
-        const b = button(row, sign, () => takeAction({type:"play", cardId:card.id, mode, suit}), "suit-button suit-" + suit);
-        b.setAttribute("aria-label", title + " · " + suits[suit]);
-      });
+      signs.forEach((_, suit) => suitChoice(row, suit, () => takeAction({type:"play", cardId:card.id, mode, suit}), title));
       actions.append(row);
     }
   }
@@ -290,7 +335,8 @@ function prompts() {
       });
     }
   } else if (pendingJoker) {
-    say("Ваш ход", "Объявите джокера");
+    if (state.trick.length) say(...playPrompt(state));
+    else say("Ваш ход", "Объявите масть джокера");
     jokerChoices();
   } else if (state.phase === "lottery") {
     say(state.dealer === 0 ? "Первый туз у вас" : "Первый туз — " + state.players[state.dealer].name, "Определён сдающий");
@@ -301,10 +347,7 @@ function prompts() {
   } else if (state.phase === "trump") {
     say("Ваш выбор", "Определите козырь по первым трём картам");
     choice("Выберите козырь");
-    signs.forEach((sign,suit) => {
-      const b = button(actions,sign,() => takeAction({type:"trump", suit}),"suit-button suit-" + suit);
-      b.setAttribute("aria-label",suits[suit]);
-    });
+    signs.forEach((_, suit) => suitChoice(actions, suit, () => takeAction({type:"trump", suit})));
   } else if (state.phase === "bid") {
     const legal = JokerGame.legalBids(state);
     const forbidden = Array.from({length:10}, (_,i) => i).find(i => !legal.includes(i));
@@ -315,9 +358,7 @@ function prompts() {
       b.disabled = !legal.includes(i);
     }
   } else if (state.phase === "play") {
-    const lead = state.trick[0];
-    const hint = lead ? (lead.mode === "high" && lead.card.suit === -1 ? "Сильнейшая карта масти · " : "Масть хода · ") + suits[lead.card.suit === -1 ? lead.suit : lead.card.suit] : "Вы открываете взятку";
-    say("Ваш ход", hint);
+    say(...playPrompt(state));
   } else if (state.phase === "trick") {
     say(state.winner === 0 ? "Вы забираете взятку" : state.players[state.winner].name + " забирает взятку");
     if (canAdvance) button(dock,state.players[0].hand.length ? "Дальше" : "Посчитать очки",advance);
@@ -365,9 +406,15 @@ function setupSeats() {
     if (i !== 0) profile.append(hiddenHand);
     const slot = make("div","slot");
     const bubble = make("span","bubble");
+    const call = make("span","joker-call");
+    const modeLabel = make("b");
+    const suitLabel = make("span");
+    call.hidden = true;
+    call.append(modeLabel,suitLabel);
+    profile.append(call);
     seat.append(profile,slot,bubble);
     $("seats").append(seat);
-    seatViews.push({seat,profile,nameLabel,stat,slot,bubble,dealer,hiddenHand});
+    seatViews.push({seat,profile,nameLabel,stat,slot,bubble,dealer,hiddenHand,call,modeLabel,suitLabel});
   });
 }
 function showCard(slot, card, faceDown = false) {
@@ -389,7 +436,7 @@ function paintSeats(view, event) {
   const resolved = view.phase === "trick" || view.phase === "round" || view.phase === "end";
   const turn = event ? event.seat : view.turn;
   view.players.forEach((p,i) => {
-    const {seat,stat,slot,bubble,dealer,hiddenHand} = seatViews[i];
+    const {seat,stat,slot,bubble,dealer,hiddenHand,call,modeLabel,suitLabel} = seatViews[i];
     dealer.hidden = view.dealer !== i;
     seat.classList.toggle("active", !resolved && turn === i);
     seat.classList.toggle("winner", resolved && view.winner === i || lottery && view.dealer === i);
@@ -411,8 +458,16 @@ function paintSeats(view, event) {
     slot.classList.toggle("winning", (view.phase === "trick" && view.winner === i || lottery && view.dealer === i) && !!entry);
     let text = "";
     if (event?.type === "bid" && turn === i) text = event.bid ? "Беру " + event.bid : "Пас";
-    if (entry?.card.suit === -1 && !lottery && !["round","end"].includes(view.phase)) {
-      text = jokerModes[entry.mode] + (entry.suit === null ? "" : " " + signs[entry.suit]);
+    call.hidden = !(entry?.card.suit === -1 && !lottery && ["play","trick"].includes(view.phase));
+    if (!call.hidden) {
+      const declaration = jokerDeclaration(entry, position === 0);
+      call.dataset.mode = entry.mode;
+      call.dataset.leading = String(position === 0);
+      const label = declaration.suit ? declaration.mode : "Джокер " + declaration.mode.toLowerCase();
+      if (modeLabel.textContent !== label) modeLabel.textContent = label;
+      suitLabel.hidden = !declaration.suit;
+      if (suitLabel.textContent !== declaration.instruction) suitLabel.textContent = declaration.instruction;
+      call.title = p.name + " · " + declaration.mode + (declaration.suit ? " · " + declaration.suit : " без объявления масти");
     }
     bubble.textContent = text;
     bubble.hidden = !text;
@@ -449,15 +504,23 @@ function paint(view, event) {
   displayedState = view;
   TableFormat.paint(view);
   const lottery = view.phase === "lottery";
-  const awaiting = view.phase === "trump" || event?.type === "deal" && !view.indicator && view.set <= 3 && view.trump === null;
   $("game").dataset.phase = view.phase;
   $("round").textContent = lottery ? "Жеребьёвка" : sets[view.set - 1];
   $("set-number").textContent = lottery ? "Начало партии" : "Пулька " + view.set + " / 5";
   $("round-count").textContent = lottery ? "Первый туз сдаёт" : "Сдача " + (view.round % 4 + 1) + " / 4";
-  $("trump-hud").hidden = lottery;
-  $("trump").textContent = awaiting ? "Выбор козыря" : view.trump === null ? "Без козыря" : "Козырь " + signs[view.trump];
-  showCard($("indicator"),view.indicator);
-  $("indicator").hidden = !view.indicator;
+  const suitKnown = Number.isInteger(view.trump);
+  const awaiting = !suitKnown && !view.indicator && view.set <= 3 && ["dealing","trump"].includes(view.phase);
+  const hud = $("trump-hud");
+  hud.hidden = lottery;
+  hud.dataset.suit = suitKnown ? String(view.trump) : "";
+  const trumpName = suitKnown ? TableSuits.names[view.trump] : awaiting
+    ? (view.set === 2 ? "Выбор козыря" : "Ждём козырь") : "Без козыря";
+  if ($("trump-name").textContent !== trumpName) $("trump-name").textContent = trumpName;
+  const mark = suitKnown ? TableSuits.signs[view.trump] : "";
+  if ($("trump-mark").textContent !== mark) $("trump-mark").textContent = mark;
+  const openCard = view.phase === "reveal" ? view.indicator : null;
+  showCard($("indicator"),openCard);
+  $("indicator").hidden = !openCard;
   $("player-hand").hidden = lottery;
   $("last-open").disabled = !view.lastTrick;
   $("sheet-total").textContent = String(view.players[0].points).replace("-", "−");
@@ -546,13 +609,33 @@ function lastTrick() {
   const view = displayedState || state;
   const last = view.lastTrick;
   if (!last) return;
-  $("last-cards").replaceChildren(...last.cards.map(({card,seat,mode,suit}) => {
+  $("last-cards").replaceChildren(...last.cards.map((entry, position) => {
+    const {card, seat, mode} = entry;
     const column = make("div",seat === last.winner ? "last winning" : "last");
     column.append(face(card),make("b","",view.players[seat].name));
-    if (mode) column.append(make("small","",jokerModes[mode] + (suit === null ? "" : " " + signs[suit])));
+    if (mode) {
+      const call = jokerDeclaration(entry, position === 0);
+      column.append(make("small","last-call",call.mode + " · " + call.instruction));
+    }
     return column;
   }));
   $("last-winner").textContent = last.winner === 0 ? "Вы взяли взятку" : "Взятку взял " + view.players[last.winner].name;
+  let note = $("last-declaration");
+  if (!note) {
+    note = make("p","last-declaration");
+    note.id = "last-declaration";
+    $("last-winner").before(note);
+  }
+  const lead = last.cards[0];
+  const responseJoker = last.cards.slice(1).some(entry => entry.card.suit === -1);
+  const notes = [];
+  if (lead.card.suit === -1) {
+    const requirement = lead.mode === "high" ? "старшей картой этой масти" : "любой картой этой масти";
+    notes.push("При наличии масти «" + namedSuit(lead.suit) + "» игрок отвечал " + requirement + " или джокером.");
+  }
+  if (responseJoker) notes.push("Джокер, сыгранный в ответ, сохранил масть хода.");
+  note.hidden = !notes.length;
+  note.textContent = notes.join(" ");
 }
 function openDialog(id) {
   clearTimeout(advanceTimer);

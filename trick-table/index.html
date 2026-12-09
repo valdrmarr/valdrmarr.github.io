@@ -5,13 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#101916">
 <title>Ирон Джокер · Стол взяток</title>
-<link rel="stylesheet" href="fonts.css?v=0.4.0">
-<link rel="stylesheet" href="table.css?v=0.4.0">
-<link rel="stylesheet" href="cards.css?v=0.4.0">
-<link rel="stylesheet" href="mode.css?v=0.4.0">
-<link rel="stylesheet" href="score-sheet.css?v=0.4.0">
-<link rel="stylesheet" href="motion.css?v=0.4.0">
-<link rel="stylesheet" href="rooms.css?v=0.4.0">
+<link rel="stylesheet" href="fonts.css?v=0.4.1">
+<link rel="stylesheet" href="table.css?v=0.4.1">
+<link rel="stylesheet" href="cards.css?v=0.4.1">
+<link rel="stylesheet" href="mode.css?v=0.4.1">
+<link rel="stylesheet" href="score-sheet.css?v=0.4.1">
+<link rel="stylesheet" href="motion.css?v=0.4.1">
+<link rel="stylesheet" href="rooms.css?v=0.4.1">
+<link rel="stylesheet" href="trump.css?v=0.4.1">
+<link rel="stylesheet" href="declarations.css?v=0.4.1">
 </head>
 <body>
 <svg aria-hidden="true" class="icons" xmlns="http://www.w3.org/2000/svg"><defs>
@@ -60,7 +62,7 @@
       </div>
     </details>
     <div class="lobby-cta"><button type="button" id="start" class="gold-button">Новая игра <svg><use href="#i-arrow"/></svg></button><button type="button" id="continue" class="continue" hidden>Продолжить</button>
-      <a id="friends-open" href="https://valdrmarr.github.io/trick-table/?v=0.4.0&amp;friends=1"><svg aria-hidden="true"><use href="#i-friends"/></svg>Играть с друзьями</a>
+      <a id="friends-open" href="https://valdrmarr.github.io/trick-table/?v=0.4.1&amp;friends=1"><svg aria-hidden="true"><use href="#i-friends"/></svg>Играть с друзьями</a>
     </div>
   </div>
 </section>
@@ -115,7 +117,10 @@
   <div class="game-shell">
     <div class="felt-body">
       <div class="table-info"><span id="set-number" class="set-number"></span><div class="round-heading"><strong id="round"></strong><button type="button" id="set-help" hidden aria-label="Правило текущей пульки" title="Правило текущей пульки">?</button></div><small id="round-count"></small><ol id="suit-track" aria-label="Козыри четырёх раздач" hidden></ol></div>
-      <div id="trump-hud" class="trump-hud"><span id="trump"></span><div id="indicator" data-indicator></div></div>
+      <div id="trump-hud" class="trump-hud" hidden>
+        <div id="trump"><span id="trump-mark" aria-hidden="true"></span><span class="trump-copy"><small>Козырь</small><strong id="trump-name"></strong></span></div>
+        <div id="indicator" data-indicator role="group" aria-label="Открытая карта" hidden></div>
+      </div>
       <div class="table-stamp" aria-hidden="true"><span>♠</span></div>
       <div data-deck aria-hidden="true"></div>
       <div id="seats"></div>
@@ -150,11 +155,11 @@
 <div class="table-preferences"><label class="table-preference"><input type="checkbox" data-card-hints> Подсвечивать доступные карты</label>
 <label class="table-preference"><input id="music-enabled" type="checkbox"> Фоновая музыка за столом</label></div>
 <div class="rule-copy"><h3>Пять пулек</h3><p>В каждой по четыре раздачи, всегда по девять карт. Перед партией тянут карты до первого туза. Получивший его сдаёт и заказывает последним. Затем сдающий меняется по часовой стрелке.</p>
-<ol><li><b>Показ козыря.</b> Когда у каждого по три карты, вскрывается карта козыря. Джокер означает игру без козыря. Затем всем досдают ещё по шесть.</li>
+<ol><li><b>Показ козыря.</b> Когда у каждого по три карты, сдающий открывает следующую карту колоды. Её масть становится козырем. Открытый джокер означает игру без козыря. Этой же картой начинается досдача ещё шести карт каждому.</li>
 <li><b>Выбор козыря.</b> Игрок слева от сдающего по первым трём картам называет одну из четырёх мастей. Вариант «без козыря» исключён.</li>
 <li><b>Парад слонов.</b> Когда у каждого по три карты, сдающий открывает следующую карту колоды. Её масть становится козырем. Открытый джокер означает бескозырку. Каждый заказывает три взятки. За ровно три игрок получает <span data-elephant-reward>400</span> очков. За другой положительный результат — по 20 очков за взятку.</li>
 <li><b>Бескозырка.</b> Все четыре раздачи играют без козыря.</li>
-<li><b>Козыри по кругу.</b> На каждой раздаче своя масть: ♥, ♣, ♦, ♠.</li></ol>
+<li><b>Козыри по кругу.</b> Козырь меняется по порядку — ♥ сердце, ♣ крест, ♦ кирпич, ♠ пики.</li></ol>
 <h3>Заказ и ход</h3><p>Закажите от 0 до 9 взяток. Последний игрок выбирает заказ так, чтобы сумма заказов отличалась от девяти. В «Параде слонов» заказ у всех уже равен трём.</p>
 <h3>Пара на пару</h3><p>Партнёры сидят напротив. <span id="rules-pairs"></span>Каждый выполняет свой заказ и получает свои очки, премии и штрафы. Под столом показано, сколько взяток пара уже взяла и сколько заказала вместе. Побеждает пара с большей суммой очков за партию. При равной сумме — ничья.</p>
 <p>Давайте в масть. При её отсутствии дайте козырь, если он есть. Джокера можно сыграть всегда. Победитель взятки ходит следующим.</p>
@@ -187,16 +192,17 @@
   </div>
 </dialog>
 <dialog id="last-dialog" aria-labelledby="last-title"><div class="modal-head"><h2 id="last-title">Последняя взятка</h2><button class="close" type="button" data-close aria-label="Закрыть последнюю взятку"><svg><use href="#i-close"/></svg></button></div><div id="last-cards"></div><p id="last-winner"></p></dialog>
-<script src="engine.js?v=0.4.0"></script>
-<script src="net-game.js?v=0.4.0"></script>
-<script src="rooms.js?v=0.4.0"></script>
-<script src="back-art.js?v=0.4.0"></script>
-<script src="cards.js?v=0.4.0"></script>
-<script src="feedback.js?v=0.4.0"></script>
-<script src="motion.js?v=0.4.0"></script>
-<script src="mode.js?v=0.4.0"></script>
-<script src="score-sheet.js?v=0.4.0"></script>
-<script src="app.js?v=0.4.0"></script>
-<script src="rooms-ui.js?v=0.4.0"></script>
+<script src="card-suits.js?v=0.4.1"></script>
+<script src="engine.js?v=0.4.1"></script>
+<script src="net-game.js?v=0.4.1"></script>
+<script src="rooms.js?v=0.4.1"></script>
+<script src="back-art.js?v=0.4.1"></script>
+<script src="cards.js?v=0.4.1"></script>
+<script src="feedback.js?v=0.4.1"></script>
+<script src="motion.js?v=0.4.1"></script>
+<script src="mode.js?v=0.4.1"></script>
+<script src="score-sheet.js?v=0.4.1"></script>
+<script src="app.js?v=0.4.1"></script>
+<script src="rooms-ui.js?v=0.4.1"></script>
 </body>
 </html>

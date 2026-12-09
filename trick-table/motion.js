@@ -16,7 +16,7 @@ const TableMotion = (() => {
   let active;
 
   // All authored table timings use the same clock, including autonomous pauses.
-  const gameDuration = milliseconds => milliseconds * 1.25;
+  const gameDuration = milliseconds => milliseconds * 1.5;
 
   function landingAngle(card, seat) {
     const seed = card.rank * 17 + (card.suit + 1) * 11 + seat * 13;
@@ -127,21 +127,40 @@ const TableMotion = (() => {
 
   function mix(a, b, t) { return a + (b - a) * t; }
 
-  async function fly(layer, from, to, {face, flip, via, duration, slam = false, insert = false, onLand}, signal) {
+  // The same angles drive the two-sided card and its narrowing shadow.
+  function turnPath(flip, slam) {
+    if (flip === "show") {
+      const end = slam ? .4 : .9;
+      return [[0,180,0],[end*.27,176,-3],[end*.67,89,-8],[end*.9,12,-3],[end,0,0],[1,0,0]];
+    }
+    if (flip === "show-then-turn-down") {
+      return [[0,180,0],[.16,90,-7],[.32,0,-2],[.56,0,0],[.78,90,7],[1,180,0]];
+    }
+    if (flip === "hide" || flip === "turn-down") {
+      return [[0,0,0],[.18,4,2],[.52,90,8],[.8,170,3],[.91,180,0],[1,180,0]];
+    }
+    return null;
+  }
+
+  async function fly(layer, from, to, {face, flip, flipAxis = "y", via, duration, slam = false, insert = false, onLand}, signal) {
     if (!from || !to || signal.aborted) return;
-    const width = Math.max(1, face?.offsetWidth || to.w);
-    const height = Math.max(1, face?.offsetHeight || to.h);
+    const width = Math.max(1, face?.offsetWidth || Math.max(from.w,to.w));
+    const height = Math.max(1, face?.offsetHeight || Math.max(from.h,to.h));
     const object = document.createElement("div");
     object.className = "card-flight";
     object.style.cssText = "position:absolute;top:0;left:0;transform-origin:center;pointer-events:none;" +
       "width:" + width + "px;height:" + height + "px;will-change:transform";
     const planes = document.createElement("div");
+    planes.className = "card-flight-planes";
     planes.style.cssText = "position:absolute;inset:0;transform-style:preserve-3d";
     const front = face ? makeFace(face) : null;
-    if (front) planes.append(front);
+    if (front) {
+      if (flip) front.style.transform = "translateZ(.15px)";
+      planes.append(front);
+    }
     if (!front || flip) {
       const back = makeBack();
-      if (front) back.style.transform = "rotateY(180deg)";
+      if (front) back.style.transform = (flipAxis === "x" ? "rotateX(180deg)" : "rotateY(180deg)") + " translateZ(.15px)";
       planes.append(back);
     }
     const shadow = document.createElement("div");
@@ -194,27 +213,23 @@ const TableMotion = (() => {
       path.at(-1).opacity = .08;
     }
     const moving = animate(object, path, {duration, easing, fill:"both"}, signal);
-    const close = {transform:"translate(1px,2px) scale(.99)", filter:"blur(1px)", opacity:.34};
-    const high = insert ? close : {transform:"translate(4px,12px) scale(.96)", filter:"blur(5px)", opacity:.18};
-    const shading = animate(shadow, [
-      {...close, easing:slam ? easeOut : "linear"},
-      {...high, offset:slam ? .4 : .5, easing:slam ? easeInExpo : "linear"},
-      close
-    ], {duration, easing, fill:"both"}, signal);
-    let flipKeys;
-    if (flip === "turn-down" || flip === "show-then-turn-down") {
-      const turn = angle => "perspective(480px) rotateY(" + angle + "deg)";
-      flipKeys = flip === "turn-down"
-        ? [{transform:turn(0)}, {transform:turn(0), offset:.17}, {transform:turn(180)}]
-        : [{transform:turn(180)}, {transform:turn(0), offset:.31}, {transform:turn(0), offset:.57}, {transform:turn(180)}];
-    } else {
-      flipKeys = flip === "show"
-        ? [{transform:"rotateY(180deg)"}, {transform:"rotateY(0deg)", offset:slam ? .4 : 1}]
-        : [{transform:"rotateY(0deg)"}, {transform:"rotateY(180deg)"}];
-    }
-    if (slam && flip === "show") flipKeys.push({transform:"rotateY(0deg)", offset:1});
-    const turning = front && flip ? animate(planes, flipKeys,
-      {duration, easing:slam || flip === "turn-down" || flip === "show-then-turn-down" ? "linear" : easeOut, fill:"both"}, signal) : null;
+    const turn = front && turnPath(flip, slam);
+    const horizontalEdge = flipAxis === "x";
+    const rotation = turn && turn.map(([offset,angle,tilt]) => ({
+      offset, transform:"perspective(520px) " + (horizontalEdge
+        ? "rotateX(" + angle + "deg) rotateY(" + tilt + "deg)"
+        : "rotateY(" + angle + "deg) rotateX(" + tilt + "deg)")
+    }));
+    const shadowPath = turn || [[0,0],[slam ? .4 : .5,0],[1,0]];
+    const shade = shadowPath.map(([offset,angle]) => {
+      const lift = insert ? 0 : 4 * offset * (1-offset);
+      const projection = Math.max(.12, Math.abs(Math.cos(angle*Math.PI/180)));
+      const scale = horizontalEdge ? ".98," + projection : projection + ",.98";
+      return {offset, transform:"translate(" + (1+3*lift) + "px," + (2+8*lift) + "px) scale(" + scale + ")",
+        opacity:(.27-.1*lift)*(.55+.45*projection)};
+    });
+    const shading = animate(shadow, shade, {duration, easing:"linear", fill:"both"}, signal);
+    const turning = rotation ? animate(planes, rotation, {duration, easing:"linear", fill:"both"}, signal) : null;
     try {
       await Promise.all([moving, turning, shading]);
       if (!signal.aborted) onLand?.();
@@ -301,6 +316,12 @@ const TableMotion = (() => {
     const first = events[0];
     const counts = first.state.players.map(p => p.hand.length);
     counts[first.seat]--;
+    const indicator = document.querySelector("[data-indicator] .card");
+    const handingOff = counts.every(count=>count===3) && first.seat===first.state.leader &&
+      !!indicator && indicator.dataset.cardId===first.state.indicator?.id;
+    // The following paint removes the public indicator. Keep its actual
+    // starting pose even when the recipient is a remote seat.
+    const exposed = handingOff ? footprint(indicator) : null;
     const previous = handLayout();
     paint(events[events.length - 1]);
     const slots = new Map(handCards().map(card => [card.dataset.cardId, card]));
@@ -318,19 +339,22 @@ const TableMotion = (() => {
     counts.forEach((_, index) => showCount(index));
     const settling = settleHand(previous, signal);
     const cards = events.map(async (event, i) => {
-      const own = event.seat === 0 ? slots.get(event.card.id) : null;
+      const own = event.seat === 0 ? slots.get(event.card?.id) : null;
+      const exposedSource = i===0 ? exposed : null;
       const show = temporaryHide(own);
       try {
         await wait(i * 58, signal);
         if (signal.aborted) return;
         TableFeedback.deal();
         const anchor = footprint(own || playerAnchor(seatAt(event.seat)));
-        if (start && anchor) {
-          const w = Math.max(24, Math.min(start.w, 49));
-          const from = at(start, w, w * 1.44, -7);
-          const angle = event.card ? landingAngle(event.card, event.seat) : (event.seat - 2) * 4;
+        if ((exposedSource || start) && anchor) {
+          const w = Math.max(24, Math.min(start?.w || anchor.w, 49));
+          const from = exposedSource || at(start, w, w * 1.44, -7);
+          const angle = ((i + event.seat) % 7) - 3;
           const to = own ? anchor : at(anchor, w * .6, w * .88, angle);
-          await fly(layer, from, to, {face:own, flip:own ? "show" : null, duration:250}, signal);
+          const face = exposedSource ? indicator : own;
+          const flip = exposedSource ? (own ? null : "hide") : (own ? "show" : null);
+          await fly(layer, from, to, {face,flip,flipAxis:event.seat%2===0 ? "x" : "y",duration:250}, signal);
         }
         counts[event.seat] = event.state.players[event.seat].hand.length;
         showCount(event.seat);
@@ -375,7 +399,8 @@ const TableMotion = (() => {
       await Promise.all([
         settleHand(previous, signal),
         mode === "low" ? tuck(layer, event.seat, start, finish, face, event.card, own, contact, signal)
-          : fly(layer, start, finish, {face, flip:own ? null : "show", duration:lottery ? 420 : slam ? 200 : 250, slam, onLand:contact}, signal)
+          : fly(layer, start, finish, {face, flip:own ? null : "show", flipAxis:event.seat%2===0 ? "x" : "y",
+            duration:lottery ? 420 : slam ? 200 : 250, slam, onLand:contact}, signal)
       ]);
     } finally { show(); }
     await Promise.all([shake, wait(lottery ? 310 : 150, signal)]);
@@ -430,6 +455,9 @@ const TableMotion = (() => {
             await wait(730, signal);
           } else if (event.type === "deal" && frames[i-1]?.type !== "deal") {
             TableFeedback.deal();
+          } else if (event.type === "trump" && event.card) {
+            paint(event);
+            TableFeedback.move();
           } else if (event.type === "bid") {
             paint(event);
             TableFeedback.bid(event.bid);
@@ -443,7 +471,9 @@ const TableMotion = (() => {
               if (signal.aborted) break;
             }
             TableFeedback.impact(mode === "high", false, mode);
-            if (TableFeedback.audible()) await wait(170, signal);
+            // Give the declaration and its suit a readable beat even in silence.
+            if (mode) await wait(600, signal);
+            else if (TableFeedback.audible()) await wait(170, signal);
           }
         }
         return;
@@ -472,11 +502,8 @@ const TableMotion = (() => {
             if (event.card && finish && source) {
               const show = temporaryHide(face);
               try {
-                const table = document.querySelector(".felt-body").getBoundingClientRect();
-                const centre = {x:table.left+table.width*.5,y:table.top+table.height*.43,w:finish.w*1.6,h:finish.h*1.6,r:0};
-                const from = at(source,finish.w,finish.h,-6);
-                await fly(layer,from,centre,{face,flip:"show",duration:310},signal);
-                await fly(layer,centre,finish,{face,duration:280},signal);
+                TableFeedback.move();
+                await fly(layer,source,finish,{face,flip:"show",flipAxis:"x",duration:590},signal);
               }
               finally { show(); }
             } else await accent(document.getElementById("trump"), signal);
