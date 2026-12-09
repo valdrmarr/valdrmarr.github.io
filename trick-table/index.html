@@ -62,7 +62,7 @@
       </div>
     </details>
     <div class="lobby-cta"><button type="button" id="start" class="gold-button">Новая игра <svg><use href="#i-arrow"/></svg></button><button type="button" id="continue" class="continue" hidden>Продолжить игру</button>
-      <a id="friends-open" href="https://valdrmarr.github.io/trick-table/?v=0.4.4&amp;friends=1"><svg aria-hidden="true"><use href="#i-friends"/></svg><span id="friends-label">Играть с друзьями</span></a>
+      <a id="friends-open" href="https://valdrmarr.github.io/trick-table/?v=0.4.5&amp;friends=1"><svg aria-hidden="true"><use href="#i-friends"/></svg><span id="friends-label">Играть с друзьями</span></a>
     </div>
   </div>
 </section>
@@ -154,7 +154,7 @@
 <dialog id="rules" aria-labelledby="rules-title"><div class="modal-head"><h2 id="rules-title">Правила и настройки</h2><button class="close" type="button" data-close aria-label="Закрыть правила"><svg><use href="#i-close"/></svg></button></div>
 <div class="table-preferences"><label class="table-preference"><input type="checkbox" data-card-hints> Подсвечивать доступные карты</label>
 <label class="table-preference"><input id="music-enabled" type="checkbox"> Фоновая музыка за столом</label></div>
-<div class="rule-copy"><h3>Пять пулек</h3><p>В каждой по четыре раздачи, всегда по девять карт. Перед партией тянут карты до первого туза. Получивший его сдаёт и заказывает последним. Дальше каждый сдаёт один раз за пульку в порядке начальной рассадки. Между сдачами боты могут поменяться местами. Ход идёт по часовой стрелке от новых мест.</p>
+<div class="rule-copy"><h3>Пять пулек</h3><p>В каждой по четыре раздачи, всегда по девять карт. При начале партии за свободные места садятся случайные боты. Все занимают свои места до конца партии. Перед первой сдачей тянут карты до первого туза. Получивший его сдаёт и заказывает последним. Дальше каждый сдаёт один раз за пульку. Ход идёт по часовой стрелке.</p>
 <ol><li><b>Показ козыря.</b> Когда у каждого по три карты, сдающий открывает следующую карту колоды. Её масть становится козырем. Открытый джокер означает игру без козыря. Этой же картой начинается досдача ещё шести карт каждому.</li>
 <li><b>Выбор козыря.</b> Игрок слева от сдающего по первым трём картам называет одну из четырёх мастей. Вариант «без козыря» исключён.</li>
 <li><b>Парад слонов.</b> Когда у каждого по три карты, сдающий открывает следующую карту колоды. Её масть становится козырем. Открытый джокер означает бескозырку. Каждый заказывает три взятки. За ровно три игрок получает <span data-elephant-reward>400</span> очков. За другой положительный результат — по 20 очков за взятку.</li>
@@ -193,9 +193,9 @@
 </dialog>
 <dialog id="last-dialog" aria-labelledby="last-title"><div class="modal-head"><h2 id="last-title">Последняя взятка</h2><button class="close" type="button" data-close aria-label="Закрыть последнюю взятку"><svg><use href="#i-close"/></svg></button></div><div id="last-cards"></div><p id="last-winner"></p></dialog>
 <script src="card-suits.js?v=0.4.2"></script>
-<script src="engine.js?v=0.4.4"></script>
+<script src="engine.js?v=0.4.5"></script>
 <script src="net-game.js?v=0.4.4"></script>
-<script src="rooms.js?v=0.4.4"></script>
+<script src="rooms.js?v=0.4.5"></script>
 <script src="back-art.js?v=0.4.2"></script>
 <script src="cards.js?v=0.4.2"></script>
 <script src="feedback.js?v=0.4.2"></script>

@@ -79,8 +79,7 @@ const JokerGame = (() => {
     return cards;
   }
 
-  // The score sheet and room address players by their original IDs. Only the
-  // clockwise seating changes between deals; a single order lasts the whole deal.
+  // New games use player IDs in table order. Keep the saved layout of older games.
   function seatOrder(state) {
     return state.seatOrder ?? startingOrder;
   }
@@ -88,21 +87,6 @@ const JokerGame = (() => {
   function clockwise(state, player, steps = 1) {
     const order = seatOrder(state);
     return order[(order.indexOf(player) + steps) % seats];
-  }
-
-  function reseatBots(state) {
-    const order = [...seatOrder(state)];
-    const groups = state.format === "pairs" ? [[0, 2], [1, 3]] : [startingOrder];
-    const rng = randomSources.get(state) || Math.random;
-    for (const group of groups) {
-      const positions = group.filter(i => !state.humanSeats.includes(order[i]) && !state.players[order[i]].takenOver);
-      // One random cycle moves every eligible bot when there are at least two.
-      for (let i = positions.length - 1; i > 0; i--) {
-        const a = positions[i], b = positions[Math.floor(rng() * i)];
-        [order[a], order[b]] = [order[b], order[a]];
-      }
-    }
-    state.seatOrder = order;
   }
 
   function create(penalty = 500, rng = Math.random, format = "solo", seatNames = ["Вы", null, null, null]) {
@@ -172,7 +156,6 @@ const JokerGame = (() => {
 
   function deal(state) {
     state.set = Math.floor(state.round / 4) + 1;
-    if (state.round > 0) reseatBots(state);
     state.dealer = (state.firstDealer + state.round) % seats;
     state.leader = state.chooser = clockwise(state, state.dealer);
     state.turn = null;
