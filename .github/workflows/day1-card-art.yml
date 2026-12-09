@@ -1,0 +1,41 @@
+name: Build reference deck images
+on:
+  push:
+    branches: [qa/day1-card-art]
+    paths: ['tools/build_deck_assets.py', '.github/workflows/day1-card-art.yml']
+permissions:
+  contents: read
+jobs:
+  plates:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        deck: [english, atlas, russian]
+    steps:
+      - uses: actions/checkout@v4
+      - run: python -m pip install Pillow==11.3.0 CairoSVG==2.8.2 requests==2.32.5
+      - run: python tools/build_deck_assets.py ${{ matrix.deck }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deck-${{ matrix.deck }}
+          path: trick-table/art/decks/*.webp
+  collect:
+    needs: plates
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: deck-*
+          merge-multiple: true
+          path: trick-table/art/decks
+      - name: Save finished images to the art branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add trick-table/art/decks
+          git commit -m "Package the verified card plates for browser play"
+          git push origin HEAD:refs/heads/qa/day1-card-art
