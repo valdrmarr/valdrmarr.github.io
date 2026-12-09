@@ -15,7 +15,11 @@ HTTP = build_opener(ProxyHandler({}))
 
 
 def adb(*args):
-    return subprocess.check_output(["adb", *args], text=True, timeout=30).strip()
+    result = subprocess.run(["adb", *args], text=True, timeout=45, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT)
+    if result.returncode:
+        raise RuntimeError(f"adb {' '.join(args)}: {result.stdout.strip()}")
+    return result.stdout.strip()
 
 
 def wait(probe, description, timeout=45):
@@ -29,7 +33,7 @@ def wait(probe, description, timeout=45):
 
 
 def debug_socket():
-    pids = adb("shell", "pidof", PACKAGE).split()
+    pids = adb("shell", "pidof " + PACKAGE + " || true").split()
     sockets = adb("shell", "cat", "/proc/net/unix").splitlines()
     for pid in pids:
         name = f"webview_devtools_remote_{pid}"
@@ -40,8 +44,7 @@ def debug_socket():
 
 @contextmanager
 def launched_game():
-    adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN",
-        "-c", "android.intent.category.LAUNCHER", "-p", PACKAGE)
+    adb("shell", "am", "start", "-W", "-n", PACKAGE + "/io.github.valdrmarr.ironjoker.MainActivity")
     name = wait(debug_socket, "WebView debugging socket missing from the installed debug APK")
     port = adb("forward", "tcp:0", f"localabstract:{name}")
 
@@ -133,4 +136,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception:
+        print(adb("logcat", "-d", "-t", "150", "-s", "AndroidRuntime:E", "ActivityTaskManager:W",
+                  "Capacitor:V", "Capacitor/Console:V", "chromium:W"), flush=True)
+        raise
