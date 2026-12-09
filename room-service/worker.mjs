@@ -45,7 +45,8 @@ async function run(db, route, p, hash, now) {
       code, hash, p.epoch, now).run();
     if (!registration.meta.changes) problem(409, "Код уже занят. Создайте новый стол.");
   }
-  const room = await sql("SELECT owner,epoch,seen FROM rooms WHERE code=?", code).first();
+  const room = await sql(`SELECT r.owner,r.epoch,r.seen,l.seen AS linkSeen,l.sent FROM rooms r
+    LEFT JOIN links l ON l.code=r.code AND l.epoch=r.epoch AND l.id=? WHERE r.code=?`, id, code).first();
   if (!room || room.seen < now - lease) problem(404, "Стол сейчас недоступен. Проверьте код и открытую вкладку ведущего.");
   if (host && hash !== room.owner) problem(403, "Этот стол принадлежит другому ведущему.");
   const epoch = room.epoch;
@@ -60,8 +61,7 @@ async function run(db, route, p, hash, now) {
     return {epoch};
   }
   if (p.epoch !== epoch) problem(410, "Ведущий переподключился. Восстанавливаем стол.");
-  const link = await sql("SELECT seen FROM links WHERE code=? AND epoch=? AND id=?", code, epoch, id).first();
-  if (!link || link.seen < now-lease) problem(410, "Восстанавливаем соединение со столом.");
+  if (!room.linkSeen || room.linkSeen < now-lease) problem(410, "Восстанавливаем соединение со столом.");
   if (route === "leave") {
     await sql("DELETE FROM links WHERE code=? AND epoch=? AND id=?", code, epoch, id).run();
     return {};
@@ -74,15 +74,19 @@ async function run(db, route, p, hash, now) {
     if (!m || !Number.isSafeInteger(m.seq) || m.seq < 1 || (i && m.seq!==p.out[i-1].seq+1) ||
       typeof m.raw !== "string" || m.raw.length > (host ? 17000 : 1500) ||
       (host ? !guestPattern.test(m.to) : m.to!=="host")) problem(400, "Недопустимое сообщение стола.");
+    if (m.seq<=room.sent) continue;
+    if (m.seq>room.sent+1 && (!i || p.out[i-1].seq!==m.seq-1)) problem(409, "Нарушена очередь хода.");
     work.push(sql(`INSERT INTO mail(code,epoch,sender,dest,payload,created)
       SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM links WHERE code=? AND epoch=? AND id=? AND sent<?)
       AND EXISTS(SELECT 1 FROM links WHERE code=? AND epoch=? AND id=? AND seen>=?)`,
       code,epoch,id,m.to,m.raw,now,code,epoch,id,m.seq,code,epoch,m.to,now-lease));
   }
   const last = p.out.at(-1)?.seq || 0;
-  work.push(sql("UPDATE links SET seen=?,sent=MAX(sent,?) WHERE code=? AND epoch=? AND id=?",now,last,code,epoch,id));
-  if (host) work.push(sql("UPDATE rooms SET seen=? WHERE code=? AND epoch=?", now, code, epoch));
-  if (p.ack) work.push(sql("DELETE FROM mail WHERE code=? AND epoch=? AND dest=? AND id<=?",code,epoch,id,p.ack));
+  if (last>room.sent || room.linkSeen<=now-18) {
+    work.push(sql("UPDATE links SET seen=?,sent=MAX(sent,?) WHERE code=? AND epoch=? AND id=?",now,last,code,epoch,id));
+  }
+  if (host && room.seen<=now-18) work.push(sql("UPDATE rooms SET seen=? WHERE code=? AND epoch=?", now, code, epoch));
+  if (p.purge && p.ack) work.push(sql("DELETE FROM mail WHERE code=? AND epoch=? AND dest=? AND id<=?",code,epoch,id,p.ack));
   if (host) work.push(sql("SELECT id FROM links WHERE code=? AND epoch=? AND id!='host' AND seen>=?",code,epoch,now-lease));
   work.push(sql("SELECT id,sender,payload FROM mail WHERE code=? AND epoch=? AND dest=? AND id>? ORDER BY id LIMIT 12",code,epoch,id,p.ack));
   const result = await db.batch(work);
