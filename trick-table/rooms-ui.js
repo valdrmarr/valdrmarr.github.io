@@ -224,6 +224,7 @@ window.TableRoomUI = (() => {
     const field = el("room-invite-text");
     const manual = el("room-manual-copy");
     const status = el("room-copy-status");
+    status.textContent = "Копируем…";
     try {
       if (!navigator.clipboard?.writeText) throw new Error();
       await navigator.clipboard.writeText(value);
@@ -267,8 +268,9 @@ window.TableRoomUI = (() => {
     }
     const host = latest.room.seat === 0;
     el("room-leave-heading").textContent = host ? "Закрыть стол?" : "Покинуть стол?";
-    el("room-leave-info").textContent = host ? "Все игроки будут отключены от этой комнаты." : latest.room.started ? "За вашим местом продолжит играть бот." : "Ваше место освободится для другого игрока.";
+    el("room-leave-info").textContent = host ? "Все игроки будут отключены от этой комнаты." : latest.room.started ? "Ваше место займёт бот и продолжит партию." : "Ваше место освободится для другого игрока.";
     el("room-leave-confirm").textContent = host ? "Закрыть стол" : "Покинуть стол";
+    el("room-leave-dialog").querySelector("[data-close]").textContent = "Остаться";
     if (!el("room-leave-dialog").open) el("room-leave-dialog").showModal();
   }
   function confirmRelease(seat) {
@@ -279,6 +281,7 @@ window.TableRoomUI = (() => {
     el("room-leave-heading").textContent = "Освободить место " + (seat + 1) + "?";
     el("room-leave-info").textContent = "За этим местом закреплён игрок «" + member.name + "». После освобождения сюда сможет сесть другой участник.";
     el("room-leave-confirm").textContent = "Освободить место";
+    el("room-leave-dialog").querySelector("[data-close]").textContent = "Отмена";
     el("room-leave-dialog").showModal();
   }
   function confirm() {
@@ -316,7 +319,10 @@ window.TableRoomUI = (() => {
     draw();
   }
   function open(code = "") {
-    if (!latest.room) prepare(code);
+    if (!latest.room) {
+      latest = {...latest, error:""};
+      prepare(code);
+    }
     showPanel();
     draw();
   }
@@ -338,6 +344,7 @@ window.TableRoomUI = (() => {
     if (event.target.name === "room-mode") {
       issue = "";
       attempt = "";
+      latest = {...latest, error:""};
       markMode(entryMode());
       draw();
     }
