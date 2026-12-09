@@ -886,21 +886,44 @@ dialog:not(.notebook) .close,
   position: relative;
   display: grid;
   place-items: center;
-  filter: drop-shadow(8px 18px 19px #03090777);
 }
 
 .hero-cards .card {
   grid-area: 1/1;
   width: 40%;
   max-width: 250px;
-  box-shadow: 1px 2px 3px #08110ca6;
+  box-shadow: 1px 2px 3px #08110ca6, 4px 11px 16px #03090740;
 }
 
 .hero-cards .card:nth-child(1){transform:translate(-40%,0) rotate(-23deg)}
 .hero-cards .card:nth-child(2){transform:translate(-9%,-5%) rotate(-7deg)}
 .hero-cards .card:nth-child(3){transform:translate(24%,4%) rotate(9deg)}
+@media (prefers-reduced-motion:no-preference) {
+  .hero-cards .card { animation: open-card-fan 680ms cubic-bezier(.22,.75,.22,1) backwards; }
+  .hero-cards .card:nth-child(2) { animation-delay: 45ms; }
+  .hero-cards .card:nth-child(3) { animation-delay: 90ms; }
+  @keyframes open-card-fan {
+    from { transform: translate(-6%,5%) rotate(-5deg); }
+  }
+}
 @media (max-width:600px) and (orientation:portrait){
   .hero-cards{height:100%}
   .hero-cards .card{width:min(37vw,48cqh,220px)}
+  .has-save .lobby-cta {
+    display: grid;
+    grid-template-columns: minmax(0,.9fr) minmax(0,1.1fr);
+  }
+  .has-save .lobby-cta #start,
+  .has-save .lobby-cta #continue {
+    min-width: 0;
+    padding-inline: 8px;
+    gap: 4px;
+    font-size: clamp(.82rem, 3.8vw, 1rem);
+  }
+  .has-save .lobby-cta #friends-open { grid-column: 1 / -1; justify-self: start; }
+}
+@media (max-width:350px) and (orientation:portrait) {
+  .has-save .lobby-cta #start { justify-content: center; }
+  .has-save .lobby-cta #start svg { display: none; }
 }
 

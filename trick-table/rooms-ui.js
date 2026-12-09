@@ -8,6 +8,7 @@ window.TableRoomUI = (() => {
   const nick = el("room-nick");
   const codeInput = el("room-code-input");
   const nicknameKey = "iron-joker.nickname";
+  const lastTableKey = "iron-joker.last-table";
   const codeQuery = "room";
   let latest = {room:null, status:"idle", pending:false, error:""};
   let active = false;
@@ -21,6 +22,28 @@ window.TableRoomUI = (() => {
 
   function savedRoom() {
     try { return rooms?.saved() || null; } catch { return null; }
+  }
+  function invitation() {
+    if (location.protocol === "file:") return "";
+    return new URL(location.href).searchParams.get(codeQuery)?.trim().toUpperCase() || "";
+  }
+  function rememberTable(table) {
+    try { sessionStorage.setItem(lastTableKey, table); } catch {}
+  }
+  function resumeTarget(hasSolo) {
+    const saved = savedRoom();
+    if (!saved || !hasSolo || invitation() === saved.code) return saved;
+    try { return sessionStorage.getItem(lastTableKey) === saved.code ? saved : null; }
+    catch { return null; }
+  }
+  function updateInviteLabel() {
+    const label = el("friends-label");
+    if (label) label.textContent = invitation() ? "Войти по приглашению" : "Играть с друзьями";
+  }
+  function enteredSolo() {
+    rememberTable("solo");
+    setAddress("");
+    updateInviteLabel();
   }
   function readNick() {
     try { return localStorage.getItem(nicknameKey) || ""; } catch { return ""; }
@@ -75,7 +98,7 @@ window.TableRoomUI = (() => {
       el("room-heading").focus({preventScroll:true});
     }
   }
-  function home() {
+  function home(keepInvite = false) {
     if (el("room-leave-dialog").open) el("room-leave-dialog").close();
     release = null;
     active = false;
@@ -84,7 +107,8 @@ window.TableRoomUI = (() => {
     attempt = "";
     inviteCode = "";
     seatSignature = "";
-    setAddress("");
+    if (!keepInvite) setAddress("");
+    updateInviteLabel();
     lobby();
     window.scrollTo(0, 0);
     el("friends-open").focus({preventScroll:true});
@@ -206,6 +230,10 @@ window.TableRoomUI = (() => {
   }
   function submit() {
     const mode = entryMode();
+    if (mode === "join" && codeInput.value.trim().toUpperCase() === savedRoom()?.code) {
+      resume();
+      return;
+    }
     const name = nick.value.trim();
     nick.setCustomValidity(!name ? "Введите имя." : [...name].length > 24 ? "Имя может содержать до 24 символов." : "");
     if (!form.reportValidity()) return;
@@ -302,6 +330,7 @@ window.TableRoomUI = (() => {
     latest = next;
     if (leaving) return;
     if (next.room) {
+      if (!hadRoom) rememberTable(next.room.code);
       setAddress(next.room.code);
       if (next.room.started && (next.view || !el("game").hidden)) {
         active = false;
@@ -329,7 +358,7 @@ window.TableRoomUI = (() => {
   el("friends-open").addEventListener("click", event => {
     if (location.protocol === "file:" || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    open();
+    open(invitation());
   });
   el("room-back").addEventListener("click", leave);
   el("room-leave-confirm").addEventListener("click", confirm);
@@ -363,11 +392,14 @@ window.TableRoomUI = (() => {
   window.addEventListener("offline", draw);
   if (typeof TableCards !== "undefined") el("room-deck").append(TableCards.back(), face({id:"friends-ace",suit:0,rank:14}));
   rooms?.on(receive);
-  const params = new URL(location.href).searchParams;
-  const code = params.get(codeQuery)?.trim().toUpperCase();
-  if (location.protocol !== "file:" && (code || params.has("friends"))) {
-    open(code || "");
-    if (code && savedRoom()?.code === code && !latest.room) resume();
+  updateInviteLabel();
+  window.addEventListener("pageshow", event => {
+    if (event.persisted && active) home(true);
+  });
+  function resumeSaved(code) {
+    open(code);
+    resume();
   }
-  return {leave};
+  return {leave, resumeTarget, resumeSaved, enteredSolo};
 })();
+updateContinueButton();

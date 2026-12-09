@@ -37,7 +37,7 @@ window.TableRooms = (() => {
   }
   function linkFor(code) {
     const url = new URL(location.protocol==="file:" ? "https://valdrmarr.github.io/trick-table/" : location.href);
-    url.search = ""; url.hash = ""; url.searchParams.set("room", code); url.searchParams.set("v","0.4.2");
+    url.search = ""; url.hash = ""; url.searchParams.set("room", code); url.searchParams.set("v","0.4.3");
     return url.href;
   }
   function read() {
@@ -489,7 +489,7 @@ window.TableRooms = (() => {
     shutdown(active);
   });
   window.addEventListener("pageshow",event=>{
-    if (event.persisted && active && !active.peer) {emit({status:"reconnecting",pending:false});connect(active);}
+    if (event.persisted && active && !active.peer) finish(active,"",false);
   });
   return Object.freeze({on,create,join,setSeat,start,act,resume,leave,releaseOffline,saved});
 })();

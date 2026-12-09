@@ -109,6 +109,7 @@ function showRoster(view) {
   });
 }
 function enterGame() {
+  if (!state.online) window.TableRoomUI?.enteredSolo?.();
   if (!seatViews.length) setupSeats();
   showRoster(state);
   document.body.dataset.screen = "game";
@@ -128,8 +129,15 @@ function lobby() {
   $("game").hidden = true;
   $("restart").hidden = true;
   $("setup").hidden = false;
-  $("continue").hidden = !state || state.phase === "end";
-  $("setup").classList.toggle("has-save", !$("continue").hidden);
+  updateContinueButton();
+}
+function updateContinueButton() {
+  const solo = !!state && state.phase !== "end";
+  const room = window.TableRoomUI?.resumeTarget?.(solo);
+  const control = $("continue");
+  control.hidden = !solo && !room;
+  control.title = room ? "Вернуться за стол «" + room.name + "»" : "Продолжить игру с ботами";
+  $("setup").classList.toggle("has-save", !control.hidden);
 }
 function leaveTable() {
   if (online) window.TableRoomUI.leave();
@@ -663,7 +671,12 @@ function openDialog(id) {
 }
 $("start").onclick = () => { if (state && state.phase !== "end") openDialog("restart-dialog"); else start(); };
 $("confirm").onclick = () => { $("restart-dialog").close(); start(); };
-$("continue").onclick = () => { enterGame(); present(); };
+$("continue").onclick = () => {
+  const solo = !!state && state.phase !== "end";
+  const room = window.TableRoomUI?.resumeTarget?.(solo);
+  if (room) window.TableRoomUI.resumeSaved(room.code);
+  else if (solo) { enterGame(); present(); }
+};
 $("restart").onclick = leaveTable;
 $("rules-open").onclick = () => openDialog("rules");
 $("set-help").onclick = () => TableFormat.showDetails(displayedState || state);
@@ -717,6 +730,11 @@ if (state) {
   document.querySelector('input[name="penalty"][value="' + state.penalty + '"]').checked = true;
 }
 updateTableSettings();
-if (state) { enterGame(); present(); } else lobby();
+lobby();
 if (typeof TableRooms !== "undefined") TableRooms.on(receiveOnline);
+window.addEventListener("pageshow", event => {
+  if (!event.persisted) return;
+  for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
+  lobby();
+});
 
