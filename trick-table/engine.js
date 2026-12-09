@@ -140,9 +140,26 @@ const JokerGame = (() => {
   }
 
   function completeDeal(state) {
+    if (state.set === 1 && state.phase === "reveal" && state.indicator) {
+      // Old saves may still have the shown card on top. Slip the actual card back
+      // into a blind cut before dealing, including when a saved reveal resumes.
+      const pack = state.remaining;
+      const index = pack.findIndex(card => card.id === state.indicator.id);
+      if (index >= 0) {
+        const depth = middleOfPack(state);
+        const [card] = pack.splice(index, 1);
+        pack.splice(depth, 0, card);
+      }
+    }
     distribute(state, state.remaining.length);
     state.turn = state.leader;
     state.phase = state.set === 3 ? "play" : "bid";
+  }
+
+  function middleOfPack(state) {
+    const span = Math.floor(state.remaining.length / 3);
+    const rng = randomSources.get(state) || Math.random;
+    return span + Math.floor(rng() * span);
   }
 
   function botTrump(hand) {
@@ -175,7 +192,7 @@ const JokerGame = (() => {
       distribute(state, 3 * seats);
       state.phase = "reveal";
       if (state.set === 1 || state.set === 3) {
-        state.indicator = state.remaining[0];
+        state.indicator = state.remaining[state.set === 1 ? middleOfPack(state) : 0];
         state.trump = state.indicator.suit === -1 ? null : state.indicator.suit;
         frame(state, "trump", {suit: state.trump, card: state.indicator});
       } else if (state.humanSeats.includes(state.chooser)) {

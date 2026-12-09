@@ -8,9 +8,9 @@
 <link rel="stylesheet" href="fonts.css?v=0.4.2">
 <link rel="stylesheet" href="table.css?v=0.4.4">
 <link rel="stylesheet" href="cards.css?v=0.4.2">
-<link rel="stylesheet" href="mode.css?v=0.4.6">
+<link rel="stylesheet" href="mode.css?v=0.4.7">
 <link rel="stylesheet" href="score-sheet.css?v=0.4.4">
-<link rel="stylesheet" href="motion.css?v=0.4.2">
+<link rel="stylesheet" href="motion.css?v=0.4.7">
 <link rel="stylesheet" href="rooms.css?v=0.4.2">
 <link rel="stylesheet" href="trump.css?v=0.4.2">
 <link rel="stylesheet" href="declarations.css?v=0.4.2">
@@ -62,7 +62,7 @@
       </div>
     </details>
     <div class="lobby-cta"><button type="button" id="start" class="gold-button">Новая игра <svg><use href="#i-arrow"/></svg></button><button type="button" id="continue" class="continue" hidden>Продолжить игру</button>
-      <a id="friends-open" href="https://valdrmarr.github.io/trick-table/?v=0.4.6&amp;friends=1"><svg aria-hidden="true"><use href="#i-friends"/></svg><span id="friends-label">Играть с друзьями</span></a>
+      <a id="friends-open" href="https://valdrmarr.github.io/trick-table/?v=0.4.7&amp;friends=1"><svg aria-hidden="true"><use href="#i-friends"/></svg><span id="friends-label">Играть с друзьями</span></a>
     </div>
   </div>
 </section>
@@ -165,7 +165,7 @@
 <div class="table-preferences"><label class="table-preference"><input type="checkbox" data-card-hints> Подсвечивать доступные карты</label>
 <label class="table-preference"><input id="music-enabled" type="checkbox"> Фоновая музыка за столом</label></div>
 <div class="rule-copy"><h3>Пять пулек</h3><p>В каждой по четыре раздачи, всегда по девять карт. При начале партии за свободные места садятся случайные боты. Все занимают свои места до конца партии. Перед первой сдачей тянут карты до первого туза. Получивший его сдаёт и заказывает последним. Дальше каждый сдаёт один раз за пульку. Ход идёт по часовой стрелке.</p>
-<ol><li><b>Показ козыря.</b> Когда у каждого по три карты, сдающий открывает следующую карту колоды. Её масть становится козырем. Открытый джокер означает игру без козыря. Этой же картой начинается досдача ещё шести карт каждому.</li>
+<ol><li><b>Показ козыря.</b> Когда у каждого по три карты, сдающий достаёт карту из середины колоды и показывает её всем. Её масть становится козырем. Если открыт джокер, играют без козыря. Сдающий возвращает карту в колоду рубашкой вверх и раздаёт ещё по шесть карт.</li>
 <li><b>Выбор козыря.</b> Игрок слева от сдающего по первым трём картам называет одну из четырёх мастей. Вариант «без козыря» исключён.</li>
 <li><b>Парад слонов.</b> Когда у каждого по три карты, сдающий открывает следующую карту колоды. Её масть становится козырем. Открытый джокер означает бескозырку. Каждый заказывает три взятки. За ровно три игрок получает <span data-elephant-reward>400</span> очков. За другой положительный результат — по 20 очков за взятку.</li>
 <li><b>Бескозырка.</b> Все четыре раздачи играют без козыря.</li>
@@ -203,16 +203,16 @@
 </dialog>
 <dialog id="last-dialog" aria-labelledby="last-title"><div class="modal-head"><h2 id="last-title">Последняя взятка</h2><button class="close" type="button" data-close aria-label="Закрыть последнюю взятку"><svg><use href="#i-close"/></svg></button></div><div id="last-cards"></div><p id="last-winner"></p></dialog>
 <script src="card-suits.js?v=0.4.2"></script>
-<script src="engine.js?v=0.4.5"></script>
+<script src="engine.js?v=0.4.7"></script>
 <script src="net-game.js?v=0.4.4"></script>
-<script src="rooms.js?v=0.4.6"></script>
+<script src="rooms.js?v=0.4.7"></script>
 <script src="back-art.js?v=0.4.2"></script>
 <script src="cards.js?v=0.4.2"></script>
 <script src="feedback.js?v=0.4.2"></script>
-<script src="motion.js?v=0.4.6"></script>
-<script src="mode.js?v=0.4.6"></script>
+<script src="motion.js?v=0.4.7"></script>
+<script src="mode.js?v=0.4.7"></script>
 <script src="score-sheet.js?v=0.4.4"></script>
-<script src="app.js?v=0.4.6"></script>
+<script src="app.js?v=0.4.7"></script>
 <script src="rooms-ui.js?v=0.4.3"></script>
 </body>
 </html>

@@ -2,6 +2,39 @@
 #seats .seat .slot {
   transform: translate(-50%,-50%) rotate(var(--landing-angle, 0deg));
 }
+/* All four draw piles share one stacking order, including their overlapping edges. */
+#seats .seat[data-seat] .slot.lottery-pile {
+  display: block;
+  width: 0;
+  height: 0;
+  transform: none;
+  left: calc(50% + var(--pile-origin-x) * var(--face));
+  top: calc(50% + var(--pile-origin-y) * var(--face));
+}
+.seat[data-seat="0"] .lottery-pile, .seat[data-seat="2"] .lottery-pile {
+  --pile-origin-x: -.23;
+  --pile-origin-y: .86;
+  --pile-x: 6.5%;
+  --pile-y: 0%;
+}
+.seat[data-seat="2"] .lottery-pile { --pile-origin-y: -.86; }
+.seat[data-seat="1"] .lottery-pile, .seat[data-seat="3"] .lottery-pile {
+  --pile-origin-x: -1.34;
+  --pile-origin-y: -.29;
+  --pile-x: 0%;
+  --pile-y: 5.5%;
+}
+.seat[data-seat="3"] .lottery-pile { --pile-origin-x: 1.34; }
+.lottery-pile .lottery-card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform: translate(calc(-50% + var(--pile-depth) * var(--pile-x)), calc(-50% + var(--pile-depth) * var(--pile-y))) rotate(calc(var(--pile-angle) * .55));
+}
+.lottery-pile.winning .lottery-card:not(:last-child) {
+  outline: none;
+  box-shadow: 0 1px 2px #1c100b7a, 0 3px 4px #1c100b4a;
+}
 #seats .seat[data-seat="0"] .slot.tucked { top: calc(var(--trick-y,44%) + var(--face) * .32); }
 #seats .seat[data-seat="1"] .slot.tucked { left: calc(50% - var(--face) * .29); }
 #seats .seat[data-seat="2"] .slot.tucked { top: calc(var(--trick-y,44%) - var(--face) * .32); }

@@ -20,6 +20,7 @@ let advanceTimer;
 let online = null;
 let soloBeforeRoom = null;
 let onlineRequest = null;
+let deferredRoomUpdates = null;
 const seatViews = [];
 const handViews = new Map();
 
@@ -136,6 +137,7 @@ function enterGame() {
 }
 function lobby() {
   generation++;
+  deferredRoomUpdates = null;
   window.clearTimeout(advanceTimer);
   TableFormat.cancelIntro();
   TableMotion.cancel();
@@ -182,7 +184,7 @@ function scheduleAdvance() {
   if (online) {
     if (!online.room.host || !onlineReady()) return;
   } else if (document.hidden || document.querySelector("dialog[open]")) return;
-  const delay = {lottery:2000, reveal:725, trick:490}[state.phase];
+  const delay = {lottery:240, reveal:TableMotion.revealPause(state), trick:490}[state.phase];
   if (delay) advanceTimer = window.setTimeout(advance, TableMotion.gameDuration(delay));
 }
 function advance() {
@@ -231,14 +233,26 @@ function runTimeline(collectSeat = null) {
 async function animateTable(frames, collectSeat) {
   const turn = ++generation;
   playingFrames = true;
+  const guest = online && !online.room.host;
+  const firstFrame = frames[0];
+  if (guest && (firstFrame?.type === "lottery" || (firstFrame?.type === "deal" && firstFrame.state.set === 1))) {
+    // Keep the entire public sequence in view: the ace, the trump cut and its blind return.
+    deferredRoomUpdates = [];
+  }
   menu();
   try {
+    if (frames[0]?.type === "lottery" && frames[0].state.lottery.length === 1) {
+      paint({...frames[0].state, lottery:[], firstDealer:null, dealer:null, leader:null, chooser:null});
+    }
     // Only a live opening deal has these frames. A saved table resumes without replaying the title.
     const opening = frames[0]?.state;
     if (!document.hidden && opening?.round % 4 === 0 && opening.phase === "dealing" && TableMotion.startsFreshDeck(frames)) {
-      paint({...opening, players:opening.players.map(player => ({...player, hand:[]}))});
-      say("Начинается пулька", sets[opening.set - 1]);
-      TableFormat.introduce(opening);
+      if (opening.set === 1) {
+        say("Партия началась", TableFormat.dealerLine(opening));
+      } else say("Начинается пулька", sets[opening.set - 1]);
+      TableFormat.introduce(opening, () => {
+        paint({...opening, players:opening.players.map(player => ({...player, hand:[]}))});
+      });
     }
     if (TableFormat.activeIntro) {
       await TableFormat.activeIntro;
@@ -255,11 +269,14 @@ async function animateTable(frames, collectSeat) {
       } else {
         say(phases[event.type], event.type === "play" || event.type === "bid" ? event.state.players[event.seat].name : "");
       }
-    }, {collectSeat});
+    }, {collectSeat, holdOpenTrump:guest});
   } finally {
     if (turn === generation) {
       playingFrames = false;
       present();
+      const updates = deferredRoomUpdates || [];
+      deferredRoomUpdates = null;
+      for (const update of updates) receiveOnline(update);
     }
   }
 }
@@ -455,13 +472,33 @@ function showCard(slot, card, faceDown = false) {
     if (current) slot.replaceChildren();
     return;
   }
-  if (current?.dataset.cardId === card.id && current.classList.contains("card-back") === faceDown) return;
+  if (current?.dataset.cardId === card.id && !current.classList.contains("lottery-card") &&
+      current.classList.contains("card-back") === faceDown) return;
   const next = faceDown ? TableCards.back() : face(card);
   if (faceDown) {
     next.dataset.cardId = card.id;
     next.setAttribute("aria-label", cardLabel(card) + " рубашкой вверх");
   }
   slot.replaceChildren(next);
+}
+function showLotteryPile(slot, draws, player, tablePosition) {
+  let depth = 0;
+  draws.forEach(({seat, card}, order) => {
+    if (seat !== player) return;
+    const previous = slot.children[depth];
+    if (previous?.dataset.cardId !== card.id || previous.style.zIndex !== String(order + 1) ||
+        !previous.classList.contains("lottery-card")) {
+      const dealt = face(card);
+      dealt.classList.add("lottery-card");
+      dealt.style.zIndex = String(order + 1);
+      dealt.style.setProperty("--pile-depth", depth);
+      dealt.style.setProperty("--pile-angle", TableMotion.landingAngle(card, tablePosition) + "deg");
+      if (previous) previous.replaceWith(dealt);
+      else slot.append(dealt);
+    }
+    depth++;
+  });
+  while (slot.childElementCount > depth) slot.lastElementChild.remove();
 }
 function paintSeats(view, event) {
   const lottery = view.phase === "lottery";
@@ -481,15 +518,17 @@ function paintSeats(view, event) {
     hiddenHand.hidden = lottery || !count;
     Array.from(hiddenHand.children).forEach((el,j) => el.hidden = j >= count);
     const position = view.trick.findIndex(v => v.seat === i);
-    const entry = lottery ? view.lottery.filter(v => v.seat === i).at(-1) : view.trick[position];
+    const entry = view.trick[position];
     const under = !lottery && entry?.card.suit === -1 && entry.mode === "low";
     if (entry) slot.style.setProperty("--landing-angle", TableMotion.landingAngle(entry.card, tablePosition) + "deg");
     // A card pushed underneath becomes the new bottom. Awarding the trick
     // highlights its winner without physically lifting their card through the pile.
-    slot.style.zIndex = String(lottery ? (view.dealer === i ? 5 : 2) : under ? 4 - position : 5 + position);
+    slot.style.zIndex = lottery ? "auto" : String(under ? 4 - position : 5 + position);
     slot.classList.toggle("tucked", under);
-    showCard(slot,view.phase === "round" || view.phase === "end" ? null : entry?.card,under);
-    slot.classList.toggle("winning", (view.phase === "trick" && view.winner === i || lottery && view.dealer === i) && !!entry);
+    slot.classList.toggle("lottery-pile", lottery);
+    if (lottery) showLotteryPile(slot, view.lottery, i, tablePosition);
+    else showCard(slot,view.phase === "round" || view.phase === "end" ? null : entry?.card,under);
+    slot.classList.toggle("winning", lottery ? view.dealer === i : view.phase === "trick" && view.winner === i && !!entry);
     let text = "";
     if (event?.type === "bid" && turn === i) text = event.bid ? "Беру " + event.bid : "Пас";
     call.hidden = !(entry?.card.suit === -1 && !lottery && ["play","trick"].includes(view.phase));
@@ -572,6 +611,7 @@ function present() {
 }
 function stopTableAnimations(keepIntro = false) {
   generation++;
+  deferredRoomUpdates = null;
   clearTimeout(advanceTimer);
   TableMotion.cancel();
   if (!keepIntro) TableFormat.cancelIntro();
@@ -599,6 +639,11 @@ function receiveOnline(update) {
   const rosterChanged = !first && update.view && update.view.players.some((player, seat) =>
     player.name !== previous.players[seat].name ||
     update.view.humanSeats.includes(seat) !== previous.humanSeats.includes(seat));
+  if (deferredRoomUpdates && !first && !document.hidden && update.status === "ready" &&
+      update.view && (changed || rosterChanged)) {
+    deferredRoomUpdates.push(update);
+    return;
+  }
   if (!online) soloBeforeRoom = state;
   online = update;
   if ((!changed && !rosterChanged) || !update.view) {

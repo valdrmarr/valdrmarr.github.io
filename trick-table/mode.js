@@ -57,24 +57,39 @@ const TableFormat = (() => {
     }
   }
 
-  function introduce(view) {
+  function dealerLine(view) {
+    return view.dealer === 0 ? "Первым сдаёте вы" : "Первым сдаёт " + view.players[view.dealer].name;
+  }
+
+  function introduce(view, prepareTable) {
     stopIntro?.();
     const cover = $("set-intro");
     const set = view.set;
     const title = sets[set - 1];
     cover.dataset.set = set;
-    cover.querySelector(".intro-number").textContent = "Пулька " + set + " / 5";
+    const number = "Пулька " + set + " / 5";
+    cover.querySelector(".intro-number").textContent = set === 1 ? "Партия началась · " + number : number;
     cover.querySelector(".intro-title").textContent = title;
     cover.querySelector(".intro-rule").textContent = introRule(view);
-    $("set-announcement").textContent = "Пулька " + set + ". " + title + ". " + rulesFor(set, view);
+    const opening = set === 1 ? "Партия началась. " + dealerLine(view) + ". " : "";
+    $("set-announcement").textContent = opening + "Пулька " + set + ". " + title + ". " + rulesFor(set, view);
     const duration = TableMotion.gameDuration(1450);
     const priorFocus = document.activeElement;
     cover.style.setProperty("--intro-duration", duration + "ms");
     cover.hidden = false;
     if (!document.querySelector("dialog[open]")) cover.focus({preventScroll:true});
     activeIntro = new Promise(resolve => {
+      // Change the underlying table only once the old layout is in shadow.
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      function revealTable() {
+        clearTimeout(sceneTimer);
+        prepareTable?.();
+        prepareTable = null;
+      }
+      const sceneTimer = setTimeout(revealTable, reduced ? 0 : duration * .36);
       function finish(restoreFocus) {
         clearTimeout(timer);
+        clearTimeout(sceneTimer);
         const hadFocus = document.activeElement === cover;
         cover.onclick = null;
         cover.hidden = true;
@@ -91,6 +106,7 @@ const TableFormat = (() => {
       let timer = setTimeout(() => finish(true), duration);
       stopIntro = () => finish(false);
       cover.onclick = () => {
+        revealTable();
         if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) { finish(true); return; }
         cover.onclick = null;
         cover.style.setProperty("--intro-opacity", getComputedStyle(cover).opacity);
@@ -161,6 +177,6 @@ const TableFormat = (() => {
     });
   }
 
-  return {teamTotals, teamResults, resultTitle, showPlayers, showDetails, introduce,
+  return {teamTotals, teamResults, resultTitle, showPlayers, showDetails, dealerLine, introduce,
     get activeIntro() { return activeIntro; }, cancelIntro: () => stopIntro?.(), paint};
 })();

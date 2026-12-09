@@ -17,6 +17,10 @@ const TableMotion = (() => {
 
   // All authored table timings use the same clock, including autonomous pauses.
   const gameDuration = milliseconds => milliseconds * 1.5;
+  const cutSlide = 90;
+  const returnTurn = 180;
+  const revealPause = view => view.set === 1 && view.indicator && !reduced.matches && Element.prototype.animate
+    ? 725 - cutSlide - returnTurn : 725;
 
   // Only the fourth landing leads into a winner cue and an automatic pickup.
   function landingHoldScale(event) {
@@ -315,6 +319,44 @@ const TableMotion = (() => {
     finally { reveal(); }
   }
 
+  // Lift the top packet while a single back slides through the cut. Only turn
+  // the exposed card on the stretch between the cut and the centre of the felt.
+  async function cutForTrump(layer, face, returning, signal) {
+    const pack = footprint(deck());
+    const display = footprint(face);
+    if (!pack || !display) return;
+    const lip = {...pack, x:pack.x - pack.w * 1.08, y:pack.y + pack.h * .13, r:pack.r - 3};
+    const back = window.TableCards.back();
+    const lid = window.TableCards.back();
+    const origin = layer.getBoundingClientRect();
+    Object.assign(lid.style, {
+      position:"absolute", zIndex:"1", left:(pack.x - origin.left - pack.w/2) + "px",
+      top:(pack.y - origin.top - pack.h/2) + "px", width:pack.w + "px", height:pack.h + "px",
+      transform:"rotate(" + pack.r + "deg)", boxShadow:"0 1px #e1d3bc, 0 2px #8f806b, 0 4px 5px #100c0980"
+    });
+    layer.append(lid);
+    const show = temporaryHide(face);
+    async function slide(from, to) {
+      await Promise.all([
+        fly(layer, from, to, {face:back, insert:true, duration:cutSlide}, signal),
+        animate(lid, [
+          {translate:"0 0"}, {translate:"2px -4px", offset:.35},
+          {translate:"2px -4px", offset:.68}, {translate:"0 0"}
+        ], {duration:cutSlide, easing:"ease-in-out"}, signal)
+      ]);
+    }
+    try {
+      TableFeedback.move();
+      if (returning) {
+        await fly(layer, display, lip, {face, flip:"turn-down", flipAxis:"x", duration:returnTurn}, signal);
+        await slide(lip, pack);
+      } else {
+        await slide(pack, lip);
+        await fly(layer, lip, display, {face, flip:"show", flipAxis:"x", duration:295-cutSlide}, signal);
+      }
+    } finally { lid.remove(); show(); }
+  }
+
   // Paint the final fan once so the cards already in flight have stable landing
   // positions. Reveal the new faces and counters strictly in dealing order.
   async function deal(events, paint, layer, signal) {
@@ -322,11 +364,13 @@ const TableMotion = (() => {
     const counts = first.state.players.map(p => p.hand.length);
     counts[first.seat]--;
     const indicator = document.querySelector("[data-indicator] .card");
-    const handingOff = counts.every(count=>count===3) && first.seat===first.state.leader &&
+    const fromReveal = counts.every(count=>count===3) && first.seat===first.state.leader &&
       !!indicator && indicator.dataset.cardId===first.state.indicator?.id;
-    // The following paint removes the public indicator. Keep its actual
-    // starting pose even when the recipient is a remote seat.
-    const exposed = handingOff ? footprint(indicator) : null;
+    const exposed = fromReveal && first.state.set !== 1 ? footprint(indicator) : null;
+    if (fromReveal && first.state.set === 1) {
+      await cutForTrump(layer, indicator, true, signal);
+      if (signal.aborted) return;
+    }
     const previous = handLayout();
     paint(events[events.length - 1]);
     const slots = new Map(handCards().map(card => [card.dataset.cardId, card]));
@@ -376,7 +420,7 @@ const TableMotion = (() => {
     const previousSeat = footprint(playerAnchor(seatFor(event.seat)));
     paint(event);
     const seat = seatFor(event.seat);
-    const face = seat?.querySelector(".slot .card");
+    const face = seat?.querySelector(".slot")?.lastElementChild;
     const finish = footprint(face);
     const lottery = event.type === "lottery";
     const anchor = lottery ? footprint(deck()) : previousSeat || footprint(playerAnchor(seat));
@@ -440,7 +484,7 @@ const TableMotion = (() => {
     ], {duration,easing:easeOut}, signal);
   }
 
-  async function run(frames, paint, {collectSeat = null} = {}) {
+  async function run(frames, paint, {collectSeat = null, holdOpenTrump = false} = {}) {
     cancel();
     if (document.hidden) return;
     const controller = new AbortController();
@@ -468,6 +512,7 @@ const TableMotion = (() => {
           } else if (event.type === "trump" && event.card) {
             paint(event);
             TableFeedback.move();
+            if (holdOpenTrump && event.state.set === 1) await wait(revealPause(event.state), signal);
           } else if (event.type === "bid") {
             paint(event);
             TableFeedback.bid(event.bid);
@@ -512,7 +557,10 @@ const TableMotion = (() => {
             const face = document.querySelector("[data-indicator] .card");
             const finish = footprint(face);
             const source = footprint(deck());
-            if (event.card && finish && source) {
+            if (event.card && finish && source && event.state.set === 1) {
+              await cutForTrump(layer, face, false, signal);
+              if (holdOpenTrump) await wait(revealPause(event.state), signal);
+            } else if (event.card && finish && source) {
               const show = temporaryHide(face);
               try {
                 TableFeedback.move();
@@ -530,5 +578,5 @@ const TableMotion = (() => {
     }
   }
 
-  return {run, cancel, landingAngle, gameDuration, startsFreshDeck};
+  return {run, cancel, landingAngle, gameDuration, revealPause, startsFreshDeck};
 })();
