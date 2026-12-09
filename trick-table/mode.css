@@ -81,19 +81,53 @@
   pointer-events: none;
 }
 #team-hud {
-  padding: 4px 10px;
-  border-top: 1px solid #b69b6b66;
-  background: #1c2422;
-  color: #efe3cd;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 262px));
+  justify-content: center;
+  margin: 0;
+  padding: 5px 8px;
+  border-top: 1px solid #b69b6b54;
+  background: #18221e;
+  color: #eae6df;
+  font-variant-numeric: lining-nums tabular-nums;
 }
-#team-hud table { margin: 0 auto; border-collapse: collapse; font: .72rem/1.18 var(--ui); }
-#team-hud th, #team-hud td { padding: 1px clamp(5px, 1.5vw, 19px); white-space: nowrap; }
-#team-hud th:first-child { padding-left: 0; color: #c6c8ba; text-align: left; font-weight: 500; }
-#team-hud tr > :nth-child(2) { --team-color: var(--home-team); }
-#team-hud tr > :nth-child(3) { --team-color: var(--away-team); }
-#team-hud thead th:not(:first-child)::before { content: ""; display: inline-block; width: 3px; height: .8em; margin-right: 5px; border-radius: 2px; background: var(--team-color); }
-#team-hud td { color: var(--team-color); text-align: center; font-variant-numeric: tabular-nums; }
-#team-hud .team-points td { font-size: .88rem; font-weight: 700; }
+.team-side {
+  --team-color: var(--home-team);
+  display: grid;
+  grid-template: "names names" auto "points tricks" auto / auto 1fr;
+  align-items: baseline;
+  gap: 1px 5px;
+  min-width: 0;
+  padding-inline: clamp(7px, 2vw, 18px);
+}
+.team-side + .team-side { --team-color: var(--away-team); border-left: 1px solid #aeb9ac30; }
+.team-side dt {
+  grid-area: names;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--team-color);
+  font: 600 clamp(.71rem, 1.65vw, .81rem)/1.2 var(--ui);
+}
+.team-side dt::before { content: ""; display: inline-block; vertical-align: .04em; width: 4px; height: .66em; margin-right: 5px; background: currentColor; border-radius: 2px; }
+.team-side dd { margin: 0; white-space: nowrap; }
+.team-points { grid-area: points; line-height: 1; }
+.team-points b { font: 600 clamp(1.05rem,2.4vw,1.3rem)/1 var(--ui); font-variant-numeric: tabular-nums; }
+.team-side small { color: #b6bfb8; font: 500 .65rem/1.1 var(--ui); }
+.team-tricks {
+  grid-area: tricks;
+  display: flex;
+  align-items: baseline;
+  justify-content: end;
+  gap: 5px;
+  font: 600 .77rem/1 var(--ui);
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 520px) {
+  .team-side { grid-template: "names names" auto "points tricks" auto / minmax(0,1fr) auto; align-items: center; padding-inline: 5px; }
+  .team-tricks { flex-direction: column; align-items: end; gap: 1px; }
+  .team-tricks small { font-size: .6rem; }
+}
 #set-intro {
   position: absolute;
   z-index: 45;
@@ -219,7 +253,6 @@
 #intro-continue { margin: 16px auto 0; }
 #game[data-format="pairs"] .felt-body { height: clamp(418px,calc(100svh - 205px),810px); }
 @media (max-width: 600px) and (orientation: portrait) {
-  #team-hud table { font-size: .69rem; }
   #game[data-format="pairs"] .felt-body { height: clamp(430px,calc(100svh - 180px),850px); }
   .rotation-suit { min-width: 20px; min-height: 20px; }
   #set-help { width: 24px; height: 24px; }
@@ -228,9 +261,7 @@
   .format-picker { margin-bottom: 5px; }
   .format-picker label span { padding: 3px 6px; }
   #pair-help { margin: 0 0 4px; }
-  #team-hud { padding: 1px 6px; }
-  #team-hud table { font-size: .67rem; }
-  #team-hud td, #team-hud th { padding-block: 0; }
+  #team-hud { padding-block: 3px; }
   #game[data-format="pairs"] .felt-body { height: max(215px,calc(100svh - 123px)); }
   #suit-track { margin-top: 2px; }
   .rotation-suit { min-width: 18px; min-height: 17px; font-size: .82rem; }

@@ -19,16 +19,20 @@ const GameScoreSheet = (() => {
     row.append(th);
     return th;
   }
-  function header(table, view, names) {
-    const columns = document.createElement("colgroup");
-    columns.append(node("col", "round-column"));
-    names.forEach(() => columns.append(node("col","bid-column"), node("col","score-column")));
-    table.append(columns);
+  function columnOrder(view) {
+    // The host's column stays on the left even when the board is viewed from a guest's seat.
+    return view.players.map((_, column) => ((view.hostSeat ?? 0) + column) % view.players.length);
+  }
+  function header(table, view, columns) {
+    const group = document.createElement("colgroup");
+    group.append(node("col", "round-column"));
+    columns.forEach(() => group.append(node("col","bid-column"), node("col","score-column")));
+    table.append(group);
     const head = table.createTHead();
     const players = head.insertRow();
     const cards = heading(players, "Карт", 1, "col");
     cards.rowSpan = 2;
-    names.forEach((name, seat) => {
+    columns.forEach(({name, seat}) => {
       const title = heading(players, name, 2, "colgroup");
       if (seat === view.dealer) {
         const dealer = node("span", "sheet-dealer", "D");
@@ -38,16 +42,21 @@ const GameScoreSheet = (() => {
       }
     });
     const labels = head.insertRow();
-    names.forEach(() => {
+    columns.forEach(() => {
       heading(labels, "З.", 1, "col").title = "Заказ взяток";
       heading(labels, "Очки", 1, "col");
     });
   }
-  function writeScore(cell, player, name, text, cut = false) {
+  function writeScore(cell, player, name, text, {cutBy, bonus} = {}) {
     cell.title = name + " · заказ " + player.bid + " · взято " + player.won + " · очки " + text;
-    if (cut) {
+    if (cutBy !== undefined) {
       cell.append(node("del", "cut-score", text));
-      cell.title += " · вычеркнуто по премии";
+      cell.title += " · вычёркивает " + cutBy;
+      cell.setAttribute("aria-label", cell.title);
+    } else if (bonus > 0) {
+      const base = player.delta - bonus;
+      cell.append(node("strong", "premium-total", text), node("small", "premium-math", base + " + " + bonus));
+      cell.title = name + " · " + base + " за сдачу + " + bonus + " премии = " + player.delta;
       cell.setAttribute("aria-label", cell.title);
     } else if (player.delta < 0 && player.won === 0 && player.bid > 0) {
       const mark = node("span", "ledger-bar");
@@ -57,13 +66,13 @@ const GameScoreSheet = (() => {
       cell.setAttribute("aria-label", cell.title);
     } else cell.textContent = text;
   }
-  function roundLine(body, view, record, round, cuts, names) {
+  function roundLine(body, view, record, round, premium, columns) {
     const row = body.insertRow();
     const current = round === view.round && view.phase !== "lottery";
     if (current) row.className = "current-deal";
     const first = heading(row, String(view.count), 1, "row");
     first.setAttribute("aria-label", "Сдача " + (round % 4 + 1) + ", по " + view.count + " карт");
-    names.forEach((name, seat) => {
+    columns.forEach(({name, seat}) => {
       const player = record ? record.players[seat] : current ? view.players[seat] : null;
       const bid = row.insertCell();
       bid.className = "ledger-bid";
@@ -74,15 +83,20 @@ const GameScoreSheet = (() => {
       const cell = row.insertCell();
       if (!record) return;
       const text = String(player.delta).replace("-", "−");
-      writeScore(cell, player, name, text, cuts.some(cut => cut.seat === seat && cut.round === round));
+      const cut = premium?.cuts.some(item => item.seat === seat && item.round === round);
+      writeScore(cell, player, name, text, {
+        cutBy: cut ? view.players[premium.cutter ?? premium.winner].name : undefined,
+        bonus: record.premium?.winner === seat ? record.premium.bonus : undefined
+      });
     });
   }
-  function totalLine(body, scores, cumulative, premium) {
+  function totalLine(body, scores, cumulative, premium, columns) {
     const row = body.insertRow();
     row.className = cumulative ? "ledger-cumulative" : "ledger-subtotal";
     const label = cumulative ? "Всего" : "Итог";
     heading(row, label, 1, "row");
-    scores.forEach((points, seat) => {
+    columns.forEach(({seat}) => {
+      const points = scores[seat];
       const winner = premium?.winner === seat;
       if (!cumulative) {
         const marker = row.insertCell();
@@ -116,11 +130,11 @@ const GameScoreSheet = (() => {
       cell.append(stats);
     });
   }
-  function ranks(table, view, names) {
+  function ranks(table, view, columns) {
     const footer = table.createTFoot();
     const labels = footer.insertRow();
     heading(labels, "", 1, "col");
-    names.forEach(name => heading(labels, name, 2, "colgroup"));
+    columns.forEach(({name}) => heading(labels, name, 2, "colgroup"));
     const places = footer.insertRow();
     const final = view.phase === "end";
     heading(places, final ? "Место" : "Сейчас", 1, "row").title = final ? "Личное место по итогам партии" : "Текущее личное место";
@@ -128,7 +142,7 @@ const GameScoreSheet = (() => {
     const first = view.firstDealer ?? view.hostSeat ?? 0;
     const order = view.players.map((_, offset) => (first + offset) % view.players.length);
     order.sort((a, b) => view.players[b].points - view.players[a].points);
-    names.forEach((name, seat) => {
+    columns.forEach(({name, seat}) => {
       const points = view.players[seat].points;
       const place = order.indexOf(seat) + 1;
       const td = places.insertCell();
@@ -146,7 +160,8 @@ const GameScoreSheet = (() => {
   }
   function render(table, view, names, setNames) {
     table.replaceChildren();
-    header(table, view, names);
+    const columns = columnOrder(view).map(seat => ({seat, name:names[seat]}));
+    header(table, view, columns);
     let cumulative = names.map(() => 0);
     const teams = view.format === "pairs" ? TableFormat.teamResults(view) : null;
     for (let set = 1; set <= setNames.length; set++) {
@@ -158,21 +173,33 @@ const GameScoreSheet = (() => {
       group.className = "ledger-group";
       const title = heading(group, "Пулька " + set + " · " + setNames[set-1], 9, "rowgroup");
       const premium = records.at(-1)?.premium;
-      if (premium) title.append(node("span", "premium-name", "Премия · " + names[premium.winner]));
-      const cuts = premium?.cuts || [];
-      for (let n = 0; n < 4; n++) roundLine(body, view, records[n], (set-1)*4+n, cuts, names);
+      if (premium) {
+        const note = node("span", "premium-name");
+        note.append(node("span", "", "Премия · " + names[premium.winner]));
+        if (premium.cutter !== undefined && (premium.cuts.length || premium.cutter !== premium.winner)) {
+          const role = premium.cuts.length ? "Вычёркивает" : "Право вычеркнуть";
+          note.append(node("span", "", role + " · " + names[premium.cutter]));
+        }
+        if (premium.qualifiers?.length > 2) {
+          const details = "Все четыре заказа выполнили " + premium.qualifiers.map(seat => names[seat]).join(", ") + ".";
+          note.title = details;
+          note.append(node("span", "sr", details));
+        }
+        title.append(note);
+      }
+      for (let n = 0; n < 4; n++) roundLine(body, view, records[n], (set-1)*4+n, premium, columns);
       if (!records.length) continue;
       const last = records.at(-1);
       const matchScores = last.players.map(player => player.points);
       const subtotal = matchScores.map((points, seat) => points - cumulative[seat]);
       cumulative = matchScores;
       if (records.length === 4) {
-        totalLine(body, subtotal, false, premium);
-        totalLine(body, cumulative, true);
+        totalLine(body, subtotal, false, premium, columns);
+        totalLine(body, cumulative, true, null, columns);
       }
       if (teams) pairLine(body, teams, subtotal, cumulative);
     }
-    if (view.history.length || view.phase === "end") ranks(table, view, names);
+    if (view.history.length || view.phase === "end") ranks(table, view, columns);
   }
   function scrollToSet(view) {
     const scroller = document.getElementById("sheet-scroll");
@@ -182,5 +209,5 @@ const GameScoreSheet = (() => {
     const offset = target.getBoundingClientRect().top - table.getBoundingClientRect().top;
     scroller.scrollTop = Math.max(0, offset - table.tHead.getBoundingClientRect().height);
   }
-  return {render, scrollToSet, writeScore};
+  return {render, scrollToSet, writeScore, columnOrder};
 })();

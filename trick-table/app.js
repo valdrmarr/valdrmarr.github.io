@@ -413,7 +413,10 @@ function prompts() {
     const pairs = state.format === "pairs";
     const p = pairs ? TableFormat.teamResults(state)[0] : state.players[0];
     say("Раздача завершена",canAdvance ? "Взято " + p.won + " из " + p.bid + " заказанных" : "Следующую раздачу начинает хозяин");
-    choice("Итоги раздачи", pairs ? p.name + " · очки пары" : "Ваш результат");
+    const premium = state.history.at(-1)?.premium;
+    const withBonus = premium?.bonus > 0 && (pairs ? premium.winner % 2 === 0 : premium.winner === 0);
+    const earned = pairs ? p.name + " · очки за сдачу" : "Ваши очки за сдачу";
+    choice("Итоги раздачи", withBonus ? earned + " с премией" : earned);
     actions.append(make("b","score-delta",scoreText(p.delta)));
     if (canAdvance) button(actions,state.round % 4 === 3 ? "Следующая пулька" : "Следующая раздача",advance,"gold-button");
   } else if (state.phase === "end") {
@@ -598,7 +601,7 @@ function paint(view, event) {
   $("player-hand").hidden = lottery;
   $("last-open").disabled = !view.lastTrick;
   $("sheet-total").textContent = String(view.players[0].points).replace("-", "−");
-  $("sheet-open").setAttribute("aria-label", "Лист счёта. У вас " + view.players[0].points + " очков");
+  $("sheet-open").setAttribute("aria-label", view.format === "pairs" ? "Открыть лист счёта пар и игроков" : "Лист счёта. У вас " + view.players[0].points + " очков");
   if ($("sheet").open) scoreSheet();
   document.querySelector("[data-deck]").classList.toggle("empty", !lottery && !view.remaining.length);
   paintSeats(view,event);
@@ -671,13 +674,17 @@ function scoreSheet() {
   const names = view.players.map(player => player.name);
   $("lottery-record").replaceChildren(...view.lottery.map(({seat,card}) => make("li","",names[seat] + " · " + cardLabel(card))));
   const p = view.players;
+  const premium = view.history.at(-1)?.round === view.round ? view.history.at(-1).premium : null;
   $("sheet-round").textContent = "Пулька " + view.set + " из 5 · сдача " + (view.round % 4 + 1) + " из 4";
-  $("results").replaceChildren(...p.map((player,i) => {
+  $("results").replaceChildren(...GameScoreSheet.columnOrder(view).map(i => {
+    const player = p[i];
     const tr = make("tr");
     [names[i], player.bid ?? "—", player.won].forEach(value => tr.append(make("td","",value)));
     const earned = tr.insertCell();
     if (["round","end"].includes(view.phase)) {
-      GameScoreSheet.writeScore(earned, player, names[i], scoreText(player.delta));
+      GameScoreSheet.writeScore(earned, player, names[i], scoreText(player.delta), {
+        bonus: premium?.winner === i ? premium.bonus : undefined
+      });
     } else earned.textContent = "—";
     tr.append(make("td","",player.points));
     return tr;

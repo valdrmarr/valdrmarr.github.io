@@ -150,6 +150,7 @@ const TableFormat = (() => {
     });
     document.querySelectorAll("[data-team-name]").forEach(node => {
       node.textContent = results[Number(node.dataset.teamName)].name;
+      node.title = node.textContent;
     });
   }
 
@@ -161,7 +162,7 @@ const TableFormat = (() => {
     $("sheet-team-result").hidden = !pairs;
     if (!pairs) return;
     const results = teamResults(view);
-    const heading = view.phase === "end" ? resultTitle(results) : "Очки пар";
+    const heading = view.phase === "end" ? resultTitle(results) : "Общий счёт пар";
     if ($("sheet-pairs-title").textContent !== heading) $("sheet-pairs-title").textContent = heading;
     results.forEach((team, i) => {
       const side = i === 0 ? "us" : "them";

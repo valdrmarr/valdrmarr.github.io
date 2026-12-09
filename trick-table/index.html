@@ -8,8 +8,8 @@
 <link rel="stylesheet" href="fonts.css?v=0.4.2">
 <link rel="stylesheet" href="table.css?v=0.4.4">
 <link rel="stylesheet" href="cards.css?v=0.4.2">
-<link rel="stylesheet" href="mode.css?v=0.4.7">
-<link rel="stylesheet" href="score-sheet.css?v=0.4.4">
+<link rel="stylesheet" href="mode.css?v=0.4.8">
+<link rel="stylesheet" href="score-sheet.css?v=0.4.8">
 <link rel="stylesheet" href="motion.css?v=0.4.7">
 <link rel="stylesheet" href="rooms.css?v=0.4.2">
 <link rel="stylesheet" href="trump.css?v=0.4.2">
@@ -62,7 +62,7 @@
       </div>
     </details>
     <div class="lobby-cta"><button type="button" id="start" class="gold-button">Новая игра <svg><use href="#i-arrow"/></svg></button><button type="button" id="continue" class="continue" hidden>Продолжить игру</button>
-      <a id="friends-open" href="https://valdrmarr.github.io/trick-table/?v=0.4.7&amp;friends=1"><svg aria-hidden="true"><use href="#i-friends"/></svg><span id="friends-label">Играть с друзьями</span></a>
+      <a id="friends-open" href="https://valdrmarr.github.io/trick-table/?v=0.4.8&amp;friends=1"><svg aria-hidden="true"><use href="#i-friends"/></svg><span id="friends-label">Играть с друзьями</span></a>
     </div>
   </div>
 </section>
@@ -141,17 +141,20 @@
         <div class="decision-head"><h2 id="decision-title"></h2><p id="decision-hint"></p></div>
         <div id="actions"></div>
       </div>
-      <div class="table-tools"><button id="sheet-open" type="button" title="Лист счёта" aria-label="Лист счёта"><svg><use href="#i-sheet"/></svg><b id="sheet-total">0</b></button><button id="last-open" type="button" title="Последняя взятка" aria-label="Последняя взятка"><svg><use href="#i-trick"/></svg><span>Взятка</span></button></div>
+      <div class="table-tools"><button id="sheet-open" type="button" title="Лист счёта" aria-label="Лист счёта"><svg><use href="#i-sheet"/></svg><b id="sheet-total">0</b><span class="sheet-link-label">Счёт</span></button><button id="last-open" type="button" title="Последняя взятка" aria-label="Последняя взятка"><svg><use href="#i-trick"/></svg><span>Взятка</span></button></div>
     </div>
-    <div id="team-hud" hidden>
-      <table aria-label="Очки пар и взятки в текущей сдаче">
-        <thead><tr><th scope="col">Пары</th><th scope="col" data-team-name="0"></th><th scope="col" data-team-name="1"></th></tr></thead>
-        <tbody>
-          <tr class="team-points"><th scope="row">Очки</th><td id="team-us-points"></td><td id="team-them-points"></td></tr>
-          <tr><th scope="row">Взято / заказ</th><td id="team-us"></td><td id="team-them"></td></tr>
-        </tbody>
-      </table>
-    </div>
+    <dl id="team-hud" aria-label="Общий счёт пар и взятки в текущей сдаче" hidden>
+      <div class="team-side">
+        <dt data-team-name="0"></dt>
+        <dd class="team-points"><b id="team-us-points">0</b> <small>очк.</small></dd>
+        <dd class="team-tricks" title="Взято / заказано за сдачу"><small>Взятки</small><span id="team-us"></span></dd>
+      </div>
+      <div class="team-side">
+        <dt data-team-name="1"></dt>
+        <dd class="team-points"><b id="team-them-points">0</b> <small>очк.</small></dd>
+        <dd class="team-tricks" title="Взято / заказано за сдачу"><small>Взятки</small><span id="team-them"></span></dd>
+      </div>
+    </dl>
     <footer class="status-dock"><i class="turn-dot" aria-hidden="true"></i><div aria-live="polite" aria-atomic="true"><strong id="status"></strong><span id="hint"></span></div><div id="dock-actions"></div></footer>
   </div>
 </section>
@@ -171,12 +174,14 @@
 <li><b>Бескозырка.</b> Все четыре раздачи играют без козыря.</li>
 <li><b>Козыри по кругу.</b> Козырь меняется по порядку — ♥ сердце, ♣ крест, ♦ кирпич, ♠ пики.</li></ol>
 <h3>Заказ и ход</h3><p>Закажите от 0 до 9 взяток. Последний игрок выбирает заказ так, чтобы сумма заказов отличалась от девяти. В «Параде слонов» заказ у всех уже равен трём.</p>
-<h3>Пара на пару</h3><p>Партнёры сидят напротив. <span id="rules-pairs"></span>Каждый выполняет свой заказ и получает свои очки, премии и штрафы. Под столом показано, сколько взяток пара уже взяла и сколько заказала вместе. Побеждает пара с большей суммой очков за партию. При равной сумме — ничья.</p>
+<h3>Пара на пару</h3><p>Партнёры сидят напротив. <span id="rules-pairs"></span>Каждый выполняет свой заказ. Под столом видны общий счёт каждой пары и её взятки за текущую сдачу. Очки партнёров складываются с учётом премий и вычёркиваний. Побеждает пара с большей суммой очков за партию. При равной сумме — ничья.</p>
 <p>Давайте в масть. При её отсутствии дайте козырь, если он есть. Джокера можно сыграть всегда. Победитель взятки ходит следующим.</p>
 <h3>Джокер</h3><p>Две чёрные шестёрки играют роль джокеров. Выберите «Сверху» или «Снизу». Если открываете взятку джокером, укажите масть. При ходе «Сверху» игрок с этой мастью кладёт свою самую сильную карту масти, при ходе «Снизу» — любую карту масти. В обоих случаях можно сыграть вторым джокером.</p>
 <p>Из двух джокеров, сыгранных «Сверху», выигрывает последний. Если первый ход был «Сверху» с заказом некозырной масти, его можно перебить козырем. Джокер, открывший взятку «Снизу», берёт её, если никто не дал заказанную масть, козырь или джокера «Сверху».</p>
 <h3>Очки и штанга</h3><p>Точный заказ приносит 50 очков плюс 50 за взятку, точный заказ всех девяти — 900. При промахе начисляется по 10 очков за взятку, в «Параде слонов» — по 20. Положительный заказ с нулём взяток даёт штангу −500. В «Параде слонов» действует штраф, выбранный перед партией.</p>
-<h3>Премия за пульку</h3><p>Если только один игрок выполнил все четыре заказа, у каждого соперника вычёркивается самый дорогой точно выполненный заказ хотя бы на одну взятку. Из равных результатов вычёркивается первый. Пас и очки за неточный заказ сохраняются. В парной игре партнёр премианта сохраняет все записи. Если все заказы выполнили двое или больше, очки сохраняются у всех.</p>
+<h3>Премия за пульку</h3><p>На премию выходит игрок, который точно выполнил все четыре заказа. Точный пас тоже считается. К очкам за четвёртую сдачу прибавляют лучший результат этого игрока за любую из четырёх сдач. Например, при результатах 150, 200, 100 и 100 в последнюю строку записывают 300.</p>
+<p>Если премиант один, он получает прибавку и вычёркивает у каждого соперника по одной записи. Из первых трёх сдач выбирают самый дорогой точно выполненный заказ хотя бы на одну взятку. При равенстве вычёркивают более раннюю запись. Пас, неточный заказ и четвёртая сдача сохраняются.</p>
+<p>Если премиантов несколько, роли определяет порядок колонок листа слева направо. Первый получает прибавку, второй вычёркивает. Третий сохраняет свои очки. Записи всех премиантов защищены. В парной игре защищён и напарник того, кто вычёркивает.</p>
 </div></dialog>
 <dialog id="set-details" aria-labelledby="intro-title" aria-describedby="intro-rule">
   <p id="intro-number"></p><h2 id="intro-title"></h2><p id="intro-rule"></p>
@@ -189,8 +194,11 @@
     <button class="close" type="button" data-close aria-label="Закрыть лист счёта" autofocus><svg><use href="#i-close"/></svg></button>
   </div>
   <section id="sheet-team-result" aria-labelledby="sheet-pairs-title" hidden>
-    <h3 id="sheet-pairs-title">Очки пар</h3>
-    <dl><div><dt data-team-name="0"></dt><dd id="sheet-us-points"></dd></div><div><dt data-team-name="1"></dt><dd id="sheet-them-points"></dd></div></dl>
+    <h3 id="sheet-pairs-title">Общий счёт пар</h3>
+    <dl>
+      <div><dt><small>Ваша пара</small><span data-team-name="0"></span></dt><dd id="sheet-us-points">0</dd></div>
+      <div><dt><small>Соперники</small><span data-team-name="1"></span></dt><dd id="sheet-them-points">0</dd></div>
+    </dl>
   </section>
   <div id="sheet-scroll" tabindex="0" role="region" aria-label="История счета по пулькам">
     <table id="history" aria-label="Заказ и очки игроков по раздачам"></table>
@@ -203,16 +211,16 @@
 </dialog>
 <dialog id="last-dialog" aria-labelledby="last-title"><div class="modal-head"><h2 id="last-title">Последняя взятка</h2><button class="close" type="button" data-close aria-label="Закрыть последнюю взятку"><svg><use href="#i-close"/></svg></button></div><div id="last-cards"></div><p id="last-winner"></p></dialog>
 <script src="card-suits.js?v=0.4.2"></script>
-<script src="engine.js?v=0.4.7"></script>
-<script src="net-game.js?v=0.4.4"></script>
-<script src="rooms.js?v=0.4.7"></script>
+<script src="engine.js?v=0.4.8"></script>
+<script src="net-game.js?v=0.4.8"></script>
+<script src="rooms.js?v=0.4.8"></script>
 <script src="back-art.js?v=0.4.2"></script>
 <script src="cards.js?v=0.4.2"></script>
 <script src="feedback.js?v=0.4.2"></script>
 <script src="motion.js?v=0.4.7"></script>
-<script src="mode.js?v=0.4.7"></script>
-<script src="score-sheet.js?v=0.4.4"></script>
-<script src="app.js?v=0.4.7"></script>
+<script src="mode.js?v=0.4.8"></script>
+<script src="score-sheet.js?v=0.4.8"></script>
+<script src="app.js?v=0.4.8"></script>
 <script src="rooms-ui.js?v=0.4.3"></script>
 </body>
 </html>

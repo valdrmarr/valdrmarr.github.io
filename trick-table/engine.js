@@ -186,6 +186,7 @@ const JokerGame = (() => {
       player.won = 0;
       player.bid = state.set === 3 ? 3 : null;
       player.delta = 0;
+      player.bonus = 0;
     }
     state.remaining = shuffledDeck(randomSources.get(state) || Math.random);
     if (state.set <= 3) {
@@ -396,10 +397,10 @@ const JokerGame = (() => {
     return 400;
   }
 
-  function premiumCuts(deals, winner, format) {
+  function premiumCuts(deals, protectedSeats, cutter, format) {
     const cuts = [];
     for (let seat = 0; seat < seats; seat++) {
-      if (seat === winner || (format === "pairs" && seat === (winner + 2) % seats)) continue;
+      if (protectedSeats.includes(seat) || (format === "pairs" && seat === (cutter + 2) % seats)) continue;
       let best = null;
       for (const deal of deals) {
         const {bid, won, delta} = deal.players[seat];
@@ -418,28 +419,37 @@ const JokerGame = (() => {
     if (lastDeal.round % 4 !== 3) return;
     const deals = [...state.history.slice(-3), lastDeal];
     if (deals.length !== 4 || deals.some(deal => deal.set !== lastDeal.set)) return;
-    const qualifiers = state.players.map((_, seat) =>
+    // The host's score-sheet columns define priority even when a guest views a rotated table.
+    const qualifiers = startingOrder.filter(seat =>
       deals.every(deal => deal.players[seat].bid === deal.players[seat].won));
-    if (qualifiers.filter(Boolean).length !== 1) return;
+    if (!qualifiers.length) return;
 
-    const winner = qualifiers.indexOf(true);
-    const cuts = premiumCuts(deals, winner, state.format);
+    const [winner, cutter = winner] = qualifiers;
+    const bonus = Math.max(...deals.map(deal => deal.players[winner].delta));
+    const cuts = premiumCuts(deals.slice(0, -1), qualifiers, cutter, state.format);
+    const player = state.players[winner];
+    player.bonus = bonus;
+    player.delta += bonus;
+    player.points += bonus;
+    lastDeal.players[winner].delta = player.delta;
+    lastDeal.players[winner].points = player.points;
     for (const {seat, points} of cuts) {
       state.players[seat].points -= points;
       lastDeal.players[seat].points = state.players[seat].points;
     }
-    lastDeal.premium = {winner, cuts};
+    lastDeal.premium = {winner, cutter, qualifiers, bonus, cuts};
   }
 
   function restorePremiumCuts(state) {
-    // Only 0.3 and later recorded premiums. Earlier sets keep the rules under
-    // which they were played. Carry the difference through subsequent totals.
-    if (!state.history.some(deal => deal.premium)) return;
+    // Keep the historical correction for pre-bonus saves. New settlements are
+    // already final; loading them must not repeat a bonus or replace its cuts.
+    const legacy = deal => deal.premium && deal.premium.bonus === undefined;
+    if (!state.history.some(legacy)) return;
     const corrections = Array(seats).fill(0);
     state.history = state.history.map((deal, index, history) => {
-      if (deal.premium) {
+      if (legacy(deal)) {
         const {winner, cuts: oldCuts} = deal.premium;
-        const cuts = premiumCuts(history.slice(index - 3, index + 1), winner, state.format);
+        const cuts = premiumCuts(history.slice(index - 3, index + 1), [winner], winner, state.format);
         for (const cut of oldCuts) corrections[cut.seat] += cut.points;
         for (const cut of cuts) corrections[cut.seat] -= cut.points;
         deal = {...deal, premium: {winner, cuts}};

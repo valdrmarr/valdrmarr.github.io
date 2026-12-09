@@ -71,6 +71,11 @@ const TableNetGame = (() => {
         winner: relative(winner, viewer),
         cuts: cuts.map(({seat, round, points}) => ({seat: relative(seat, viewer), round, points}))
       };
+      if (deal.premium.bonus !== undefined) {
+        record.premium.bonus = deal.premium.bonus;
+        record.premium.cutter = relative(deal.premium.cutter, viewer);
+        record.premium.qualifiers = deal.premium.qualifiers.map(seat => relative(seat, viewer));
+      }
     }
     return record;
   }
