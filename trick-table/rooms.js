@@ -37,7 +37,8 @@ window.TableRooms = (() => {
     return code;
   }
   function linkFor(code) {
-    const url = new URL(location.protocol==="file:" ? "https://valdrmarr.github.io/trick-table/" : location.href);
+    const usePublicSite = location.protocol === "file:" || window.Capacitor?.isNativePlatform?.();
+    const url = new URL(usePublicSite ? "https://valdrmarr.github.io/trick-table/" : location.href);
     url.search = ""; url.hash = ""; url.searchParams.set("room", code); url.searchParams.set("v","0.4.12");
     return url.href;
   }

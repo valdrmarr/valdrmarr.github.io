@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme" parent="Theme.AppCompat.NoActionBar">
+        <item name="colorPrimary">#101916</item>
+        <item name="colorPrimaryDark">#101916</item>
+        <item name="colorAccent">#C8A45D</item>
+        <item name="android:windowBackground">#101916</item>
+        <item name="android:statusBarColor">#101916</item>
+        <item name="android:navigationBarColor">#101916</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+    <style name="AppTheme.NoActionBar" parent="AppTheme" />
+    <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#101916</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/iron_joker_mark</item>
+        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
+    </style>
+</resources>

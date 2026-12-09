@@ -1,0 +1,9 @@
+{
+  "appId": "io.github.valdrmarr.ironjoker",
+  "appName": "Ирон Джокер",
+  "webDir": "www",
+  "backgroundColor": "#101916",
+  "android": {
+    "adjustMarginsForEdgeToEdge": "auto"
+  }
+}
