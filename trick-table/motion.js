@@ -223,6 +223,56 @@ const TableMotion = (() => {
     return finishTogether([startAnimation(element, keys, {...options, duration:gameDuration(options.duration)})], signal);
   }
 
+  // Decorative motion uses the same clocks as card flights. A fresh lobby
+  // can animate immediately, before the table has tested the native clock.
+  function animateArtwork(element, keys, options, signal) {
+    if (signal.aborted) return Promise.resolve();
+    return finishTogether([startAnimation(element,keys,{...options,fill:"both"})],signal);
+  }
+
+  let fanController;
+  function closeLobbyFan() {
+    fanController?.abort();
+    fanController = null;
+  }
+
+  function openLobbyFan() {
+    closeLobbyFan();
+    const deck = document.getElementById("lobby-deck");
+    if (!deck?.children.length || deck.closest("[hidden]") || reduced() || document.hidden) return;
+    const controller = new AbortController();
+    fanController = controller;
+    const folded = "translate(-6%,5%) rotate(-5deg)";
+    deck.style.setProperty("--folded-pose",folded);
+    deck.classList.add("opening");
+    // Let the browser paint the stacked cards before starting the clock.
+    // Initial script/layout work on a phone must not consume the entrance.
+    let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(open); });
+    function settle() {
+      cancelAnimationFrame(frame);
+      deck.classList.remove("opening");
+      deck.style.removeProperty("--folded-pose");
+    }
+    controller.signal.addEventListener("abort",settle,{once:true});
+    async function open() {
+      const effects = [...deck.children].map((card,i) => {
+        const delay = 65*i, duration = 800+delay;
+        const target = getComputedStyle(card).getPropertyValue("--rest-pose").trim();
+        return startAnimation(card, [
+          {transform:folded,offset:0},
+          {transform:folded,offset:delay/duration,easing:"cubic-bezier(.25,.65,.25,1)"},
+          {transform:target,offset:1}
+        ], {duration,fill:"both"});
+      });
+      await finishTogether(effects,controller.signal,settle);
+      if (fanController === controller) closeLobbyFan();
+    }
+  }
+
+  window.addEventListener("tablemotionchange",openLobbyFan);
+  window.addEventListener("pagehide",closeLobbyFan);
+  document.addEventListener("visibilitychange",() => { if (document.hidden) closeLobbyFan(); else openLobbyFan(); });
+
   // The bounding box of a fanned card includes the empty space around its corners.
   // Keep the unrotated dimensions separately for a seamless hand-off at both ends.
   function footprint(element) {
@@ -768,5 +818,6 @@ const TableMotion = (() => {
     }
   }
 
-  return {run, cancel, landingAngle, gameDuration, revealPause, startsFreshDeck};
+  return {run, cancel, landingAngle, gameDuration, revealPause, startsFreshDeck,
+    openLobbyFan, closeLobbyFan, animateArtwork};
 })();

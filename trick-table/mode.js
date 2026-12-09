@@ -61,6 +61,24 @@ const TableFormat = (() => {
     return view.dealer === 0 ? "Первым сдаёте вы" : "Первым сдаёт " + view.players[view.dealer].name;
   }
 
+  function animateIntro(cover, duration, signal) {
+    function fade(element, stops) {
+      const keys = stops.map(([offset,opacity]) => ({offset,opacity,easing:"ease-in-out"}));
+      TableMotion.animateArtwork(element,keys,{duration},signal);
+    }
+    fade(cover.querySelector(".intro-light"),[[0,0],[.20,1],[.76,1],[1,0]]);
+    fade(cover.querySelector(".intro-panel"),[[0,0],[.12,0],[.29,1],[.72,1],[.91,0],[1,0]]);
+    const artwork = cover.querySelector(".intro-art");
+    const theme = getComputedStyle(artwork);
+    TableMotion.animateArtwork(artwork,[
+      {transform:theme.getPropertyValue("--art-start").trim()},
+      {transform:theme.getPropertyValue("--art-end").trim()}
+    ],{duration,easing:"cubic-bezier(0,0,.58,1)"},signal);
+    for (const card of document.querySelectorAll(".lottery-pile .lottery-card")) {
+      fade(card,[[0,1],[.07,1],[.34,0],[1,0]]);
+    }
+  }
+
   function introduce(view, prepareTable) {
     stopIntro?.();
     const cover = $("set-intro");
@@ -75,26 +93,34 @@ const TableFormat = (() => {
     $("set-announcement").textContent = opening + "Пулька " + set + ". " + title + ". " + rulesFor(set, view);
     const duration = TableMotion.gameDuration(1450);
     const priorFocus = document.activeElement;
-    cover.style.setProperty("--intro-duration", duration + "ms");
     cover.hidden = false;
     if (!document.querySelector("dialog[open]")) cover.focus({preventScroll:true});
     activeIntro = new Promise(resolve => {
       // Change the underlying table only once the old layout is in shadow.
       const reduced = TableMotionPrefs.reduced();
+      const motion = new AbortController();
+      if (!reduced) animateIntro(cover,duration,motion.signal);
       function revealTable() {
         clearTimeout(sceneTimer);
         prepareTable?.();
         prepareTable = null;
       }
       const sceneTimer = setTimeout(revealTable, reduced ? 0 : duration * .36);
+      function motionChanged() {
+        if (TableMotionPrefs.reduced()) {
+          motion.abort();
+          revealTable();
+        }
+      }
+      window.addEventListener("tablemotionchange",motionChanged);
       function finish(restoreFocus) {
         clearTimeout(timer);
         clearTimeout(sceneTimer);
         const hadFocus = document.activeElement === cover;
         cover.onclick = null;
         cover.hidden = true;
-        cover.classList.remove("is-leaving");
-        cover.style.removeProperty("--intro-opacity");
+        window.removeEventListener("tablemotionchange",motionChanged);
+        motion.abort();
         stopIntro = null;
         activeIntro = null;
         if (restoreFocus && hadFocus) {
@@ -109,9 +135,8 @@ const TableFormat = (() => {
         revealTable();
         if (TableMotionPrefs.reduced()) { finish(true); return; }
         cover.onclick = null;
-        cover.style.setProperty("--intro-opacity", getComputedStyle(cover).opacity);
-        cover.classList.add("is-leaving");
         clearTimeout(timer);
+        TableMotion.animateArtwork(cover,[{opacity:1},{opacity:0}],{duration:150,easing:"cubic-bezier(0,0,.58,1)"},motion.signal);
         timer = setTimeout(() => finish(true), 150);
       };
     });

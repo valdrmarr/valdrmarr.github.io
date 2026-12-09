@@ -2,22 +2,21 @@
 window.TableMotionPrefs = (() => {
   "use strict";
   const key = "iron-joker.card-motion";
-  const system = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const valid = value => ["auto", "full", "reduced"].includes(value);
-  let choice = "auto";
+  const valid = value => value === "full" || value === "reduced";
+  let choice = "full";
   let controls = [];
   try {
     const saved = localStorage.getItem(key);
     if (valid(saved)) choice = saved;
+    else if (saved === "auto") localStorage.setItem(key, "full");
   } catch {}
 
-  const reduced = () => choice === "reduced" || (choice === "auto" && system.matches);
+  const reduced = () => choice === "reduced";
 
   function apply() {
     const root = document.documentElement;
-    const mode = reduced() ? "reduced" : "full";
-    const changed = root.dataset.motion && root.dataset.motion !== mode;
-    root.dataset.motion = mode;
+    const changed = root.dataset.motion && root.dataset.motion !== choice;
+    root.dataset.motion = choice;
     for (const control of controls) control.value = choice;
     if (changed) window.dispatchEvent(new Event("tablemotionchange"));
   }
@@ -31,15 +30,13 @@ window.TableMotionPrefs = (() => {
 
   const url = new URL(location.href);
   const requested = url.searchParams.get("motion");
-  if (valid(requested)) {
-    select(requested);
+  if (valid(requested) || requested === "auto") {
+    select(requested === "auto" ? "full" : requested);
     // A one-time link shouldn't override a later choice when the tab reloads.
     url.searchParams.delete("motion");
     try { history.replaceState(history.state, "", url.href); } catch {}
   } else apply();
 
-  if (system.addEventListener) system.addEventListener("change", apply);
-  else system.addListener(apply);
   function bind() {
     controls = document.querySelectorAll("[data-motion-choice]");
     for (const control of controls) {

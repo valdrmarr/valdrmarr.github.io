@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#101916">
-<script src="motion-settings.js?v=0.4.11"></script>
+<script src="motion-settings.js?v=0.4.12"></script>
 <title>Ирон Джокер · Стол взяток</title>
 <link rel="stylesheet" href="fonts.css?v=0.4.2">
-<link rel="stylesheet" href="table.css?v=0.4.11">
+<link rel="stylesheet" href="table.css?v=0.4.12">
 <link rel="stylesheet" href="cards.css?v=0.4.2">
-<link rel="stylesheet" href="mode.css?v=0.4.11">
+<link rel="stylesheet" href="mode.css?v=0.4.12">
 <link rel="stylesheet" href="score-sheet.css?v=0.4.11">
 <link rel="stylesheet" href="motion.css?v=0.4.11">
 <link rel="stylesheet" href="rooms.css?v=0.4.9">
@@ -48,7 +48,7 @@
     <div class="match-facts"><span><b>4</b> игрока</span><span><b>20</b> раздач</span><span>по <b>9</b> карт</span></div>
     <details id="table-settings" class="table-settings">
       <summary><span>Настройки стола</span><strong id="settings-summary">Каждый за себя · Штанга −500 · Любитель</strong><svg aria-hidden="true" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></summary>
-      <div class="settings-fields">
+      <div class="settings-reveal"><div class="settings-fields">
         <fieldset class="format-picker"><legend>Формат партии</legend>
           <label><input name="format" type="radio" value="solo" checked><span>Каждый за себя</span></label>
           <label><input name="format" type="radio" value="pairs" aria-describedby="pair-help"><span>Пара на пару</span></label>
@@ -66,13 +66,13 @@
         </fieldset>
         <p id="penalty-help" hidden>В остальных пульках штраф −500.</p>
         <label class="table-preference motion-setting">Анимация карт
-          <select data-motion-choice><option value="auto">Как в системе</option><option value="full">Как на ПК</option><option value="reduced">Уменьшенная</option></select>
+          <select data-motion-choice><option value="full">Плавная</option><option value="reduced">Упрощенная</option></select>
         </label>
         <label class="table-preference"><input type="checkbox" data-card-hints> Подсвечивать доступные карты</label>
-      </div>
+      </div></div>
     </details>
     <div class="lobby-cta"><button type="button" id="start" class="gold-button">Новая игра <svg><use href="#i-arrow"/></svg></button><button type="button" id="continue" class="continue" hidden>Продолжить игру</button>
-      <a id="friends-open" href="https://valdrmarr.github.io/trick-table/?v=0.4.11&amp;friends=1"><svg aria-hidden="true"><use href="#i-friends"/></svg><span id="friends-label">Играть с друзьями</span></a>
+      <a id="friends-open" href="https://valdrmarr.github.io/trick-table/?v=0.4.12&amp;friends=1"><svg aria-hidden="true"><use href="#i-friends"/></svg><span id="friends-label">Играть с друзьями</span></a>
     </div>
   </div>
 </section>
@@ -143,6 +143,7 @@
       <div data-deck aria-hidden="true"></div>
       <div id="seats"></div>
       <button type="button" id="set-intro" aria-label="Пропустить заставку пульки" hidden>
+        <span class="intro-light" aria-hidden="true"></span>
         <span class="intro-panel">
           <span class="intro-plate" aria-hidden="true"><span class="intro-art"></span></span>
           <span class="intro-copy">
@@ -185,7 +186,7 @@
 <dialog id="rules" aria-labelledby="rules-title"><div class="modal-head"><h2 id="rules-title">Правила и настройки</h2><button class="close" type="button" data-close aria-label="Закрыть правила"><svg><use href="#i-close"/></svg></button></div>
 <div class="table-preferences">
 <label class="table-preference motion-setting">Анимация карт
-  <select data-motion-choice><option value="auto">Как в системе</option><option value="full">Как на ПК</option><option value="reduced">Уменьшенная</option></select>
+  <select data-motion-choice><option value="full">Плавная</option><option value="reduced">Упрощенная</option></select>
 </label>
 <label class="table-preference"><input type="checkbox" data-card-hints> Подсвечивать доступные карты</label>
 <label class="table-preference"><input id="music-enabled" type="checkbox"> Фоновая музыка за столом</label></div>
@@ -236,14 +237,14 @@
 <script src="card-suits.js?v=0.4.2"></script>
 <script src="engine.js?v=0.4.9"></script>
 <script src="net-game.js?v=0.4.9"></script>
-<script src="rooms.js?v=0.4.11"></script>
+<script src="rooms.js?v=0.4.12"></script>
 <script src="back-art.js?v=0.4.2"></script>
 <script src="cards.js?v=0.4.2"></script>
 <script src="feedback.js?v=0.4.10"></script>
-<script src="motion.js?v=0.4.11"></script>
-<script src="mode.js?v=0.4.11"></script>
+<script src="motion.js?v=0.4.12"></script>
+<script src="mode.js?v=0.4.12"></script>
 <script src="score-sheet.js?v=0.4.8"></script>
-<script src="app.js?v=0.4.11"></script>
+<script src="app.js?v=0.4.12"></script>
 <script src="rooms-ui.js?v=0.4.9"></script>
 </body>
 </html>

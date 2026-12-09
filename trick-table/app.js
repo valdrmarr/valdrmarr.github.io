@@ -136,6 +136,7 @@ function enterGame() {
   if (!state.online) window.TableRoomUI?.enteredSolo?.();
   if (!seatViews.length) setupSeats();
   showRoster(state);
+  TableMotion.closeLobbyFan();
   document.body.dataset.screen = "game";
   $("setup").hidden = true;
   $("game").hidden = false;
@@ -156,6 +157,7 @@ function lobby() {
   $("restart").hidden = true;
   $("setup").hidden = false;
   updateContinueButton();
+  TableMotion.openLobbyFan();
 }
 function updateContinueButton() {
   const solo = !!state && state.phase !== "end";
@@ -826,7 +828,59 @@ function bindCardHints() {
   }
 }
 bindCardHints();
-$("table-settings").addEventListener("change", updateTableSettings);
+function bindTableSettings() {
+  const details = $("table-settings");
+  const summary = details.querySelector("summary");
+  const panel = details.querySelector(".settings-reveal");
+  const arrow = summary.querySelector("svg");
+  let frame = 0;
+  let progress;
+  let opening;
+
+  function draw(value) {
+    progress = value;
+    panel.style.gridTemplateRows = "minmax(0," + value + "fr)";
+    arrow.style.transform = "rotate(" + value * 180 + "deg)";
+  }
+  function finish() {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    details.open = opening;
+    details.classList.remove("is-sliding");
+    panel.style.removeProperty("grid-template-rows");
+    panel.inert = false;
+    arrow.style.removeProperty("transform");
+    summary.removeAttribute("aria-expanded");
+  }
+  summary.addEventListener("click", event => {
+    if (event.defaultPrevented) return;
+    if (!frame && TableMotionPrefs.reduced()) return;
+    event.preventDefault();
+    const from = frame ? progress : Number(details.open);
+    opening = frame ? !opening : !details.open;
+    cancelAnimationFrame(frame);
+    const to = Number(opening);
+    if (from === to || TableMotionPrefs.reduced()) { finish(); return; }
+    details.classList.add("is-sliding");
+    details.open = true;
+    panel.inert = !opening;
+    summary.setAttribute("aria-expanded", String(opening));
+    draw(from);
+    const start = performance.now();
+    const duration = 320 * Math.sqrt(Math.abs(to - from));
+    function tick(now) {
+      const t = Math.max(0, Math.min(1, (now - start) / duration));
+      draw(from + (to - from) * t * t * (3 - 2 * t));
+      if (t < 1) frame = requestAnimationFrame(tick);
+      else finish();
+    }
+    frame = requestAnimationFrame(tick);
+  });
+  window.addEventListener("tablemotionchange", () => { if (frame && TableMotionPrefs.reduced()) finish(); });
+  window.addEventListener("pagehide", () => { if (frame) finish(); });
+  details.addEventListener("change", updateTableSettings);
+}
+bindTableSettings();
 $("sheet-open").onclick = () => openDialog("sheet");
 $("last-open").onclick = () => openDialog("last-dialog");
 document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => b.closest("dialog").close());
