@@ -5,6 +5,7 @@ window.TableRooms = (() => {
   const storageKey = "iron-joker.room.v1";
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   const chunkSize = 8000, maxChunks = 180, timeout = 18000;
+  const turnLength = 10000;
   const listeners = new Set();
   let active, library, transfer = 0;
   let latest = {room:null, view:null, status:"idle", pending:false, error:""};
@@ -37,7 +38,7 @@ window.TableRooms = (() => {
   }
   function linkFor(code) {
     const url = new URL(location.protocol==="file:" ? "https://valdrmarr.github.io/trick-table/" : location.href);
-    url.search = ""; url.hash = ""; url.searchParams.set("room", code); url.searchParams.set("v","0.4.8");
+    url.search = ""; url.hash = ""; url.searchParams.set("room", code); url.searchParams.set("v","0.4.9");
     return url.href;
   }
   function read() {
@@ -50,9 +51,9 @@ window.TableRooms = (() => {
   function persist(s) {
     if (!s.established || active !== s) return;
     const record = {v:1, host:s.host, code:s.code, name:s.name, roomName:s.roomName,
-      format:s.format, penalty:s.penalty, credential:s.credential, sequence:s.sequence,
+      format:s.format, penalty:s.penalty, difficulty:s.difficulty, credential:s.credential, sequence:s.sequence,
       revision:s.revision, gameRevision:s.gameRevision};
-    if (s.host) Object.assign(record, {members:s.members, state:s.game});
+    if (s.host) Object.assign(record, {members:s.members, state:s.game, turnClock:s.turnClock});
     try { sessionStorage.setItem(storageKey, JSON.stringify(record)); } catch {}
   }
   function clearSaved(s) {
@@ -82,7 +83,7 @@ window.TableRooms = (() => {
     return library;
   }
   function makeSession(values) {
-    return Object.assign({links:new Map(), clients:new Map(), members:[null,null,null,null], sequence:0,
+    return Object.assign({links:new Map(), clients:new Map(), members:[null,null,null,null], sequence:0, difficulty:"amateur",
       revision:0, gameRevision:0, generation:0, failures:0, established:false, game:null}, values);
   }
   function write(connection, message) {
@@ -108,7 +109,10 @@ window.TableRooms = (() => {
     return JSON.parse(parts.items.join(""));
   }
   function roster(s, seat) {
-    return {code:s.code,name:s.roomName,inviteLink:linkFor(s.code),host:seat===0,seat,format:s.format,penalty:s.penalty,
+    const clock=s.turnClock;
+    return {code:s.code,name:s.roomName,inviteLink:linkFor(s.code),host:seat===0,seat,format:s.format,penalty:s.penalty,difficulty:s.difficulty || "amateur",
+      turnClock:clock ? {revision:clock.revision,seat:clock.seat,waiting:!clock.started,
+        remaining:clock.started ? Math.max(0,clock.deadline-Date.now()) : null} : null,
       started:!!s.game,revision:s.revision,gameRevision:s.gameRevision,
       seats:s.members.map((member,i) => member && {name:member.name,online:i===0 || s.clients.has(member.id),host:i===0})};
   }
@@ -130,6 +134,11 @@ window.TableRooms = (() => {
     check(room && room.code===s.code && Number.isInteger(room.seat) && room.seat>=0 && room.seat<4 &&
       room.host===s.host && Number.isSafeInteger(room.revision) && Number.isSafeInteger(room.gameRevision), "Неверное состояние комнаты.");
     if (room.revision < (latest.room?.revision ?? -1)) return;
+    if (room.turnClock?.remaining != null) {
+      // Deadlines on different devices cannot be compared directly. Keep the
+      // countdown on this device's clock, including after a reconnect.
+      room.turnClock.until = Date.now() + room.turnClock.remaining;
+    }
     const view = Object.hasOwn(packet,"view") ? packet.view : latest.view;
     if (packet.view && packet.historyBase) {
       check(latest.view?.history.length===packet.historyBase,"Требуется полная копия листа счёта.");
@@ -149,6 +158,7 @@ window.TableRooms = (() => {
     emit({room,view,status:"ready",error:"",pending:!!s.command},events);
   }
   function broadcast(s, frames = null, newClient = null) {
+    syncTurnClock(s);
     persist(s);
     for (let seat=1;seat<4;seat++) {
       const client = s.clients.get(s.members[seat]?.id);
@@ -169,8 +179,12 @@ window.TableRooms = (() => {
     s.command = null;
   }
   function shutdown(s) {
+    clearTimeout(s.turnTimer);
+    clearTimeout(s.renderTimer);
+    s.renderingRevision=null;
     s.generation++;
     clearTimeout(s.deadline); clearTimeout(s.retry);
+    clearTimeout(s.signalRetry); s.signalRetry=null;
     for (const client of s.links.values()) clearTimeout(client.deadline);
     s.links.clear(); s.clients.clear(); s.channel=null; s.parts=null;
     const peer=s.peer; s.peer=null;
@@ -202,14 +216,91 @@ window.TableRooms = (() => {
     persist(s);
     s.opening?.resolve(latest.room); s.opening=null;
   }
+  function commitMove(s, frames) {
+    s.revision++; s.gameRevision++;
+    broadcast(s,frames);
+  }
+  function expireTurn(s, clock) {
+    if (active !== s || s.turnClock !== clock || s.gameRevision !== clock.revision || s.game.turn !== clock.seat) return;
+    if (Date.now()<clock.deadline) { syncTurnClock(s); return; }
+    JokerGame.autoTurn(s.game,clock.seat);
+    const frames=JokerGame.takeTimeline(s.game);
+    const action=frames.find(frame=>frame.seat===clock.seat && ["trump","bid","play"].includes(frame.type));
+    if (action) action.automatic=true;
+    commitMove(s,frames);
+  }
+  function syncTurnClock(s) {
+    clearTimeout(s.turnTimer);
+    const game=s.game;
+    if (!game || !["trump","bid","play"].includes(game.phase) || !game.humanSeats.includes(game.turn)) {
+      s.turnClock=null; return;
+    }
+    const now=Date.now();
+    if (s.turnClock?.revision!==s.gameRevision || s.turnClock.seat!==game.turn) {
+      // A connected player starts the clock after seeing the decision. Put a
+      // finite bound on lost presentation messages and suspended guest tabs.
+      s.turnClock={revision:s.gameRevision,seat:game.turn,started:false,deadline:now+45000,renderLimit:now+75000};
+    }
+    const clock=s.turnClock;
+    if (!clock.started && clock.seat!==0 && !s.clients.has(s.members[clock.seat]?.id)) {
+      clock.started=true;
+      clock.deadline=Math.min(clock.deadline,now+turnLength);
+    }
+    s.turnTimer=setTimeout(()=>expireTurn(s,clock),Math.max(0,clock.deadline-now));
+  }
+  function startDecision(s, seat, revision) {
+    const clock=s.turnClock;
+    if (!clock || clock.started || clock.revision!==revision) return;
+    if (Date.now()>=clock.deadline) { expireTurn(s,clock); return; }
+    if (seat===clock.seat) {
+      clock.started=true;
+      clock.deadline=Date.now()+turnLength;
+    } else if (seat===0 && !clock.hostPresented) {
+      clock.hostPresented=true;
+      const peer=s.clients.get(s.members[clock.seat]?.id);
+      // If the guest disappears before it acknowledges, the host still advances.
+      // An active, slower guest can confirm its actual presentation once.
+      if (!peer?.timedTurns) clock.started=true;
+      clock.deadline=Math.min(clock.deadline,Date.now()+turnLength);
+    } else return;
+    s.revision++; broadcast(s);
+  }
+  function presentTurn(revision) {
+    const s=active, clock=latest.room?.turnClock;
+    if (!s || latest.status!=="ready" || !clock?.waiting || clock.revision!==revision) return;
+    if (s.host) { startDecision(s,0,revision); return; }
+    if (s.seat!==clock.seat || !s.channel?.open || s.presentedRevision===revision) return;
+    s.presentedRevision=revision;
+    clearTimeout(s.renderTimer);
+    try { write(s.channel,{kind:"turn-ready",rev:revision}); }
+    catch { failed(s,"Не удалось подтвердить готовность к ходу."); }
+  }
+  function presentingTurn(revision) {
+    const s=active, clock=latest.room?.turnClock;
+    if (!s || s.host || !clock?.waiting || s.seat!==clock.seat || clock.revision!==revision ||
+        s.renderingRevision===revision || s.presentedRevision===revision) return;
+    clearTimeout(s.renderTimer);
+    s.renderingRevision=revision;
+    const notify=()=>{
+      const current=latest.room?.turnClock;
+      if (active!==s || !current?.waiting || current.revision!==revision || !s.channel?.open ||
+          s.presentedRevision===revision || window.document?.hidden) return;
+      try { write(s.channel,{kind:"turn-presenting",rev:revision}); }
+      catch { failed(s,"Соединение с хозяином прервалось."); return; }
+      s.renderTimer=setTimeout(notify,4000);
+    };
+    s.renderTimer=setTimeout(notify,4000);
+  }
   function hostMutation(s, seat, action) {
     check(s.game,"Партия ещё не началась.");
     check(action && typeof action === "object", "Некорректный ход.");
     check(action.type!=="next" || seat===0,"Раздачу продолжает хозяин.");
+    if (s.turnClock && Date.now()>=s.turnClock.deadline) {
+      expireTurn(s,s.turnClock);
+      throw new Error("Время хода истекло. За игрока сходил Новичок.");
+    }
     TableNetGame.exec(s.game,seat,action);
-    const frames=JokerGame.takeTimeline(s.game);
-    s.revision++; s.gameRevision++;
-    broadcast(s,frames);
+    commitMove(s,JokerGame.takeTimeline(s.game));
   }
   function moveSeat(s, member, target) {
     check(!s.game,"Партия уже началась.");
@@ -229,6 +320,7 @@ window.TableRooms = (() => {
       TableNetGame.replaceWithBot(s.game,seat);
       frames=JokerGame.takeTimeline(s.game);
       s.gameRevision++;
+      if (s.turnClock && !frames.length && s.game.turn===s.turnClock.seat) s.turnClock.revision=s.gameRevision;
     }
     s.clients.delete(member.id); s.members[seat]=null; s.revision++;
     broadcast(s,frames);
@@ -260,6 +352,7 @@ window.TableRooms = (() => {
     if (!client.member) {
       if (p.kind==="hello" && !client.challenge) {
         check(p.code===s.code && p.version===1,"Несовместимая версия комнаты.");
+        client.timedTurns=p.timedTurns===true;
         if (p.id) {
           const member=s.members.find(m => m && m.id===p.id);
           if (!member) { refuse(client,"Ваше место в этой комнате больше не зарезервировано.",true); return; }
@@ -282,6 +375,20 @@ window.TableRooms = (() => {
     }
     const member=client.member;
     check(s.clients.get(member.id)===client,"Это место открыто в другой вкладке.");
+    if (p.kind==="turn-presenting") {
+      const clock=s.turnClock;
+      if (clock && clock.hostPresented && !clock.started && clock.revision===p.rev &&
+          clock.seat===s.members.indexOf(member) && Date.now()<clock.deadline) {
+        clock.deadline=Math.min(clock.renderLimit,Date.now()+turnLength);
+        syncTurnClock(s);
+        persist(s);
+      }
+      return;
+    }
+    if (p.kind==="turn-ready") {
+      startDecision(s,s.members.indexOf(member),p.rev);
+      return;
+    }
     check(p.kind==="request" && Number.isSafeInteger(p.id) && p.id>0,"Неверный запрос.");
     let message="";
     try {
@@ -354,6 +461,7 @@ window.TableRooms = (() => {
   async function connect(s) {
     const gen=++s.generation;
     s.accepted=false;
+    s.presentedRevision=null;
     const alive=()=>active===s && gen===s.generation;
     s.deadline=setTimeout(()=>{if(alive())failed(s,"Не удалось подключиться к комнате за 18 секунд.");},timeout);
     try {
@@ -362,17 +470,39 @@ window.TableRooms = (() => {
       check(navigator.onLine!==false,"Для сетевого стола нужен интернет.");
       const peer=new Peer(s.host ? label+"-"+s.code : undefined,{secure:true,debug:0});
       s.peer=peer;
+      let registered=false, signalFailures=0;
+      const keepTable=()=>registered && !peer.destroyed && (s.host || (s.accepted && s.channel?.open));
+      function reconnectSignaling() {
+        if (!alive() || s.signalRetry!=null) return;
+        const delay=Math.min(12000,800 * 2 ** Math.min(signalFailures++,4));
+        s.signalRetry=setTimeout(()=>{
+          s.signalRetry=null;
+          if (!alive() || peer.open) return;
+          try { if (peer.disconnected) peer.reconnect(); }
+          catch { reconnectSignaling();return; }
+          // A stalled handshake can be restarted without discarding live data channels.
+          if (!peer.open && s.signalRetry==null) s.signalRetry=setTimeout(()=>{
+            s.signalRetry=null;
+            if (!alive() || peer.open) return;
+            if (!peer.disconnected) peer.disconnect();
+            reconnectSignaling();
+          },timeout);
+        },delay);
+      }
       peer.on("connection",conn=>{
         if (!alive() || !s.host) {conn.close();return;}
         watchGuest(s,conn,gen);
       });
       peer.on("open",()=>{
         if (!alive()) return;
+        clearTimeout(s.signalRetry); s.signalRetry=null; signalFailures=0;
+        if (registered) return;
+        registered=true;
         try {
           if (s.host) {s.revision++;broadcast(s,s.game ? [] : null);ready(s);return;}
           const conn=peer.connect(label+"-"+s.code,{reliable:true,serialization:"json",label});
           s.channel=conn;
-          conn.on("open",()=>{if(alive())write(conn,{kind:"hello",version:1,code:s.code,name:s.name,id:s.credential?.id || ""});});
+          conn.on("open",()=>{if(alive())write(conn,{kind:"hello",version:1,timedTurns:true,code:s.code,name:s.name,id:s.credential?.id || ""});});
           conn.on("data",raw=>{
             if (!alive()) return;
             try {fromHost(s,readFromHost(s,raw));} catch(error){ failed(s,error.message); }
@@ -383,11 +513,18 @@ window.TableRooms = (() => {
       });
       peer.on("error",error=>{
         if (!alive()) return;
+        if (keepTable() && ["network","socket-error","socket-closed","server-error","unavailable-id"].includes(error.type)) {
+          reconnectSignaling();return;
+        }
         // A single guest's failed ICE transport must not tear down other seats.
         if (s.host && s.established && ["webrtc","peer-unavailable"].includes(error.type)) return;
         failed(s,errorText(error));
       });
-      peer.on("disconnected",()=>{if(alive())failed(s,"Нет связи с сервером подключения.");});
+      peer.on("disconnected",()=>{
+        if (!alive()) return;
+        if (keepTable()) reconnectSignaling();
+        else failed(s,"Нет связи с сервером подключения.");
+      });
       peer.on("close",()=>{if(alive())failed(s,"Сетевое соединение закрыто.");});
     } catch(error) { if(alive())failed(s,error.message); }
   }
@@ -398,10 +535,11 @@ window.TableRooms = (() => {
     emit({room:null,view:null,status:"connecting",pending:true,error:""});
     connect(s);return promise;
   }
-  async function create({name,roomName,format="solo",penalty=500}={}) {
+  async function create({name,roomName,format="solo",penalty=500,difficulty="amateur"}={}) {
     name=text(name,24,"Игрок");
     check(["solo","pairs"].includes(format) && [500,1000].includes(penalty),"Некорректные настройки стола.");
-    const s=makeSession({host:true,code:randomCode(),name,roomName:text(roomName,40,"Стол "+name),format,penalty,seat:0});
+    check(JokerGame.difficulties.includes(difficulty),"Выберите уровень ботов.");
+    const s=makeSession({host:true,code:randomCode(),name,roomName:text(roomName,40,"Стол "+name),format,penalty,difficulty,seat:0});
     s.members[0]={name};
     return begin(s);
   }
@@ -442,14 +580,15 @@ window.TableRooms = (() => {
     check(s?.host && latest.status==="ready" && !s.game,"Начать партию может хозяин в комнате ожидания.");
     check(s.clients.size>=1,"Дождитесь хотя бы одного друга.");
     const members=s.members.map((m,i)=>i===0 || (m && s.clients.has(m.id)) ? m : null);
-    s.game=TableNetGame.create({format:s.format,penalty:s.penalty,seats:members.map(m=>m?.name || null)});
+    s.game=TableNetGame.create({format:s.format,penalty:s.penalty,difficulty:s.difficulty,seats:members.map(m=>m?.name || null)});
     s.members=members;s.revision++;s.gameRevision++;
     broadcast(s,JokerGame.takeTimeline(s.game));
   }
-  async function act(action) {
+  async function act(action, revision=latest.room?.gameRevision) {
     const s=active;check(s && latest.status==="ready","Сначала подключитесь к комнате.");
+    check(revision===latest.room.gameRevision,"Стол обновился. Выберите ход ещё раз.");
     if (s.host) return hostMutation(s,0,action);
-    return request(s,"act",{action});
+    return request(s,"act",{action,rev:revision});
   }
   async function setSeat(seat) {
     const s=active;check(s && !s.host,"Хозяин занимает первое место.");
@@ -491,5 +630,5 @@ window.TableRooms = (() => {
   window.addEventListener("pageshow",event=>{
     if (event.persisted && active && !active.peer) finish(active,"",false);
   });
-  return Object.freeze({on,create,join,setSeat,start,act,resume,leave,releaseOffline,saved});
+  return Object.freeze({on,create,join,setSeat,start,act,presentingTurn,presentTurn,resume,leave,releaseOffline,saved});
 })();

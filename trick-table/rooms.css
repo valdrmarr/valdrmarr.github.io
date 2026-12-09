@@ -201,3 +201,12 @@
   .room-header h1 { font-size: 2.5rem; }
   #room-seats li { min-height: 45px; }
 }
+#turn-clock {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: var(--gold-light);
+  font: 600 .8rem/1 var(--ui);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#turn-clock:not([hidden]) + #dock-actions { margin-left: 0; }

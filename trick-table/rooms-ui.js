@@ -182,7 +182,8 @@ window.TableRoomUI = (() => {
     el("room-entry").hidden = true;
     el("room-wait").hidden = false;
     el("room-heading").textContent = room.name || "Стол друзей";
-    el("room-subtitle").textContent = (room.format === "pairs" ? "Пара на пару" : "Каждый за себя") + " · Штанга −" + room.penalty;
+    el("room-subtitle").textContent = (room.format === "pairs" ? "Пара на пару" : "Каждый за себя") + " · Штанга −" + room.penalty +
+      " · Боты «" + difficultyNames[room.difficulty ?? "amateur"] + "»";
     const connection = el("room-connection");
     connection.hidden = false;
     connection.dataset.ok = String(ready);
@@ -241,7 +242,9 @@ window.TableRoomUI = (() => {
     attempt = mode;
     run(mode, () => mode === "join"
       ? rooms.join({code:codeInput.value.trim(), name})
-      : rooms.create({name, roomName:"Стол " + name, format:form.querySelector('[name="room-format"]:checked').value, penalty:Number(form.querySelector('[name="room-penalty"]:checked').value)}));
+      : rooms.create({name, roomName:"Стол " + name, format:form.querySelector('[name="room-format"]:checked').value,
+          penalty:Number(form.querySelector('[name="room-penalty"]:checked').value),
+          difficulty:form.querySelector('[name="room-difficulty"]:checked').value}));
   }
   function resume() {
     attempt = "resume";

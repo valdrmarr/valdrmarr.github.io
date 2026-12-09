@@ -33,6 +33,11 @@
 .format-picker input:checked + span { color: var(--gold-light); background: #30362d; border-color: #b7975c; }
 .format-picker input:focus-visible + span { outline: 3px solid #fff0bf; outline-offset: 3px; }
 #pair-help { max-width: 390px; margin: -7px 0 13px; font-size: .77rem; color: #e2e2ca; }
+.difficulty-hint { margin: 5px 0 0; color: #bdc5bb; font: 400 .76rem/1.35 var(--ui); }
+.difficulty-picker label { display: grid; min-height: 44px; }
+.difficulty-picker label span { display: grid; place-items: center; }
+.settings-fields .difficulty-picker { margin-bottom: 0; }
+.settings-fields .difficulty-hint { max-width: 390px; margin-bottom: 14px; }
 .round-heading { display: flex; align-items: center; gap: 4px; }
 #set-help {
   display: grid;

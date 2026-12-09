@@ -8,10 +8,10 @@
 <link rel="stylesheet" href="fonts.css?v=0.4.2">
 <link rel="stylesheet" href="table.css?v=0.4.4">
 <link rel="stylesheet" href="cards.css?v=0.4.2">
-<link rel="stylesheet" href="mode.css?v=0.4.8">
+<link rel="stylesheet" href="mode.css?v=0.4.9">
 <link rel="stylesheet" href="score-sheet.css?v=0.4.8">
 <link rel="stylesheet" href="motion.css?v=0.4.7">
-<link rel="stylesheet" href="rooms.css?v=0.4.2">
+<link rel="stylesheet" href="rooms.css?v=0.4.9">
 <link rel="stylesheet" href="trump.css?v=0.4.2">
 <link rel="stylesheet" href="declarations.css?v=0.4.2">
 </head>
@@ -46,13 +46,19 @@
     <p class="lobby-format">Пять пулек</p>
     <div class="match-facts"><span><b>4</b> игрока</span><span><b>20</b> раздач</span><span>по <b>9</b> карт</span></div>
     <details id="table-settings" class="table-settings">
-      <summary><span>Настройки стола</span><strong id="settings-summary">Каждый за себя · Штанга −500</strong><svg aria-hidden="true" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></summary>
+      <summary><span>Настройки стола</span><strong id="settings-summary">Каждый за себя · Штанга −500 · Любитель</strong><svg aria-hidden="true" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></summary>
       <div class="settings-fields">
         <fieldset class="format-picker"><legend>Формат партии</legend>
           <label><input name="format" type="radio" value="solo" checked><span>Каждый за себя</span></label>
           <label><input name="format" type="radio" value="pairs" aria-describedby="pair-help"><span>Пара на пару</span></label>
         </fieldset>
         <p id="pair-help" hidden>Ваш партнёр сядет напротив. Побеждает пара с большей суммой очков.</p>
+        <fieldset class="format-picker difficulty-picker" aria-describedby="difficulty-hint"><legend>Сложность ботов</legend>
+          <label><input name="difficulty" type="radio" value="novice"><span>Новичок</span></label>
+          <label><input name="difficulty" type="radio" value="amateur" checked><span>Любитель</span></label>
+          <label><input name="difficulty" type="radio" value="pro"><span>Профи</span></label>
+        </fieldset>
+        <p id="difficulty-hint" class="difficulty-hint">Оценивает силу руки и старается выполнить свой заказ.</p>
         <fieldset class="penalties"><legend>Штраф за штангу</legend>
           <label><input name="penalty" type="radio" value="500" checked><span><strong>−500</strong><small>Во всех пульках</small></span></label>
           <label><input name="penalty" type="radio" value="1000"><span><strong>−1000</strong><small>В «Параде слонов»</small></span></label>
@@ -62,7 +68,7 @@
       </div>
     </details>
     <div class="lobby-cta"><button type="button" id="start" class="gold-button">Новая игра <svg><use href="#i-arrow"/></svg></button><button type="button" id="continue" class="continue" hidden>Продолжить игру</button>
-      <a id="friends-open" href="https://valdrmarr.github.io/trick-table/?v=0.4.8&amp;friends=1"><svg aria-hidden="true"><use href="#i-friends"/></svg><span id="friends-label">Играть с друзьями</span></a>
+      <a id="friends-open" href="https://valdrmarr.github.io/trick-table/?v=0.4.9&amp;friends=1"><svg aria-hidden="true"><use href="#i-friends"/></svg><span id="friends-label">Играть с друзьями</span></a>
     </div>
   </div>
 </section>
@@ -87,6 +93,14 @@
           <label><input name="room-format" type="radio" value="solo" checked><span>Каждый за себя</span></label>
           <label><input name="room-format" type="radio" value="pairs"><span>Пара на пару</span></label>
         </fieldset>
+        <div>
+          <fieldset class="room-toggle difficulty-picker" aria-describedby="room-difficulty-hint"><legend>Сложность ботов</legend>
+            <label><input name="room-difficulty" type="radio" value="novice"><span>Новичок</span></label>
+            <label><input name="room-difficulty" type="radio" value="amateur" checked><span>Любитель</span></label>
+            <label><input name="room-difficulty" type="radio" value="pro"><span>Профи</span></label>
+          </fieldset>
+          <p id="room-difficulty-hint" class="difficulty-hint">Оценивает силу руки и старается выполнить свой заказ.</p>
+        </div>
         <fieldset class="room-toggle"><legend>Штанга в «Параде слонов»</legend>
           <label><input name="room-penalty" type="radio" value="500" checked><span>−500</span></label>
           <label><input name="room-penalty" type="radio" value="1000"><span>−1000</span></label>
@@ -108,7 +122,7 @@
       <ol id="room-seats"></ol>
     </section>
     <div class="room-start-line"><button type="button" id="room-start" class="room-primary">Начать партию <svg aria-hidden="true"><use href="#i-arrow"/></svg></button><p id="room-start-note" aria-live="polite"></p></div>
-    <p class="room-host-note">Стол работает, пока вкладка ведущего открыта.</p>
+    <p class="room-host-note">На ход даётся 10 секунд. Если время вышло, этот ход сделает «Новичок». Стол работает, пока вкладка ведущего открыта.</p>
   </div>
   <p id="room-feedback" role="status" aria-live="polite" hidden></p>
   <button type="button" id="room-retry" class="room-light" hidden>Повторить подключение</button>
@@ -155,7 +169,7 @@
         <dd class="team-tricks" title="Взято / заказано за сдачу"><small>Взятки</small><span id="team-them"></span></dd>
       </div>
     </dl>
-    <footer class="status-dock"><i class="turn-dot" aria-hidden="true"></i><div aria-live="polite" aria-atomic="true"><strong id="status"></strong><span id="hint"></span></div><div id="dock-actions"></div></footer>
+    <footer class="status-dock"><i class="turn-dot" aria-hidden="true"></i><div aria-live="polite" aria-atomic="true"><strong id="status"></strong><span id="hint"></span></div><span id="turn-clock" role="timer" title="Осталось до автоматического хода Новичка" hidden></span><div id="dock-actions"></div></footer>
   </div>
 </section>
 <noscript>Для игры включите JavaScript в браузере.</noscript>
@@ -177,6 +191,7 @@
 <h3>Пара на пару</h3><p>Партнёры сидят напротив. <span id="rules-pairs"></span>Каждый выполняет свой заказ. Под столом видны общий счёт каждой пары и её взятки за текущую сдачу. Очки партнёров складываются с учётом премий и вычёркиваний. Побеждает пара с большей суммой очков за партию. При равной сумме — ничья.</p>
 <p>Давайте в масть. При её отсутствии дайте козырь, если он есть. Джокера можно сыграть всегда. Победитель взятки ходит следующим.</p>
 <h3>Джокер</h3><p>Две чёрные шестёрки играют роль джокеров. Выберите «Сверху» или «Снизу». Если открываете взятку джокером, укажите масть. При ходе «Сверху» игрок с этой мастью кладёт свою самую сильную карту масти, при ходе «Снизу» — любую карту масти. В обоих случаях можно сыграть вторым джокером.</p>
+<h3>Боты и время на ход</h3><p id="rules-bots"></p><p>За столом с друзьями на выбор козыря, заказ и розыгрыш карты даётся по 10 секунд. Когда время истекает, «Новичок» делает один ход за игрока. При следующем ходе игрок снова выбирает сам.</p>
 <p>Из двух джокеров, сыгранных «Сверху», выигрывает последний. Если первый ход был «Сверху» с заказом некозырной масти, его можно перебить козырем. Джокер, открывший взятку «Снизу», берёт её, если никто не дал заказанную масть, козырь или джокера «Сверху».</p>
 <h3>Очки и штанга</h3><p>Точный заказ приносит 50 очков плюс 50 за взятку, точный заказ всех девяти — 900. При промахе начисляется по 10 очков за взятку, в «Параде слонов» — по 20. Положительный заказ с нулём взяток даёт штангу −500. В «Параде слонов» действует штраф, выбранный перед партией.</p>
 <h3>Премия за пульку</h3><p>На премию выходит игрок, который точно выполнил все четыре заказа. Точный пас тоже считается. К очкам за четвёртую сдачу прибавляют лучший результат этого игрока за любую из четырёх сдач. Например, при результатах 150, 200, 100 и 100 в последнюю строку записывают 300.</p>
@@ -211,16 +226,16 @@
 </dialog>
 <dialog id="last-dialog" aria-labelledby="last-title"><div class="modal-head"><h2 id="last-title">Последняя взятка</h2><button class="close" type="button" data-close aria-label="Закрыть последнюю взятку"><svg><use href="#i-close"/></svg></button></div><div id="last-cards"></div><p id="last-winner"></p></dialog>
 <script src="card-suits.js?v=0.4.2"></script>
-<script src="engine.js?v=0.4.8"></script>
-<script src="net-game.js?v=0.4.8"></script>
-<script src="rooms.js?v=0.4.8"></script>
+<script src="engine.js?v=0.4.9"></script>
+<script src="net-game.js?v=0.4.9"></script>
+<script src="rooms.js?v=0.4.9"></script>
 <script src="back-art.js?v=0.4.2"></script>
 <script src="cards.js?v=0.4.2"></script>
-<script src="feedback.js?v=0.4.2"></script>
+<script src="feedback.js?v=0.4.9"></script>
 <script src="motion.js?v=0.4.7"></script>
 <script src="mode.js?v=0.4.8"></script>
 <script src="score-sheet.js?v=0.4.8"></script>
-<script src="app.js?v=0.4.8"></script>
-<script src="rooms-ui.js?v=0.4.3"></script>
+<script src="app.js?v=0.4.9"></script>
+<script src="rooms-ui.js?v=0.4.9"></script>
 </body>
 </html>

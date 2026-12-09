@@ -11,6 +11,12 @@ const phases = {
   bid:"Заказ взяток", play:"Розыгрыш взятки", trick:"Взятка сыграна", score:"Подсчёт очков"
 };
 const saveKey = "trick-table.match.v1";
+const difficultyNames = {novice:"Новичок", amateur:"Любитель", pro:"Профи"};
+const difficultyHints = {
+  novice:"Играет по простым правилам и иногда берёт лишнюю взятку.",
+  amateur:"Оценивает силу руки и старается выполнить свой заказ.",
+  pro:"Учитывает сыгранные карты и заказы соперников при выборе хода."
+};
 let state = null;
 let displayedState = null;
 let pendingJoker = null;
@@ -20,6 +26,7 @@ let advanceTimer;
 let online = null;
 let soloBeforeRoom = null;
 let onlineRequest = null;
+let clockTick;
 let deferredRoomUpdates = null;
 const seatViews = [];
 const handViews = new Map();
@@ -144,6 +151,7 @@ function lobby() {
   playingFrames = false;
   pendingJoker = null;
   document.body.dataset.screen = "lobby";
+  hideTurnClock();
   $("game").hidden = true;
   $("restart").hidden = true;
   $("setup").hidden = false;
@@ -164,7 +172,8 @@ function leaveTable() {
 function start() {
   const penalty = Number(document.querySelector('input[name="penalty"]:checked').value);
   const format = document.querySelector('input[name="format"]:checked').value;
-  state = JokerGame.create(penalty, undefined, format);
+  const difficulty = document.querySelector('input[name="difficulty"]:checked').value;
+  state = JokerGame.create(penalty, undefined, format, undefined, difficulty);
   enterGame();
   runTimeline();
 }
@@ -200,7 +209,7 @@ async function submitOnline(action) {
   onlineRequest = request;
   present();
   let message;
-  try { await TableRooms.act(action); }
+  try { await TableRooms.act(action,online.room.gameRevision); }
   catch (error) { message = error.message || "Не удалось передать ход"; }
   finally {
     if (onlineRequest === request) {
@@ -233,6 +242,7 @@ function runTimeline(collectSeat = null) {
 async function animateTable(frames, collectSeat) {
   const turn = ++generation;
   playingFrames = true;
+  hideTurnClock();
   const guest = online && !online.room.host;
   const firstFrame = frames[0];
   if (guest && (firstFrame?.type === "lottery" || (firstFrame?.type === "deal" && firstFrame.state.set === 1))) {
@@ -265,9 +275,10 @@ async function animateTable(frames, collectSeat) {
         const trick = event.state.trick;
         const entry = trick.find(play => play.seat === event.seat);
         const call = jokerDeclaration(entry, entry === trick[0], event.state.trump);
-        say(event.state.players[event.seat].name + " · Джокер", call.mode + " · " + call.instruction);
+        say(event.state.players[event.seat].name + " · Джокер", (event.automatic ? "Автоход · " : "") + call.mode + " · " + call.instruction);
       } else {
-        say(phases[event.type], event.type === "play" || event.type === "bid" ? event.state.players[event.seat].name : "");
+        if (event.automatic) say("Автоход · Новичок",event.state.players[event.seat].name);
+        else say(phases[event.type], event.type === "play" || event.type === "bid" ? event.state.players[event.seat].name : "");
       }
     }, {collectSeat, holdOpenTrump:guest});
   } finally {
@@ -607,10 +618,30 @@ function paint(view, event) {
   paintSeats(view,event);
   paintHand(view);
 }
+function hideTurnClock() {
+  clearTimeout(clockTick);
+  $("turn-clock").hidden=true;
+}
+function paintTurnClock() {
+  hideTurnClock();
+  const clock=online?.room.turnClock;
+  if (!clock || online.status!=="ready" || playingFrames || $("game").hidden) return;
+  if (clock.until!=null) {
+    const remaining=Math.max(0,clock.until-Date.now());
+    const seconds=Math.ceil(remaining/1000);
+    const node=$("turn-clock");
+    node.textContent=seconds+" с";
+    node.hidden=false;
+    node.setAttribute("aria-label","До автоматического хода "+seconds+" с");
+    if (remaining>0) clockTick=setTimeout(paintTurnClock,(remaining-1)%1000+1);
+  }
+  if (clock.waiting && onlineReady()) window.TableRooms?.presentTurn?.(online.room.gameRevision);
+}
 function present() {
   paint(state);
   prompts();
   scheduleAdvance();
+  paintTurnClock();
 }
 function stopTableAnimations(keepIntro = false) {
   generation++;
@@ -636,6 +667,9 @@ function receiveOnline(update) {
     return;
   }
   if (!update.view && !online) return;
+  if ((update.events?.length || deferredRoomUpdates) && !document.hidden) {
+    window.TableRooms?.presentingTurn?.(update.room.gameRevision);
+  }
   const first = !online || online.room.code !== update.room.code || online.room.seat !== update.room.seat;
   const changed = first || update.room.gameRevision !== online.room.gameRevision;
   const previous = first ? null : state;
@@ -728,6 +762,9 @@ function openDialog(id) {
   clearTimeout(advanceTimer);
   if (id === "rules") {
     const activeMatch = $("game").hidden ? null : state;
+    $("rules-bots").textContent = activeMatch
+      ? "Сложность ботов в этой партии — «" + difficultyNames[activeMatch.difficulty ?? "amateur"] + "»."
+      : "Уровень ботов выбирают в настройках стола до начала партии.";
     document.querySelector("[data-elephant-reward]").textContent = JokerGame.elephantReward(activeMatch);
     $("rules-pairs").textContent = activeMatch?.format === "pairs" ?
       "Составы в этой партии — " + TableFormat.teamResults(activeMatch).map(team => team.name).join(" и ") + ". " : "";
@@ -752,9 +789,28 @@ $("set-help").onclick = () => TableFormat.showDetails(displayedState || state);
 function updateTableSettings() {
   const pairs = document.querySelector('input[name="format"][value="pairs"]').checked;
   const penalty = document.querySelector('input[name="penalty"]:checked').value;
+  const difficulty = document.querySelector('input[name="difficulty"]:checked').value;
   $("pair-help").hidden = !pairs;
   $("penalty-help").hidden = penalty !== "1000";
-  $("settings-summary").textContent = (pairs ? "Пара на пару" : "Каждый за себя") + " · Штанга −" + penalty;
+  $("settings-summary").textContent = (pairs ? "Пара на пару" : "Каждый за себя") + " · Штанга −" + penalty + " · " + difficultyNames[difficulty];
+}
+function bindDifficulty() {
+  const key = "iron-joker.bot-difficulty";
+  const controls = document.querySelectorAll('input[name="difficulty"], input[name="room-difficulty"]');
+  function apply(value) {
+    for (const control of controls) control.checked = control.value === value;
+    $("difficulty-hint").textContent = $("room-difficulty-hint").textContent = difficultyHints[value];
+    updateTableSettings();
+  }
+  let initial = state?.difficulty;
+  try { initial = localStorage.getItem(key) ?? initial; } catch {}
+  apply(Object.hasOwn(difficultyNames, initial) ? initial : "amateur");
+  for (const control of controls) {
+    control.addEventListener("change", () => {
+      apply(control.value);
+      try { localStorage.setItem(key, control.value); } catch {}
+    });
+  }
 }
 function bindCardHints() {
   const key = "iron-joker.card-hints";
@@ -798,7 +854,7 @@ if (state) {
   document.querySelector('input[name="format"][value="' + state.format + '"]').checked = true;
   document.querySelector('input[name="penalty"][value="' + state.penalty + '"]').checked = true;
 }
-updateTableSettings();
+bindDifficulty();
 lobby();
 if (typeof TableRooms !== "undefined") TableRooms.on(receiveOnline);
 window.addEventListener("pagehide", () => stopTableAnimations());
