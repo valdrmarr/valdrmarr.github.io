@@ -104,7 +104,13 @@ def main():
                 f"Array.from(document.querySelectorAll('[data-motion-choice]'), c => c.value).join() === '{value},{value}'")
 
     with launched_game() as js:
-        wait(lambda: js("!navigator.onLine"), "Emulator still reports a network connection")
+        # navigator.onLine can retain a previous signal in a WebView. Confirm that
+        # the hosted game itself is unreachable while its bundled copy is running.
+        reachable = js("""fetch('https://valdrmarr.github.io/trick-table/?offline-test=' + Date.now(),
+                            {mode:'no-cors', cache:'no-store', signal:AbortSignal.timeout(5000)})
+                            .then(() => true, () => false)""")
+        if reachable:
+            raise RuntimeError("The hosted game is still reachable in airplane mode")
         wait(lambda: js(mode("full")), "Fresh install did not default to smooth motion")
         js("document.querySelector('#table-settings summary').click()")
         wait(lambda: js("document.querySelector('#table-settings[open]:not(.is-sliding)') !== null"), "Settings did not expand")

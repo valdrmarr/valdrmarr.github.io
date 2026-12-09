@@ -59,11 +59,16 @@ const main = join(app, 'src', 'main');
 cpSync(join(root, 'android-res'), join(main, 'res'), {recursive: true});
 const manifestFile = join(main, 'AndroidManifest.xml');
 const manifest = readFileSync(manifestFile, 'utf8');
-const withIcons = manifest
+let updatedManifest = manifest
   .replace('android:icon="@mipmap/ic_launcher"', 'android:icon="@drawable/iron_joker_icon"')
   .replace('android:roundIcon="@mipmap/ic_launcher_round"', 'android:roundIcon="@drawable/iron_joker_icon"');
-if (!withIcons.includes('android:icon="@drawable/iron_joker_icon"') ||
-    !withIcons.includes('android:roundIcon="@drawable/iron_joker_icon"')) {
+if (!updatedManifest.includes('android:icon="@drawable/iron_joker_icon"') ||
+    !updatedManifest.includes('android:roundIcon="@drawable/iron_joker_icon"')) {
   throw new Error('Unexpected launcher icon definitions in the Android manifest');
 }
-if (withIcons !== manifest) writeFileSync(manifestFile, withIcons);
+// The WebView uses connectivity updates when checking whether a room can be joined.
+if (!updatedManifest.includes('android.permission.ACCESS_NETWORK_STATE')) {
+  updatedManifest = updatedManifest.replace('</manifest>',
+    '    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />\n</manifest>');
+}
+if (updatedManifest !== manifest) writeFileSync(manifestFile, updatedManifest);
