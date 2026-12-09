@@ -7,11 +7,19 @@ const TableFeedback = (() => {
   try { muted = localStorage.getItem(preference) === "1"; } catch {}
   try { musicEnabled = localStorage.getItem("iron-joker.music") === "1"; } catch {}
   let context, output, musicBus, piano;
-  // WA0035 supplied three 72 ms card movements. WA0034 supplied the table contact.
-  const soundFiles = {deal:"audio/deal-35.wav", table:"audio/table-34.wav"};
-  const recordings = {};
-  const dealSlice = .072;
-  let nextDeal = 0, loading;
+  // Kenney, Casino Audio and Impact Sounds, CC0 1.0.
+  // https://kenney.nl/assets/casino-audio and https://kenney.nl/assets/impact-sounds
+  // CardShuffle, Slide 1/5/6/8, Shove 3/4, Place 1–4, Fan 1 and
+  // impactWood_medium_002 were trimmed, mixed to mono and packed into a single WAV.
+  // Each pair gives a start and a length in milliseconds.
+  const clips = {
+    shuffle:[0,445], deal1:[448,77], deal2:[528,88], deal3:[619,96],
+    travel:[718,196], place1:[917,81], place2:[1001,92], collect:[1096,319],
+    lift:[1418,97], under:[1518,202], bid:[1723,81], slap:[1807,145]
+  };
+  const deals = [clips.deal1, clips.deal2, clips.deal3];
+  const placements = [clips.place1, clips.place2];
+  let nextDeal = 0, nextPlacement = 0, recording, loading;
   let musicTimer = null, phrase = 0;
   const musicVoices = new Set();
   // Open voicings, played as unevenly spaced piano chords. The last note of one
@@ -28,12 +36,14 @@ const TableFeedback = (() => {
     if (!OfflineAudio) return;
     try {
       const decoder = new OfflineAudio(1, 1, 24000);
-      loading = Promise.all(Object.entries(soundFiles).map(async ([name, url]) => {
-        if (recordings[name]) return;
-        const response = await fetch(url);
-        if (!response.ok) throw Error("Card audio unavailable");
-        recordings[name] = await decoder.decodeAudioData(await response.arrayBuffer());
-      })).catch(() => { loading = null; });
+      loading = fetch("audio/card-foley.wav")
+        .then(response => {
+          if (!response.ok) throw Error("Card audio unavailable");
+          return response.arrayBuffer();
+        })
+        .then(data => decoder.decodeAudioData(data))
+        .then(buffer => { recording = buffer; })
+        .catch(() => { loading = null; });
     } catch { /* The game also runs on devices without Web Audio. */ }
     return loading;
   }
@@ -144,31 +154,47 @@ const TableFeedback = (() => {
   window.addEventListener("pageshow", syncMusic);
 
   function audible() { return !muted && context?.state === "running" && !document.hidden; }
-  function playRecording(name, level, rate, offset = 0, duration) {
-    if (!audible() || !recordings[name]) return;
+  function playRecording(clip, level, rate = 1) {
+    if (!audible() || !recording) return;
     const source = context.createBufferSource();
-    source.buffer = recordings[name];
+    source.buffer = recording;
     source.playbackRate.value = rate;
     const gain = context.createGain();
     gain.gain.value = level;
     source.connect(gain).connect(output);
     source.onended = () => { source.disconnect(); gain.disconnect(); };
-    source.start(context.currentTime, offset, duration ?? source.buffer.duration);
+    source.start(context.currentTime, clip[0] / 1000, clip[1] / 1000);
+  }
+  function shuffle() {
+    playRecording(clips.shuffle, 1.08);
   }
   function deal() {
-    playRecording("deal", .68, 1, nextDeal * dealSlice, dealSlice);
-    nextDeal = (nextDeal + 1) % 3;
+    playRecording(deals[nextDeal], .62);
+    nextDeal = (nextDeal + 1) % deals.length;
+  }
+  function move() {
+    playRecording(clips.travel, .5);
+  }
+  function declare(mode) {
+    if (mode === "high") playRecording(clips.lift, .47);
+    if (mode === "low") playRecording(clips.under, .67);
   }
   function impact(slam, haptics, mode) {
     if (slam && haptics && !document.hidden && navigator.userActivation?.hasBeenActive !== false) {
       try { navigator.vibrate?.(42); } catch {}
     }
-    if (slam) playRecording("table", 1.05, .91);
-    else if (mode === "low") playRecording("table", .66, 1.04);
-    else playRecording("table", .84, 1);
+    if (slam) {
+      playRecording(clips.slap, 1.3);
+    } else if (mode !== "low") {
+      playRecording(placements[nextPlacement], .83);
+      nextPlacement = (nextPlacement + 1) % placements.length;
+    }
   }
   function collect() {
-    playRecording("table", .75, .97);
+    playRecording(clips.collect, .76);
   }
-  return {deal, impact, collect, audible};
+  function bid(value) {
+    playRecording(clips.bid, value === 0 ? .50 : .70);
+  }
+  return {shuffle, deal, move, declare, impact, collect, bid, audible};
 })();

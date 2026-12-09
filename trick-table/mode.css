@@ -133,6 +133,6 @@
   #set-help { width: 24px; height: 24px; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  #set-intro:not([hidden]) { animation: pulka-intro 1450ms ease-in-out both; }
+  #set-intro:not([hidden]) { animation: pulka-intro var(--intro-duration) ease-in-out both; }
   @keyframes pulka-intro { 0%, 100% { opacity: 0; } 16%, 84% { opacity: 1; } }
 }

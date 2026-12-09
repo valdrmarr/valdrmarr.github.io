@@ -15,6 +15,9 @@ const TableMotion = (() => {
   const travel = "cubic-bezier(.3,.06,.22,1)";
   let active;
 
+  // All authored table timings use the same clock, including autonomous pauses.
+  const gameDuration = milliseconds => milliseconds * 1.25;
+
   function landingAngle(card, seat) {
     const seed = card.rank * 17 + (card.suit + 1) * 11 + seat * 13;
     return ((seed % 33) - 16) / 4;
@@ -37,14 +40,14 @@ const TableMotion = (() => {
         signal.removeEventListener("abort", stop);
         resolve();
       }
-      const timer = setTimeout(stop, ms);
+      const timer = setTimeout(stop, gameDuration(ms));
       signal.addEventListener("abort", stop, {once: true});
     });
   }
 
   async function animate(element, keys, options, signal) {
     if (!element || signal.aborted) return;
-    const effect = element.animate(keys, options);
+    const effect = element.animate(keys, {...options, duration:gameDuration(options.duration)});
     const stop = () => effect.cancel();
     signal.addEventListener("abort", stop, {once: true});
     try { await effect.finished; }
@@ -243,6 +246,7 @@ const TableMotion = (() => {
     below.inert = true;
     below.style.zIndex = back.parentElement.style.zIndex;
     seats.append(below);
+    TableFeedback.declare("low");
     const lift = "perspective(440px) translate(" + -dx * 2 + "px," + (-3-dy) + "px) rotateX(" + -dy * 6 + "deg) rotateY(" + dx * 6 + "deg)";
     try {
       await Promise.all([
@@ -259,6 +263,36 @@ const TableMotion = (() => {
 
   function countText(n) {
     return n + (n === 1 ? " карта" : n >= 2 && n <= 4 ? " карты" : " карт");
+  }
+
+  function startsFreshDeck(frames) {
+    if (frames[0]?.type === "lottery") return frames[0].state.lottery.length === 1;
+    const first = frames.find(frame => frame.type === "deal");
+    return first && first.state.players.reduce((count, p) => count + p.hand.length, 0) === 1;
+  }
+
+  async function shuffle(layer, signal, still) {
+    TableFeedback.shuffle();
+    const source = deck();
+    const pos = footprint(source);
+    if (still || !pos) return wait(400, signal);
+    const reveal = temporaryHide(source);
+    const packets = [-1,1].map(side => {
+      const packet = window.TableCards.back();
+      packet.style.cssText = "position:absolute;pointer-events:none;left:" + (pos.x - pos.w / 2) +
+        "px;top:" + (pos.y - pos.h / 2) + "px;width:" + pos.w + "px;height:" + pos.h +
+        "px;box-shadow:0 1px #e1d3bc,0 2px #8f806b,0 3px #d4c7b1,0 5px 6px #100c0980";
+      layer.append(packet);
+      const pose = (spread, rise, tilt) => "translate(" + side * pos.w * spread + "px," +
+        rise + "px) rotate(" + (pos.r + side * tilt) + "deg)";
+      return animate(packet, [
+        {transform:pose(0,0,0)}, {transform:pose(.64,-5,13), offset:.33},
+        {transform:pose(.37,-7,7), offset:.54}, {transform:pose(.12,-2,3), offset:.8},
+        {transform:pose(0,0,0)}
+      ], {duration:400, easing:"ease-in-out"}, signal).finally(() => packet.remove());
+    });
+    try { await Promise.all(packets); }
+    finally { reveal(); }
   }
 
   // Paint the final fan once so the cards already in flight have stable landing
@@ -321,6 +355,8 @@ const TableMotion = (() => {
     const mode = !lottery && event.card.suit === -1 ? event.state.trick.find(entry => entry.seat === event.seat)?.mode : null;
     const slam = mode === "high";
     if (lottery) TableFeedback.deal();
+    else if (slam) TableFeedback.declare(mode);
+    else if (!mode) TableFeedback.move();
     const show = temporaryHide(face);
     let shake;
     function contact() {
@@ -380,7 +416,10 @@ const TableMotion = (() => {
     layer.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:1000;overflow:hidden";
     document.body.append(layer);
     try {
-      if (reduced.matches || !Element.prototype.animate) {
+      const still = reduced.matches || !Element.prototype.animate;
+      if (startsFreshDeck(frames)) await shuffle(layer, signal, still);
+      if (signal.aborted) return;
+      if (still) {
         if (Number.isInteger(collectSeat)) TableFeedback.collect();
         for (const [i,event] of frames.entries()) {
           if (signal.aborted) break;
@@ -390,9 +429,18 @@ const TableMotion = (() => {
             await wait(730, signal);
           } else if (event.type === "deal" && frames[i-1]?.type !== "deal") {
             TableFeedback.deal();
+          } else if (event.type === "bid") {
+            paint(event);
+            TableFeedback.bid(event.bid);
+            if (TableFeedback.audible()) await wait(150, signal);
           } else if (event.type === "play") {
             paint(event);
             const mode = event.card.suit === -1 ? event.state.trick.find(entry => entry.seat === event.seat)?.mode : null;
+            if (mode) {
+              TableFeedback.declare(mode);
+              if (TableFeedback.audible()) await wait(90, signal);
+              if (signal.aborted) break;
+            }
             TableFeedback.impact(mode === "high", false, mode);
             if (TableFeedback.audible()) await wait(170, signal);
           }
@@ -412,6 +460,7 @@ const TableMotion = (() => {
         } else {
           paint(event);
           if (event.type === "bid" || event.type === "trick") {
+            if (event.type === "bid") TableFeedback.bid(event.bid);
             const seat = seatAt(event.seat);
             await accent(seat?.querySelector(event.type === "bid" ? "[data-bid], small, .avatar" : ".avatar"), signal);
             await wait(event.type === "bid" ? 65 : 120, signal);
@@ -440,5 +489,5 @@ const TableMotion = (() => {
     }
   }
 
-  return {run, cancel, landingAngle};
+  return {run, cancel, landingAngle, gameDuration};
 })();

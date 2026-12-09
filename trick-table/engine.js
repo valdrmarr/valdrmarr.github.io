@@ -4,6 +4,9 @@ const JokerGame = (() => {
   "use strict";
 
   const seats = 4;
+  const legacyNames = ["Вы", "Диод", "Айрон", "Тостер"];
+  const botNames = ["Малхаз", "Вазген", "Доменти", "Кока", "Сандро", "Цупик", "Пыцык", "Сос",
+    "Вало", "Шапир", "Эбу", "Бубу", "Попо", "Робе", "Хох", "Чико"];
   const rotatingTrumps = Object.freeze([1, 2, 3, 0]);
   const randomSources = new WeakMap();
   const timelines = new WeakMap();
@@ -72,12 +75,14 @@ const JokerGame = (() => {
     if (![500, 1000].includes(penalty)) throw new RangeError("Invalid elephant penalty");
     if (!["solo", "pairs"].includes(format)) throw new RangeError("Invalid game format");
     const deck = shuffledDeck(rng);
+    const availableNames = [...botNames];
     const state = {
       version: 1, penalty, format, firstDealer: null, dealer: null, lottery: [], phase: "lottery",
       totalRounds: 20, count: 9, round: 0, set: 1, trick: [], winner: null,
       leader: null, chooser: null, turn: null, trump: null, indicator: null, remaining: [],
       history: [], roundTricks: [], lastTrick: null,
-      players: Array.from({length: seats}, () => ({
+      players: Array.from({length: seats}, (_, seat) => ({
+        name: seat === 0 ? legacyNames[0] : availableNames.splice(Math.floor(rng() * availableNames.length), 1)[0],
         points: 0, hand: [], bid: null, won: 0, delta: 0, bonus: 0
       }))
     };
@@ -455,6 +460,7 @@ const JokerGame = (() => {
       throw new RangeError("Invalid saved game");
     }
     state.format ??= "solo";
+    state.players.forEach((player, seat) => { player.name ??= legacyNames[seat]; });
     restorePremiumCuts(state);
     state.history.forEach(freezeRecord);
     state.roundTricks.forEach(freezeRecord);

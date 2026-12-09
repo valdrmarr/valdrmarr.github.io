@@ -2,9 +2,9 @@
 #seats .seat .slot {
   transform: translate(-50%,-50%) rotate(var(--landing-angle, 0deg));
 }
-#seats .seat[data-seat="0"] .slot.tucked { top: calc(44% + var(--face) * .32); }
+#seats .seat[data-seat="0"] .slot.tucked { top: calc(var(--trick-y,44%) + var(--face) * .32); }
 #seats .seat[data-seat="1"] .slot.tucked { left: calc(50% - var(--face) * .29); }
-#seats .seat[data-seat="2"] .slot.tucked { top: calc(44% - var(--face) * .32); }
+#seats .seat[data-seat="2"] .slot.tucked { top: calc(var(--trick-y,44%) - var(--face) * .32); }
 #seats .seat[data-seat="3"] .slot.tucked { left: calc(50% + var(--face) * .29); }
 .tuck-layer {
   position: absolute;
@@ -23,16 +23,22 @@
 }
 #sound-toggle[aria-pressed="true"] .sound-off,
 #sound-toggle[aria-pressed="false"] .sound-waves { display: none; }
-.music-setting {
+.table-preferences {
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.table-preference {
   display: flex;
   align-items: center;
   gap: .65rem;
   width: fit-content;
   min-height: 44px;
   cursor: pointer;
-  font-weight: 600;
+  font-size: .88rem;
+  font-weight: 550;
 }
-.music-setting input { width: 18px; height: 18px; accent-color: #825728; }
+.table-preference input { width: 18px; height: 18px; margin: 0; accent-color: var(--gold); }
+.settings-fields .table-preference { margin-top: 8px; }
 #hand .card {
   transform: translateY(var(--drop));
   rotate: var(--tilt);

@@ -1,7 +1,6 @@
 "use strict";
 
 const $ = id => document.getElementById(id);
-const names = ["Вы", "Диод", "Айрон", "Тостер"];
 const signs = ["♠", "♥", "♣", "♦"];
 const suits = ["пики", "червы", "трефы", "бубны"];
 const rankWords = {11:"валет", 12:"дама", 13:"король", 14:"туз"};
@@ -54,6 +53,8 @@ function readSave() {
 }
 function storeGame() { try { localStorage.setItem(saveKey, JSON.stringify(state)); } catch {} }
 function enterGame() {
+  if (!seatViews.length) setupSeats();
+  TableFormat.showPlayers(state);
   document.body.dataset.screen = "game";
   $("setup").hidden = true;
   $("game").hidden = false;
@@ -95,7 +96,7 @@ function scheduleAdvance() {
   window.clearTimeout(advanceTimer);
   if (!state || $("game").hidden || playingFrames || document.hidden || document.querySelector("dialog[open]")) return;
   const delay = {lottery:2000, reveal:1450, trick:980}[state.phase];
-  if (delay) advanceTimer = window.setTimeout(advance, delay);
+  if (delay) advanceTimer = window.setTimeout(advance, TableMotion.gameDuration(delay));
 }
 async function advance() {
   if (playingFrames || $("game").hidden) return;
@@ -128,7 +129,7 @@ async function runTimeline(collectSeat = null) {
     await TableMotion.run(frames, event => {
       if (turn !== generation) return;
       paint(event.state, event);
-      say(phases[event.type], event.type === "play" || event.type === "bid" ? names[event.seat] : "");
+      say(phases[event.type], event.type === "play" || event.type === "bid" ? event.state.players[event.seat].name : "");
     }, {collectSeat});
   } finally {
     if (turn === generation) {
@@ -224,7 +225,7 @@ function prompts() {
     say("Ваш ход", "Объявите джокера");
     jokerChoices();
   } else if (state.phase === "lottery") {
-    say("Первый туз у " + (state.dealer === 0 ? "вас" : names[state.dealer]), "Определён сдающий");
+    say(state.dealer === 0 ? "Первый туз у вас" : "Первый туз — " + state.players[state.dealer].name, "Определён сдающий");
     button(dock,"К раздаче",advance);
   } else if (state.phase === "reveal") {
     say(state.trump === null ? "Без козыря" : "Козырь — " + suits[state.trump], "Досдаём ещё по шесть карт");
@@ -250,13 +251,13 @@ function prompts() {
     const hint = lead ? (lead.mode === "high" && lead.card.suit === -1 ? "Сильнейшая карта масти · " : "Масть хода · ") + suits[lead.card.suit === -1 ? lead.suit : lead.card.suit] : "Вы открываете взятку";
     say("Ваш ход", hint);
   } else if (state.phase === "trick") {
-    say(state.winner === 0 ? "Вы забираете взятку" : names[state.winner] + " забирает взятку");
+    say(state.winner === 0 ? "Вы забираете взятку" : state.players[state.winner].name + " забирает взятку");
     button(dock,state.players[0].hand.length ? "Дальше" : "Посчитать очки",advance);
   } else if (state.phase === "round") {
     const pairs = state.format === "pairs";
     const p = pairs ? TableFormat.teamResults(state)[0] : state.players[0];
     say("Раздача завершена","Взято " + p.won + " из " + p.bid + " заказанных");
-    choice("Итоги раздачи", pairs ? "Вы + Айрон · очки пары" : "Ваш результат");
+    choice("Итоги раздачи", pairs ? p.name + " · очки пары" : "Ваш результат");
     actions.append(make("b","score-delta",scoreText(p.delta)));
     button(actions,state.round % 4 === 3 ? "Следующая пулька" : "Следующая раздача",advance,"gold-button");
   } else if (state.phase === "end") {
@@ -266,15 +267,15 @@ function prompts() {
       choice(TableFormat.resultTitle(teams), teams.map(team => team.name + " · " + scoreText(team.points) + " очк.").join("  /  "));
     } else {
       const best = Math.max(...state.players.map(p => p.points));
-      const leaders = names.filter((_,i) => state.players[i].points === best);
-      choice(leaders.length > 1 ? "Ничья" : leaders[0] === names[0] ? "Вы победили" : "Победитель — " + leaders[0],leaders.join(", ") + " · " + best + " очков");
+      const leaders = state.players.filter(player => player.points === best);
+      choice(leaders.length > 1 ? "Ничья" : leaders[0] === state.players[0] ? "Вы победили" : "Победитель — " + leaders[0].name, leaders.map(player => player.name).join(", ") + " · " + best + " очков");
     }
     button(actions,"Лист счёта",() => openDialog("sheet"),"option");
     button(actions,"В лобби",lobby,"gold-button");
   }
 }
 function setupSeats() {
-  names.forEach((name, i) => {
+  state.players.forEach((_, i) => {
     const seat = make("div","seat");
     seat.dataset.seat = i;
     const profile = make("div","identity");
@@ -283,7 +284,8 @@ function setupSeats() {
     const img = make("img"); img.alt = ""; img.src = "art/seat-" + i + ".webp"; avatar.append(img);
     const plaque = make("div","plaque");
     const stat = make("small");
-    plaque.append(make("strong","",name),stat);
+    const nameLabel = make("strong");
+    plaque.append(nameLabel,stat);
     profile.append(avatar,plaque);
     const dealer = make("span","dealer-chip","D");
     dealer.title = "Сдающий"; dealer.setAttribute("aria-label","Сдающий");
@@ -297,7 +299,7 @@ function setupSeats() {
     const bubble = make("span","bubble");
     seat.append(profile,slot,bubble);
     $("seats").append(seat);
-    seatViews.push({seat,profile,stat,slot,bubble,dealer,hiddenHand});
+    seatViews.push({seat,profile,nameLabel,stat,slot,bubble,dealer,hiddenHand});
   });
 }
 function showCard(slot, card, faceDown = false) {
@@ -404,6 +406,7 @@ function present() {
 }
 function scoreSheet() {
   const view = displayedState || state;
+  const names = view.players.map(player => player.name);
   $("lottery-record").replaceChildren(...view.lottery.map(({seat,card}) => make("li","",names[seat] + " · " + cardLabel(card))));
   const p = view.players;
   $("sheet-round").textContent = "Пулька " + view.set + " из 5 · сдача " + (view.round % 4 + 1) + " из 4";
@@ -420,21 +423,24 @@ function scoreSheet() {
   GameScoreSheet.render($("history"), view, names, sets);
 }
 function lastTrick() {
-  const last = (displayedState || state).lastTrick;
+  const view = displayedState || state;
+  const last = view.lastTrick;
   if (!last) return;
   $("last-cards").replaceChildren(...last.cards.map(({card,seat,mode,suit}) => {
     const column = make("div",seat === last.winner ? "last winning" : "last");
-    column.append(face(card),make("b","",names[seat]));
+    column.append(face(card),make("b","",view.players[seat].name));
     if (mode) column.append(make("small","",jokerModes[mode] + (suit === null ? "" : " " + signs[suit])));
     return column;
   }));
-  $("last-winner").textContent = last.winner === 0 ? "Вы взяли взятку" : "Взятку взял " + names[last.winner];
+  $("last-winner").textContent = last.winner === 0 ? "Вы взяли взятку" : "Взятку взял " + view.players[last.winner].name;
 }
 function openDialog(id) {
   clearTimeout(advanceTimer);
   if (id === "rules") {
     const activeMatch = $("game").hidden ? null : state;
     document.querySelector("[data-elephant-reward]").textContent = JokerGame.elephantReward(activeMatch);
+    $("rules-pairs").textContent = activeMatch?.format === "pairs" ?
+      "Составы в этой партии — " + TableFormat.teamResults(activeMatch).map(team => team.name).join(" и ") + ". " : "";
   }
   if (id === "sheet") scoreSheet();
   if (id === "last-dialog") lastTrick();
@@ -454,6 +460,24 @@ function updateTableSettings() {
   $("penalty-help").hidden = penalty !== "1000";
   $("settings-summary").textContent = (pairs ? "Пара на пару" : "Каждый за себя") + " · Штанга −" + penalty;
 }
+function bindCardHints() {
+  const key = "iron-joker.card-hints";
+  const toggles = document.querySelectorAll("input[data-card-hints]");
+  function apply(enabled) {
+    $("hand").classList.toggle("show-card-hints", enabled);
+    toggles.forEach(input => { input.checked = enabled; });
+  }
+  let enabled = false;
+  try { enabled = localStorage.getItem(key) === "1"; } catch {}
+  apply(enabled);
+  for (const input of toggles) {
+    input.addEventListener("change", () => {
+      apply(input.checked);
+      try { localStorage.setItem(key, input.checked ? "1" : "0"); } catch {}
+    });
+  }
+}
+bindCardHints();
 $("table-settings").addEventListener("change", updateTableSettings);
 $("sheet-open").onclick = () => openDialog("sheet");
 $("last-open").onclick = () => openDialog("last-dialog");
@@ -470,10 +494,9 @@ document.addEventListener("visibilitychange",scheduleAdvance);
 $("lobby-deck").append(
   TableCards.back(),
   face({id:"lobby-king", suit:0, rank:13}),
-  face({id:"lobby-queen", suit:1, rank:12})
+  face({id:"lobby-joker", suit:-1, rank:15})
 );
 document.querySelector("[data-deck]").append(TableCards.back());
-setupSeats();
 state = readSave();
 if (state) {
   document.querySelector('input[name="format"][value="' + state.format + '"]').checked = true;

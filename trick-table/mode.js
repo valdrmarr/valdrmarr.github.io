@@ -12,8 +12,9 @@ const TableFormat = (() => {
     const points = teamTotals(view.players.map(player => player.points));
     return teams.map((seats, i) => {
       const [a, b] = seats.map(i => view.players[i]);
+      const members = [a.name, b.name];
       return {
-        name: seats.map(i => names[i]).join(" + "),
+        members, name: members.join(" + "),
         won: a.won + b.won,
         bid: a.bid === null || b.bid === null ? null : a.bid + b.bid,
         delta: a.delta + b.delta,
@@ -24,7 +25,7 @@ const TableFormat = (() => {
 
   function resultTitle([us, them]) {
     if (us.points === them.points) return "Ничья между парами";
-    return us.points > them.points ? "Ваша пара победила" : "Победили Диод и Тостер";
+    return us.points > them.points ? "Ваша пара победила" : "Победили " + them.members.join(" и ");
   }
 
   function rulesFor(set, view) {
@@ -54,6 +55,8 @@ const TableFormat = (() => {
       "Три взятки · +" + JokerGame.elephantReward() + "     Штанга · −" + view.penalty :
       JokerGame.rotatingTrumps.map(suit => signs[suit]).join("   →   ");
     $("set-announcement").textContent = "Пулька " + set + ". " + title + ". " + rule;
+    const duration = TableMotion.gameDuration(1450);
+    cover.style.setProperty("--intro-duration", duration + "ms");
     cover.hidden = false;
     return new Promise(resolve => {
       const finish = () => {
@@ -62,7 +65,7 @@ const TableFormat = (() => {
         stopIntro = null;
         resolve();
       };
-      const timer = setTimeout(finish, 1450);
+      const timer = setTimeout(finish, duration);
       stopIntro = finish;
     });
   }
@@ -86,18 +89,25 @@ const TableFormat = (() => {
     });
   }
 
+  function showPlayers(view) {
+    const results = teamResults(view);
+    $("game").dataset.format = view.format;
+    seatViews.forEach(({nameLabel, profile}, seat) => {
+      nameLabel.textContent = view.players[seat].name;
+      const portrait = profile.querySelector(".avatar img");
+      const team = seat % 2;
+      const prefix = team === 0 ? "Ваша пара" : "Соперники";
+      const label = view.format === "pairs" ? prefix + " — " + results[team].name : "";
+      portrait.alt = label;
+      portrait.title = label;
+    });
+    document.querySelectorAll("[data-team-name]").forEach(node => {
+      node.textContent = results[Number(node.dataset.teamName)].name;
+    });
+  }
+
   function paint(view) {
     const pairs = view.format === "pairs";
-    const format = pairs ? "pairs" : "solo";
-    if ($("game").dataset.format !== format) {
-      $("game").dataset.format = format;
-      seatViews.forEach(({profile}, seat) => {
-        const label = seat % 2 === 0 ? "Ваша пара — вы и Айрон" : "Соперники — Диод и Тостер";
-        const portrait = profile.querySelector(".avatar img");
-        portrait.alt = pairs ? label : "";
-        portrait.title = pairs ? label : "";
-      });
-    }
     $("team-hud").hidden = !pairs;
     $("set-help").hidden = view.phase === "lottery";
     paintTrack(view);
@@ -120,5 +130,5 @@ const TableFormat = (() => {
     });
   }
 
-  return {teamTotals, teamResults, resultTitle, showDetails, introduce, cancelIntro: () => stopIntro?.(), paint};
+  return {teamTotals, teamResults, resultTitle, showPlayers, showDetails, introduce, cancelIntro: () => stopIntro?.(), paint};
 })();
