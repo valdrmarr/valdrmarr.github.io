@@ -1,0 +1,10 @@
+{
+  "name": "iron-joker-rooms",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-01-15",
+  "workers_dev": true,
+  "d1_databases": [
+    { "binding": "DB", "database_name": "iron-joker-rooms", "migrations_dir": "drizzle" }
+  ],
+  "triggers": { "crons": ["17 * * * *"] }
+}
