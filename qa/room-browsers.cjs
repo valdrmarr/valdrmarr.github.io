@@ -21,7 +21,7 @@ async function serveGame(api) {
     try {
       const u = new URL(req.url,origin);
       if (!u.pathname.startsWith('/trick-table/')) {res.writeHead(404).end();return;}
-      const file = path.resolve(dir,decodeURIComponent(u.pathname.slice(13)) || 'index.html');
+      const file = path.resolve(dir,decodeURIComponent(u.pathname.slice('/trick-table/'.length)) || 'index.html');
       if (!file.startsWith(dir+path.sep)) {res.writeHead(404).end();return;}
       let body = await fs.readFile(file);
       if (file===path.join(dir,'index.html')) {
@@ -139,6 +139,37 @@ async function run() {
     }
     assert.ok(guestMoved,'Mobile guest must get a real turn');
     await Promise.all(pages.map(p=>p.waitForFunction(()=>state.phase==='play' && !playingFrames)));
+    // A fan overlaps by design. Tap the exposed portion of a legal card,
+    // as a player would, instead of using a scripted game action.
+    const played = new Set();
+    for (let i=0;i<3;i++) {
+      const turns = await Promise.all(pages.map(p=>p.evaluate(()=>state.turn===0)));
+      const active = pages[turns.findIndex(Boolean)];
+      assert.ok(active && !played.has(active),'The first trick must give each guest one turn');
+      await active.waitForFunction(()=>onlineReady() && !playingFrames);
+      const card = await active.evaluate(()=>{
+        for (const legal of JokerGame.legalCards(state).filter(c=>c.suit!==-1)) {
+          const button = document.querySelector('#hand button.available[data-card-id="'+legal.id+'"]');
+          if (!button) continue;
+          const rect = button.getBoundingClientRect();
+          const y = Math.round(rect.top + rect.height*.60);
+          for(let x=Math.ceil(rect.left+4);x<rect.right-3;x+=2) {
+            if (document.elementFromPoint(x,y)?.closest('button')===button) {
+              return {x,y,id:legal.id,rev:online.room.gameRevision};
+            }
+          }
+        }
+      });
+      assert.ok(card,'No exposed legal card');
+      await active.touchscreen.tap(card.x,card.y);
+      await Promise.all(pages.map(p=>p.waitForFunction(({id,rev})=>
+        online.room.gameRevision>rev && !playingFrames &&
+        [...state.trick,...state.roundTricks.flatMap(t=>t.cards)].some(entry=>entry.card.id===id),card)));
+      played.add(active);
+    }
+    const remaining = await guest.evaluate(()=>state.players[0].hand.map(c=>c.id));
+    assert.equal(remaining.length,8);
+    console.log('All three clients played by touch and saw the same cards.');
     const who = await guest.evaluate(()=>state.players[0].name);
     await guest.reload();
     await guest.locator('#setup').waitFor({state:'visible'});
@@ -146,6 +177,7 @@ async function run() {
     await guest.waitForFunction(()=>state?.online && !playingFrames && online?.status==='ready');
     assert.equal(await guest.evaluate(()=>state.players[0].name),who);
     assert.equal(await guest.evaluate(()=>online.room.seat),2);
+    assert.deepEqual(await guest.evaluate(()=>state.players[0].hand.map(c=>c.id)),remaining);
     console.log('Guest acted, reloaded and recovered the correct seat.');
     await host.locator('#restart').tap();
     await host.locator('#room-leave-confirm').tap();

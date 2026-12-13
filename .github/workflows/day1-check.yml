@@ -35,6 +35,17 @@ jobs:
       - name: Long names, order balance and bonus on mobile
         if: always()
         run: node qa/name-orders.cjs
+      - name: Play the isolated Cloudflare preview with its actual assets
+        if: always()
+        run: |
+          node qa/preview.mjs preview
+          cd preview
+          wrangler=../room-service/node_modules/.bin/wrangler
+          "$wrangler" d1 migrations apply DB --local
+          "$wrangler" dev --ip 127.0.0.1 --port 8791 >/tmp/preview.log 2>&1 &
+          curl --retry 8 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8791/health || { cat /tmp/preview.log; exit 1; }
+          curl -fsS http://127.0.0.1:8791/ | grep 'data-relay="same-origin"'
+          PREVIEW_URL=http://127.0.0.1:8791/ node ../qa/room-browsers.cjs
       - name: Switch and decode five decks on both engines
         if: always()
         run: |

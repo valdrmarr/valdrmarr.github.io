@@ -6,7 +6,8 @@ const TableFeedback = (() => {
   let musicEnabled = false;
   try { muted = localStorage.getItem(preference) === "1"; } catch {}
   try { musicEnabled = localStorage.getItem("iron-joker.music") === "1"; } catch {}
-  let context, output;
+  let context, output, resumeSince;
+  let replacedAfterInterruption = false;
   // Kenney, Casino Audio and Impact Sounds, CC0 1.0.
   // https://kenney.nl/assets/casino-audio and https://kenney.nl/assets/impact-sounds
   // CardShuffle, Slide 1/5/6/8, Shove 3/4, Place 1–4, Fan 1 and
@@ -139,6 +140,17 @@ const TableFeedback = (() => {
     musicGain = gain;
   }
 
+  function resumeOutput() {
+    const active = context;
+    resumeSince ??= performance.now();
+    active.resume().then(() => {
+      if (context !== active || active.state !== "running") return;
+      resumeSince = undefined;
+      replacedAfterInterruption = false;
+      syncMusic();
+      flushPending();
+    }).catch(() => {});
+  }
   function unlock(event) {
     if (!event.isTrusted || muted || document.hidden) return;
     // On iOS create and prime the context synchronously in the touchend gesture.
@@ -146,6 +158,16 @@ const TableFeedback = (() => {
     const Audio = window.AudioContext || window.webkitAudioContext;
     if (!Audio) return;
     try {
+      // Some mobile audio sessions keep resume() pending after an interruption.
+      // Re-create once, and only inside the next trusted user gesture.
+      if (context && context.state !== "running" && !replacedAfterInterruption &&
+          resumeSince !== undefined && performance.now()-resumeSince > 1500) {
+        stopMusic();
+        context.close().catch(()=>{});
+        context = output = null;
+        resumeSince = undefined;
+        replacedAfterInterruption = true;
+      }
       const fresh = !context || context.state === "closed";
       if (fresh) {
         try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch {}
@@ -158,12 +180,16 @@ const TableFeedback = (() => {
           if (event.target !== context) return;
           const previous = lastState;
           lastState = context.state;
+          if (lastState === "running") {
+            resumeSince = undefined;
+            replacedAfterInterruption = false;
+          }
           if (previous === "interrupted" && lastState === "suspended") restoreAudio();
           else syncMusic();
           flushPending();
         });
       }
-      if (context.state !== "running") context.resume().catch(() => {});
+      if (context.state !== "running") resumeOutput();
       if (fresh || context.state !== "running") {
         const prime = context.createBufferSource();
         prime.buffer = context.createBuffer(1, 1, context.sampleRate);
@@ -214,7 +240,7 @@ const TableFeedback = (() => {
   function restoreAudio() {
     if (document.hidden || muted) pending = null;
     if (!document.hidden && !muted && context && ["suspended","interrupted"].includes(context.state)) {
-      context.resume().then(syncMusic).catch(() => {});
+      resumeOutput();
     } else syncMusic();
   }
   document.addEventListener("visibilitychange", restoreAudio);

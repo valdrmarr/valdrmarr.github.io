@@ -59,12 +59,14 @@ async function run() {
     const context = await browser.newContext({...devices["iPhone 13"],defaultBrowserType:undefined});
     const page = await context.newPage();
     page.setDefaultTimeout(7500);
-    page.on("pageerror", e => console.error("Page error",e));
+    const errors = [];
+    page.on("pageerror", e => errors.push(e.message));
     await page.addInitScript(() => {
       window.soundingSlides = 0;
       const proto = AudioBufferSourceNode.prototype;
       const play = proto.start;
       proto.start = function(...args) {
+        window.testContext = this.context;
         const buffer = this.buffer;
         if (buffer?.duration > 1.9 && buffer.duration < 2 && [.762,1.576,.785].includes(args[1])) {
           const start = Math.round(args[1] * buffer.sampleRate);
@@ -99,6 +101,11 @@ async function run() {
     assert.equal(await page.locator("#hand .dragging").count(),0);
     assert.equal(await page.locator("#hand .card").count(),card.count);
     await gesture("touchStart",card.y);
+    await gesture("touchMove",card.y+20);
+    await gesture("touchEnd",card.y+20);
+    assert.equal(await page.locator("#hand .dragging").count(),0);
+    assert.equal(await page.evaluate(()=>state.players[0].hand.length),card.count);
+    await gesture("touchStart",card.y);
     await gesture("touchMove",card.targetY);
     await page.waitForSelector("#hand .dragging");
     await gesture("touchEnd",card.targetY);
@@ -110,7 +117,12 @@ async function run() {
     assert.equal(await page.evaluate(() => TableFeedback.audible()),false);
     await page.locator("#sound-toggle").tap();
     await page.waitForFunction(() => TableFeedback.audible());
-    console.log(engine, "passed mobile drag, cancel, tap, recorded card playback, mute/unmute");
+    await page.evaluate(() => window.testContext.suspend());
+    assert.equal(await page.evaluate(() => TableFeedback.audible()),false);
+    await page.touchscreen.tap(8,8);
+    await page.waitForFunction(() => TableFeedback.audible());
+    assert.deepEqual(errors,[]);
+    console.log(engine, "passed mobile drag, cancel, downward swipe, tap, recorded card playback, mute/unmute");
   } finally {await browser.close();}
 }
 run().catch(error => {console.error(error);process.exitCode = 1;});
