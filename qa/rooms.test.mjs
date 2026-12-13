@@ -33,7 +33,7 @@ async function client(t,endpoint,storage=new Map()) {
     });
   }
   const rooms=context.TableRooms;
-  const state={rooms,storage,close:()=>handlers.pagehide()};
+  const state={rooms,storage,game:vm.runInContext("JokerGame",context),close:()=>handlers.pagehide()};
   t.after(state.close);
   rooms.on(update=>{
     Object.assign(state,update);
@@ -141,4 +141,67 @@ test("retries are idempotent and only the authenticated addressee sees a packet"
   await post("sync","a",true,packet);
   assert.deepEqual((await post("sync","b",false)).mail,[]);
   assert.equal((await post("sync","b",false,packet)).status,400);
+});
+
+test("a full online match keeps both score sheets in sync across a late reload", {timeout:90000}, async t=>{
+  // Only shorten the idle gap between polls. All action deadlines, message
+  // framing, fetch calls, SQLite writes and per-seat projections stay real.
+  const original=globalThis.setTimeout;
+  t.mock.method(globalThis,"setTimeout",(fn,ms,...args)=>
+    original(fn,fn.name==="sync" && ms<1100 ? 12 : ms,...args));
+  const url=await fixture(t);
+  const host=await client(t,url);
+  let guest=await client(t,url);
+  const {code}=await host.rooms.create({name:"Влад",difficulty:"novice",penalty:1000,deckId:"russian"});
+  await guest.rooms.join({name:"Алан",code});
+  await host.rooms.start();
+  let actions=0, reloaded=false;
+  for (;;) {
+    const deadline=Date.now()+6500;
+    while (guest.room?.gameRevision!==host.room.gameRevision || guest.pending) {
+      if (Date.now()>deadline) assert.fail("Lost sync at action "+actions+" "+guest.error);
+      await wait(2);
+    }
+    const table=host.view;
+    assert.equal(guest.view.phase,table.phase);
+    assert.equal(guest.view.history.length,table.history.length);
+    assert.ok(!guest.leak && !host.leak);
+    if (table.phase==="end") break;
+    if (!reloaded && table.history.length===18) {
+      guest.close();
+      guest=await client(t,url,guest.storage);
+      await guest.rooms.resume();
+      reloaded=true;
+      continue;
+    }
+    assert.ok(++actions<900);
+    const actor=table.turn===1 ? guest : host;
+    const view=actor.view;
+    let action;
+    if (view.phase==="bid") action={type:"bid",amount:actor.game.legalBids(view)[0]};
+    else if (view.phase==="trump") action={type:"trump",suit:2};
+    else if (view.phase==="play") {
+      const card=actor.game.legalCards(view)[0];
+      action={type:"play",cardId:card.id};
+      if (card.suit===-1) {
+        action.mode="high";
+        if (!view.trick.length) action.suit=1;
+      }
+    } else action={type:"next"};
+    // Keep requests inside the same rate limit used by ordinary players.
+    if (actor===guest) await wait(120);
+    await actor.rooms.act(action);
+  }
+  assert.ok(reloaded);
+  assert.equal(guest.view.history.length,20);
+  for (let i=0;i<20;i++) {
+    const a=host.view.history[i], b=guest.view.history[i];
+    for (let seat=0;seat<4;seat++) {
+      assert.equal(a.players[seat].points,b.players[(seat+3)%4].points);
+    }
+    const cards=deal=>deal.tricks.flatMap(trick=>trick.cards.map(p=>p.card.id)).join(",");
+    assert.equal(cards(a),cards(b));
+    assert.equal(a.tricks.length,9);
+  }
+  await host.rooms.leave();
 });
