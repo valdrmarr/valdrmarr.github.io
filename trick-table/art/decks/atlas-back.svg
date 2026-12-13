@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 292" preserveAspectRatio="none">
+  <defs>
+    <pattern id="silk" width="27" height="37" x="100" y="146" patternUnits="userSpaceOnUse">
+      <rect width="27" height="37" fill="#c94236"/>
+      <g stroke="#ffb49a" stroke-width=".85" fill="none">
+        <path d="M13.5.4 26.6 18.5 13.5 36.6.4 18.5Z"/>
+        <path d="m13.5 3.1 11.2 15.4-11.2 15.4L2.3 18.5Z"/>
+        <path d="M13.5 5.7 22.8 18.5 13.5 31.3 4.2 18.5Z"/>
+        <path d="M13.5 8.5 20.8 18.5 13.5 28.5 6.2 18.5Z"/>
+        <path d="M13.5 11.1 19 18.5 13.5 25.9 8 18.5Z"/>
+        <path d="m13.5 14.1 3.2 4.4-3.2 4.4-3.2-4.4Z"/>
+        <path d="M0 16 11.6 0M0 13.4 9.7 0M0 10.7 7.8 0M0 8 5.8 0M0 5.3 3.9 0M0 2.7 1.9 0M27 16 15.4 0M27 13.4 17.3 0M27 10.7 19.2 0M27 8 21.2 0M27 5.3 23.1 0M27 2.7 25.1 0"/>
+        <path d="M0 21 11.6 37M0 23.6 9.7 37M0 26.3 7.8 37M0 29 5.8 37M0 31.7 3.9 37M0 34.3 1.9 37M27 21 15.4 37M27 23.6 17.3 37M27 26.3 19.2 37M27 29 21.2 37M27 31.7 23.1 37M27 34.3 25.1 37"/>
+      </g>
+      <path d="m13.5 12 3 6.5-3 6.5-3-6.5Z" fill="#ffeece"/>
+    </pattern>
+  </defs>
+  <rect width="200" height="292" fill="url(#silk)"/>
+</svg>

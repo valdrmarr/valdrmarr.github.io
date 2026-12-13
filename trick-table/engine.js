@@ -10,6 +10,13 @@ const JokerGame = (() => {
     "Вало", "Шапир", "Эбу", "Бубу", "Попо", "Робе", "Хох", "Чико"];
   const rotatingTrumps = Object.freeze([1, 2, 3, 0]);
   const difficulties = Object.freeze(["novice", "amateur", "pro"]);
+  // Saved games and room settings store the amount paid during the third set.
+  const penalties = Object.freeze([400, 800, 500, 1000]);
+  const deckIds = Object.freeze(["default", "bee", "standard", "atlas", "russian"]);
+
+  function penaltyForSet(penalty, set) {
+    return set === 3 || penalty === 500 ? penalty : penalty / 2;
+  }
   const randomSources = new WeakMap();
   const timelines = new WeakMap();
 
@@ -100,8 +107,9 @@ const JokerGame = (() => {
     return order[(order.indexOf(player) + steps) % seats];
   }
 
-  function create(penalty = 500, rng = Math.random, format = "solo", seatNames = ["Вы", null, null, null], difficulty = "amateur") {
-    if (![500, 1000].includes(penalty)) throw new RangeError("Invalid elephant penalty");
+  function create(penalty = 500, rng = Math.random, format = "solo", seatNames = ["Вы", null, null, null], difficulty = "amateur", deckId = "default") {
+    if (!penalties.includes(penalty)) throw new RangeError("Invalid elephant penalty");
+    if (!deckIds.includes(deckId)) throw new RangeError("Invalid deck");
     if (!["solo", "pairs"].includes(format)) throw new RangeError("Invalid game format");
     if (!difficulties.includes(difficulty)) throw new RangeError("Invalid bot difficulty");
     if (!Array.isArray(seatNames) || seatNames.length !== seats || typeof seatNames[0] !== "string" ||
@@ -113,7 +121,7 @@ const JokerGame = (() => {
     const availableNames = botNames.filter(name => !reserved.has(name.toLowerCase()));
     const deck = shuffledDeck(rng);
     const state = {
-      version: 1, penalty, format, difficulty, humanSeats, firstDealer: null, dealer: null, lottery: [], phase: "lottery",
+      version: 1, penalty, format, difficulty, deckId, humanSeats, firstDealer: null, dealer: null, lottery: [], phase: "lottery",
       totalRounds: 20, count: 9, round: 0, set: 1, trick: [], winner: null,
       leader: null, chooser: null, turn: null, trump: null, indicator: null, remaining: [],
       history: [], roundTricks: [], lastTrick: null,
@@ -126,9 +134,10 @@ const JokerGame = (() => {
     randomSources.set(state, rng);
     for (let i = 0; i < deck.length; i++) {
       const card = deck[i];
-      const seat = i % seats;
+      // The table takes the first card, even an ace, before seat zero draws.
+      const seat = i === 0 ? null : (i - 1) % seats;
       state.lottery.push({seat, card});
-      if (card.rank === 14) {
+      if (seat !== null && card.rank === 14) {
         state.firstDealer = state.dealer = seat;
         state.leader = state.chooser = (seat + 1) % seats;
       }
@@ -638,7 +647,7 @@ const JokerGame = (() => {
   }
 
   function dealPoints(won, bid, set, penalty, count) {
-    if (bid > 0 && !won) return -(set === 3 ? penalty : 500);
+    if (bid > 0 && !won) return -penaltyForSet(penalty, set);
     if (won !== bid) return won * (set === 3 ? 20 : 10);
     if (set === 3) return elephantReward();
     return won === count ? won * 100 : (won + 1) * 50;
@@ -687,7 +696,7 @@ const JokerGame = (() => {
   function restore(state) {
     const phases = ["lottery", "reveal", "trump", "bid", "play", "trick", "round", "end"];
     if (!state || state.online || state.version !== 1 || !phases.includes(state.phase) ||
-        ![500, 1000].includes(state.penalty) || ![undefined, "solo", "pairs"].includes(state.format) ||
+        !penalties.includes(state.penalty) || ![undefined, "solo", "pairs"].includes(state.format) ||
         !Array.isArray(state.players) ||
         state.players.length !== seats || !state.players.every(player => Array.isArray(player.hand)) ||
         !Array.isArray(state.lottery) || !Array.isArray(state.remaining) ||
@@ -697,6 +706,7 @@ const JokerGame = (() => {
       throw new RangeError("Invalid saved game");
     }
     state.format ??= "solo";
+    if (!deckIds.includes(state.deckId)) state.deckId = "default";
     state.difficulty ??= "amateur";
     if (!difficulties.includes(state.difficulty)) throw new RangeError("Invalid bot difficulty");
     state.humanSeats ??= [0];
@@ -724,6 +734,7 @@ const JokerGame = (() => {
 
   return {
     create, restore, takeTimeline, legalBids, legalCards, rotatingTrumps, elephantReward, seatOrder, difficulties,
+    penalties, penaltyForSet, deckIds,
     chooseTrump: command(chooseTrump), bid: command(bid), play: command(play), next: command(next),
     replaceWithBot: command(replaceWithBot), autoTurn: command(autoTurn)
   };

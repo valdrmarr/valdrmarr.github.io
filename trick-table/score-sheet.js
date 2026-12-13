@@ -33,7 +33,10 @@ const GameScoreSheet = (() => {
     const cards = heading(players, "Карт", 1, "col");
     cards.rowSpan = 2;
     columns.forEach(({name, seat}) => {
-      const title = heading(players, name, 2, "colgroup");
+      const title = heading(players, "", 2, "colgroup");
+      const nick = node("span", "sheet-nick", name);
+      nick.title = name;
+      title.append(nick);
       if (seat === view.dealer) {
         const dealer = node("span", "sheet-dealer", "D");
         dealer.title = "Сдающий";

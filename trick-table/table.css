@@ -33,7 +33,7 @@ button{color:inherit;cursor:pointer;touch-action:manipulation}
 button:disabled{cursor:default}
 button:focus-visible,input:focus-visible{outline:3px solid #fff1b7;outline-offset:3px}
 h1,h2,h3,p{margin:0}
-button:not(.card) svg,.brand-symbol{display:block;width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+button:not(.card) > svg,.brand-symbol{display:block;width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
 .icons,.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .top,.brand,.nav-group,.nav-button,.gold-button,.lobby-cta,.match-facts,.eyebrow,.table-tools,.status-dock,.modal-head,.dialog-actions{display:flex;align-items:center}
 .top{height:clamp(54px,8vh,80px);justify-content:space-between}
@@ -878,7 +878,7 @@ html[data-motion="reduced"] *::after{animation-duration:0s!important;transition-
 }
 .slot.winning{z-index:5}
 
-#hand button.available{touch-action:none}
+#hand button.available{touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-user-drag:none}
 #hand button.dragging{z-index:15;transition:none;cursor:grabbing;box-shadow:0 12px 25px #120b0880;outline:1px solid #e8c987}
 .aiming .table-stamp {
   color: #c8a45d6b;

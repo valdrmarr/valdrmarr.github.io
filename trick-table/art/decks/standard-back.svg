@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 292" preserveAspectRatio="none">
+  <defs>
+    <pattern id="petal" width="10" height="14" x="100" y="146" patternUnits="userSpaceOnUse">
+      <rect width="10" height="14" fill="#bd3932"/>
+      <path d="M5 0 10 7 5 14 0 7Z" stroke="#dd6b59" fill="none" stroke-width=".85"/>
+      <path d="M5 3q0 2 1.9 4Q5 9 5 11 5 9 3.1 7 5 5 5 3Z" fill="#ffe5c7"/>
+      <path d="M4.6 7 5 5.3 5.4 7 5 8.7Z" fill="#c44737"/>
+      <circle cx="2.1" cy="7" r=".5" fill="#f2bc93"/>
+      <circle cx="7.9" cy="7" r=".5" fill="#f2bc93"/>
+    </pattern>
+    <pattern id="lace" width="6" height="6" x="100" y="146" patternUnits="userSpaceOnUse">
+      <rect width="6" height="6" fill="#ba3129"/>
+      <path d="M3 .4 5.6 3 3 5.6.4 3Z" stroke="#f1ac87" stroke-width=".8" fill="none"/>
+      <circle cx="3" cy="3" r=".78" fill="#fff1d3"/>
+    </pattern>
+  </defs>
+  <rect width="200" height="292" fill="#fbf8ee"/>
+  <rect x="14" y="14" width="172" height="264" fill="url(#lace)" stroke="#b33429" stroke-width="2"/>
+  <rect x="17" y="17" width="166" height="258" stroke="#f7d2ab" fill="none" stroke-width="1"/>
+  <rect x="24" y="24" width="152" height="244" stroke="#fff0cf" stroke-width="1.3" fill="#b7332b"/>
+  <rect x="27" y="27" width="146" height="238" stroke="#efac8f" stroke-width="1.1" fill="url(#petal)"/>
+  <path d="m21 17 4 4-4 4-4-4Zm158 0 4 4-4 4-4-4ZM21 267l4 4-4 4-4-4Zm158 0 4 4-4 4-4-4Z" fill="#f8c298" stroke="#a72b26"/>
+</svg>

@@ -1,0 +1,57 @@
+name: Iron Joker mobile playtest
+on:
+  push:
+    branches: [qa/day1-playtest]
+permissions:
+  contents: read
+jobs:
+  browsers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install Chromium and WebKit
+        run: |
+          npm install --prefix qa --no-save playwright@1.56.1
+          qa/node_modules/.bin/playwright install --with-deps chromium webkit
+          npm install --prefix room-service --no-audit --no-fund
+      - name: Test four distinct clients and private hands
+        run: node --test qa/rooms.test.mjs
+      - name: Test mobile drag, cancel, tap and audio in Chromium
+        if: always()
+        run: |
+          python3 -m http.server 8080 --bind 127.0.0.1 >/tmp/game.log 2>&1 &
+          node qa/audio-touch.cjs chromium
+      - name: Test mobile gestures and audio in WebKit
+        if: always()
+        run: |
+          python3 -m http.server 8080 --bind 127.0.0.1 >/tmp/game-webkit.log 2>&1 &
+          node qa/audio-touch.cjs webkit
+      - name: Join by code and link in independent browsers through Workers and D1
+        if: always()
+        working-directory: room-service
+        run: |
+          npx wrangler d1 migrations apply DB --local
+          npx wrangler dev --ip 127.0.0.1 --port 8787 --var GAME_ORIGIN:http://127.0.0.1:4173 >/tmp/worker.log 2>&1 &
+          for n in {1..30}; do curl --fail -s http://127.0.0.1:8787/health && break; sleep 1; done
+          curl --fail http://127.0.0.1:8787/health || { cat /tmp/worker.log; exit 1; }
+          GAME_ORIGIN=http://127.0.0.1:4173 ROOM_RELAY_URL=http://127.0.0.1:8787 node ../qa/room-browsers.cjs
+      - name: Check dealer draw and viewport
+        if: always()
+        run: |
+          python3 -m http.server 8080 --bind 127.0.0.1 >/tmp/game-deal.log 2>&1 &
+          if [ -f qa/deal-order.cjs ]; then node qa/deal-order.cjs; fi
+          if [ -f qa/layout.cjs ]; then node qa/layout.cjs; fi
+      - name: Check solo and host settings on narrow and wide layouts
+        if: always()
+        run: |
+          python3 -m http.server 8080 --bind 127.0.0.1 >/tmp/game-options.log 2>&1 &
+          node qa/table-options.cjs
+      - name: Check player name, bids and bonus
+        if: always()
+        run: |
+          python3 -m http.server 8080 --bind 127.0.0.1 >/tmp/game-bonus.log 2>&1 &
+          if [ -f qa/name-orders.cjs ]; then node qa/name-orders.cjs; fi

@@ -21,6 +21,68 @@ window.TableCards = (() => {
   };
   const plates = new Map();
   const svgNS = "http://www.w3.org/2000/svg";
+  const suitFiles = ["spades", "hearts", "clubs", "diamonds"];
+  const editions = new Set(["default", "bee", "standard", "atlas", "russian"]);
+  const liveCards = new WeakMap();
+  let activeDeck = "default";
+
+  function printedPlate(file, rows = 1, row = 0) {
+    const print = document.createElement("span");
+    print.className = "deck-illustration";
+    print.setAttribute("aria-hidden", "true");
+    print.style.backgroundImage = 'url("art/decks/' + file + '")';
+    print.style.backgroundSize = "100% " + rows * 100 + "%";
+    if (rows > 1) print.style.backgroundPosition = "center " + row * 100 / (rows - 1) + "%";
+    return print;
+  }
+
+  function printCard(node, deck, {card, rank}) {
+    node.dataset.edition = deck;
+    if (!card) {
+      const file = deck === "russian" ? "russian-back.webp" : deck + "-back.svg";
+      node.replaceChildren(deck === "default" ? TableBack.art() : printedPlate(file));
+      return;
+    }
+    if (deck === "default" || (deck === "russian" && (card.rank < 11 || card.suit === -1))) {
+      node.replaceChildren(face(card, rank));
+      return;
+    }
+    const edition = deck === "standard" || deck === "bee" ? "english" : deck;
+    if (card.suit === -1) {
+      const variant = card.id === "2-6" ? "black" : "red";
+      node.replaceChildren(printedPlate(edition + "-joker-" + variant + ".webp"));
+      return;
+    }
+    const first = edition === "russian" ? 11 : 6;
+    const file = edition + "-" + suitFiles[card.suit] + ".webp";
+    node.replaceChildren(printedPlate(file, 15 - first, card.rank - first));
+    if (edition === "russian") {
+      // On a fanned mobile hand the tiny indices on the original scans disappear.
+      const corner = document.createElement("span");
+      corner.className = "vintage-index";
+      corner.setAttribute("aria-hidden", "true");
+      corner.textContent = ["В", "Д", "К", "Т"][card.rank - 11] + "\n" + TableSuits.signs[card.suit];
+      node.append(corner);
+    }
+  }
+
+  function prepare(node, deck, info) {
+    if (deck === undefined) liveCards.set(node, info);
+    printCard(node, editions.has(deck) ? deck : activeDeck, info);
+    return node;
+  }
+
+  function setDeck(deck) {
+    const next = editions.has(deck) ? deck : "default";
+    if (activeDeck === next) return;
+    activeDeck = next;
+    // Keep the hand's event listeners and the existing opponent fans in place.
+    // Explicitly selected previews have their own edition.
+    for (const node of document.querySelectorAll(".card[data-edition]")) {
+      const info = liveCards.get(node);
+      if (info) printCard(node, next, info);
+    }
+  }
 
   function pip(suit, x, y, scale = 1, inverted = false) {
     return '<path transform="translate(' + x + ' ' + y + ') rotate(' + (inverted ? 180 : 0) + ') scale(' + (scale*.96) + ' ' + (scale*1.08) + ')" d="' + suitPaths[suit] + '"/>';
@@ -90,7 +152,7 @@ window.TableCards = (() => {
     return plates.get(key).cloneNode(true);
   }
 
-  function create(card, {interactive = false, label, rank} = {}) {
+  function create(card, {interactive = false, label, rank, deck} = {}) {
     const node = document.createElement(interactive ? "button" : "span");
     node.className = "card";
     node.dataset.cardId = card.id;
@@ -100,17 +162,15 @@ window.TableCards = (() => {
     if (card.suit === 1 || card.suit === 3) node.classList.add("red");
     if (joker) node.classList.add("joker",card.id === "2-6" ? "joker-silver" : "joker-gold");
     node.setAttribute("aria-label",label || (joker ? "Джокер" : (ranksSpoken[card.rank] || card.rank) + ", " + suitNames[card.suit]));
-    node.append(face(card,rank || rankNames[card.rank] || card.rank));
-    return node;
+    return prepare(node, deck, {card, rank:rank || rankNames[card.rank] || card.rank});
   }
 
-  function back() {
+  function back({deck} = {}) {
     const node = document.createElement("span");
     node.className = "card card-back";
     node.setAttribute("role","img");
     node.setAttribute("aria-label","Рубашка карты");
-    node.append(window.TableBack.art());
-    return node;
+    return prepare(node, deck, {});
   }
-  return Object.freeze({create, back});
+  return Object.freeze({create, back, setDeck});
 })();

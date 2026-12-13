@@ -1,0 +1,138 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { chromium, webkit } = require('playwright');
+const origin = process.env.GAME_ORIGIN || 'http://127.0.0.1:4173';
+const dir = path.resolve(__dirname, '../trick-table');
+const root = origin + '/trick-table/';
+const errors = [];
+
+async function run() {
+  const server = process.env.ROOM_RELAY_URL ? null : await (await import('./local-worker.mjs')).serveRelay(origin);
+  const api = process.env.ROOM_RELAY_URL || server.url;
+  const launch = process.env.LOCAL_BROWSER ? { executablePath: '/usr/bin/chromium', args:['--no-sandbox'] } : {};
+  const chrome = await chromium.launch(launch);
+  const safari = process.env.LOCAL_BROWSER ? chrome : await webkit.launch();
+  const pages = [];
+  async function createClient(browser, width) {
+    const context = await browser.newContext({hasTouch:true, isMobile:true, viewport:{ width, height:844 }});
+    const page = await context.newPage();
+    page.setDefaultTimeout(18000);
+    pages.push(page);
+    page.on('pageerror', err => errors.push(err.stack));
+    page.on('response', r=> { if (r.url().startsWith(root) && r.status() >= 400) errors.push(r.url()+' '+r.status()); });
+    await page.route(root + '**', async route => {
+      const u = new URL(route.request().url());
+      const name = u.pathname.slice('/trick-table/'.length) || 'index.html';
+      assert.ok(!name.includes('..'));
+      const asset = path.join(dir,name);
+      if (name==='index.html') {
+        const html = await fs.readFile(asset,'utf8');
+        assert.ok(html.includes('data-relay='));
+        return route.fulfill({ contentType:'text/html; charset=utf-8', body:html.replace(/data-relay="[^"]*"/,'data-relay="'+api+'"') });
+      }
+      return route.fulfill({path:asset, ...(name.endsWith('.mjs') ? {contentType:'text/javascript'}:{})});
+    });
+    await page.addInitScript(()=>localStorage.setItem('iron-joker.card-motion','reduced'));
+    return page;
+  }
+  async function waitForRoom(page) {
+    await page.locator('#room-wait').waitFor({state:'visible'});
+    return page.locator('#room-code').innerText();
+  }
+  async function hostRoom(page, name, custom=false) {
+    await page.goto(root);
+    await page.locator('#friends-open').tap();
+    await page.fill('#room-nick',name);
+    if (custom) {
+      for (const [field,v] of [['format','pairs'],['difficulty','novice'],['penalty','800']]) {
+        await page.locator('input[name="room-'+field+'"][value="'+v+'"]').evaluate(el=>el.click());
+      }
+      await page.locator('#room-deck-picker').tap();
+      await page.locator('#deck-catalog [data-deck-id="atlas"]').tap();
+    }
+    await page.locator('#room-submit').tap();
+    const code = await waitForRoom(page);
+    assert.match(code,/^R[A-Z2-9]{8}$/);
+    return code;
+  }
+  async function summary(page) {
+    return page.evaluate(()=>({
+      status:document.querySelector('#room-feedback').textContent, room:document.querySelector('#room-connection').textContent,
+      screen:document.body.dataset.screen,phase:window.TableRooms && state?.phase, waiting:playingFrames,
+      step:document.querySelector('#status').textContent
+    })).catch(e=>String(e));
+  }
+  try {
+    const host = await createClient(chrome,393);
+    const guest = await createClient(safari,375);
+    const third = await createClient(chrome,360);
+    await hostRoom(guest,'Коста');
+    await guest.locator('#room-back').tap();
+    await guest.locator('#room-leave-confirm').tap();
+    await guest.locator('#setup').waitFor({state:'visible'});
+    console.log('Mobile guest successfully created and closed a room.');
+    const code = await hostRoom(host,'Влад',true);
+    const invite = await host.evaluate(()=>{let answer; const off=TableRooms.on(s=>answer=s.room.inviteLink);off();return answer;});
+    assert.equal(new URL(invite).searchParams.get('room'), code);
+    await guest.goto(invite);
+    assert.equal(await guest.inputValue('#room-code-input'), code);
+    await guest.fill('#room-nick','Алан');
+    await guest.locator('#room-submit').tap();
+    assert.equal(await waitForRoom(guest),code);
+    await third.goto(root);
+    await third.locator('#friends-open').tap();
+    await third.locator('#room-mode-join').evaluate(el=>el.click());
+    await third.fill('#room-nick','Зарина');
+    await third.fill('#room-code-input',code.toLowerCase());
+    await third.locator('#room-submit').tap();
+    assert.equal(await waitForRoom(third),code);
+    for (const p of pages) {
+      await p.waitForFunction(()=>document.querySelector('#room-occupancy').textContent==='3 из 4');
+      const room = await p.evaluate(()=>{let room; const off=TableRooms.on(s=>room=s.room);off();return room;});
+      assert.equal(room.penalty,800);
+      assert.equal(room.format,'pairs');
+      assert.equal(room.deckId,'atlas');
+      assert.equal(room.difficulty,'novice');
+      assert.deepEqual(room.seats.slice(0,3).map(s=>s.name),['Влад','Зарина','Алан']);
+    }
+    console.log('Two guests joined by link and code, team, deck and penalty are synchronized.');
+    await host.locator('#room-start').tap();
+    for (const p of pages) {
+      await p.waitForFunction(()=>state?.online && state.players[0].hand.length===9 && !playingFrames,null,{timeout:75000});
+    }
+    const hands=await Promise.all(pages.map(page=>page.evaluate(()=>state.players.map(p=>p.hand))));
+    const ids=hands.flatMap(hand=>hand[0].map(c=>c.id));
+    assert.equal(new Set(ids).size,27);
+    for(const hand of hands) assert.ok(hand.slice(1).flat().every(c=>c===null));
+    console.log('27 unique cards, every other player hand concealed.');
+    let guestMoved=false;
+    for(let i=0;i<4;i++) {
+      const ordered=await Promise.all(pages.map(page=>page.evaluate(()=>state.phase==='bid' && state.turn===0)));
+      const active=pages[ordered.findIndex(Boolean)];
+      if(!active)break;
+      const before = await active.evaluate(()=>online.room.gameRevision);
+      await active.locator('button.bid-option:not(:disabled)').first().tap();
+      for(const p of pages) await p.waitForFunction(prev=>online?.room.gameRevision>prev && !playingFrames,before);
+      if(active===guest)guestMoved=true;
+    }
+    assert.ok(guestMoved,'Mobile guest must get a real turn');
+    await Promise.all(pages.map(p=>p.waitForFunction(()=>state.phase==='play' && !playingFrames)));
+    const who = await guest.evaluate(()=>state.players[0].name);
+    await guest.reload();
+    await guest.locator('#setup').waitFor({state:'visible'});
+    await guest.locator('#continue').tap();
+    await guest.waitForFunction(()=>state?.online && !playingFrames && online?.status==='ready');
+    assert.equal(await guest.evaluate(()=>state.players[0].name),who);
+    assert.equal(await guest.evaluate(()=>online.room.seat),2);
+    console.log('Guest acted, reloaded and recovered the correct seat.');
+    assert.deepEqual(errors,[]);
+  } catch(e) {
+    console.error(await Promise.all(pages.map(summary)),errors);
+    throw e;
+  } finally {
+    await Promise.all([...new Set([chrome,safari])].map(b=>b.close()));
+    server?.close();
+  }
+}
+run().catch(e=>{ console.error(e);process.exit(1); });

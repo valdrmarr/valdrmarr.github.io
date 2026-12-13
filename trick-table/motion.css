@@ -2,7 +2,16 @@
 #seats .seat .slot {
   transform: translate(-50%,-50%) rotate(var(--landing-angle, 0deg));
 }
-/* All four draw piles share one stacking order, including their overlapping edges. */
+/* Keep the table card and all four draw piles in the same stacking context. */
+#lottery-table {
+  --pile-origin-x: 0;
+  --pile-origin-y: 0;
+  --pile-x: 0%;
+  --pile-y: 0%;
+  z-index: auto;
+}
+#lottery-table:empty { display: none; }
+#lottery-table,
 #seats .seat[data-seat] .slot.lottery-pile {
   display: block;
   width: 0;

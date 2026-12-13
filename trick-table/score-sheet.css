@@ -85,6 +85,24 @@
   font: 650 clamp(.72rem, 2vw, 1.02rem)/1.15 var(--ui);
 }
 #history thead tr:first-child th { border-bottom-color: var(--rule); }
+/* The next sticky row has a fixed offset. Keep this line at the same height
+   for full-length names, even on a narrow phone. */
+#history .sheet-nick {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#history .sheet-nick:not(:last-child) { max-width: calc(100% - 17px); }
+#sheet-team-result [data-team-name] {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#last-cards .last { min-width: 0; }
+#last-cards .last b, #last-winner, #lottery-record { overflow-wrap: anywhere; }
 #history thead tr:nth-child(2) th {
   top: var(--heading-height);
   height: auto;

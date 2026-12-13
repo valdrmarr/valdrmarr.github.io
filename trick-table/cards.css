@@ -68,3 +68,36 @@
   background-size: 400% 400%;
   background-repeat: no-repeat;
 }
+.deck-illustration {
+  position: absolute;
+  inset: 0;
+  background-repeat: no-repeat;
+  pointer-events: none;
+}
+.card.card-back[data-edition]:not([data-edition="default"]) {
+  background-color: #ede5d4;
+  border-color: #ccc2ad;
+}
+.card[data-edition="russian"]:not(.card-back) {
+  background-color: #eee7d3;
+  color: #242025;
+}
+.card.red[data-edition="russian"] { color: #ac3d2c; }
+.vintage-index { display: none; }
+#hand .card[data-edition="russian"] { container-type: inline-size; }
+#hand .vintage-index {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  top: 3%;
+  left: 2%;
+  width: 17%;
+  height: 26%;
+  background: #efe7d1;
+  border-radius: 30%;
+  color: inherit;
+  font: bold 18cqw/.92 Georgia, "Times New Roman", serif;
+  white-space: pre;
+  text-align: center;
+  pointer-events: none;
+}
