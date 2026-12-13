@@ -1,20 +1,23 @@
 import http from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { once } from 'node:events';
 import worker from '../room-service/worker.mjs';
 
 export async function serveRelay(origin) {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec('PRAGMA foreign_keys=ON');
-  sqlite.exec(readFileSync(new URL('../room-service/drizzle/0000_rooms.sql', import.meta.url), 'utf8'));
+  const dir = new URL('../room-service/drizzle/', import.meta.url);
+  for (const name of readdirSync(dir).filter(name=>name.endsWith('.sql')).sort()) {
+    sqlite.exec(readFileSync(new URL(name,dir),'utf8'));
+  }
   const prepare = (sql, args=[]) => {
     const statement = sqlite.prepare(sql);
     return {
       bind: (...values) => prepare(sql, values),
       first: () => statement.get(...args),
       run: () => ({meta: statement.run(...args)}),
-      all: () => ({results: statement.all(...args)})
+      all: () => statement.columns().length ? {results: statement.all(...args)} : {meta: statement.run(...args)}
     };
   };
   const DB = {

@@ -9,13 +9,13 @@ export function makeRelay({endpoint, code, host, token, epoch, label, onGuest, o
 
   const links = new Map();
   const outbox = [];
-  let stopped = false, running = false, timer, requestController;
+  let stopped = false, running = false, timer, requestController, opened = false;
   let sent = 0, ack = 0, purged = 0, failures = 0;
 
   async function post(route, fields = {}) {
     const controller = new AbortController();
     requestController = controller;
-    const timeout = setTimeout(() => controller.abort(), 6500);
+    const timeout = setTimeout(() => controller.abort(), route==="leave" ? 3000 : 6500);
     try {
       const response = await fetch(new URL("/v1/" + route, base), {
         method:"POST", credentials:"omit", cache:"no-store", redirect:"error",
@@ -85,7 +85,7 @@ export function makeRelay({endpoint, code, host, token, epoch, label, onGuest, o
     running = true;
     const out = batch();
     const cursor = ack;
-    let delay = 540;
+    let delay = 850;
     try {
       const result = await post("sync", {out,ack:cursor,purge:cursor>purged});
       if (stopped) return;
@@ -114,7 +114,7 @@ export function makeRelay({endpoint, code, host, token, epoch, label, onGuest, o
       // Retry the same sequence if the POST succeeded but its response
       // was lost. A new epoch instead requires a new seat handshake.
       if ((error.status && error.status<500) || ++failures>=3) {
-        onFailure(error.message);
+        onFailure(error);
         return;
       }
       delay=400*failures;
@@ -124,8 +124,18 @@ export function makeRelay({endpoint, code, host, token, epoch, label, onGuest, o
     }
   }
   async function open() {
-    const result = await post("open");
+    let result;
+    for (let attempt=0;attempt<2;attempt++) {
+      try { result=await post("open"); break; }
+      catch(error) {
+        if (stopped || attempt || (error.status && error.status<500)) throw error;
+        // Same credentials and epoch make a lost registration response safe to retry.
+        await new Promise(resolve=>setTimeout(resolve,450));
+        if (stopped) return;
+      }
+    }
     if (stopped) return;
+    opened=true;
     epoch=result.epoch;
     if (!host) channel("host");
     schedule(0);
@@ -137,13 +147,20 @@ export function makeRelay({endpoint, code, host, token, epoch, label, onGuest, o
       await new Promise(resolve=>setTimeout(resolve,30));
     }
   }
+  async function closeRoom() {
+    if (!host || !opened || stopped) return;
+    // Only an explicit exit closes the table. Reloading the host must not
+    // invalidate the session that is about to resume from sessionStorage.
+    destroy();
+    try { await post("leave"); } catch { /* the heartbeat lease will expire */ }
+  }
   function destroy() {
     if (stopped) return;
     stopped=true;
     clearTimeout(timer);
     requestController?.abort();
     links.clear();
-    if (epoch) post("leave").catch(()=>{});
+    if (opened && !host) post("leave").catch(()=>{});
   }
-  return {open,flush,destroy};
+  return {open,flush,closeRoom,destroy};
 }

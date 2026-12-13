@@ -83,21 +83,3 @@
   color: #242025;
 }
 .card.red[data-edition="russian"] { color: #ac3d2c; }
-.vintage-index { display: none; }
-#hand .card[data-edition="russian"] { container-type: inline-size; }
-#hand .vintage-index {
-  position: absolute;
-  display: grid;
-  place-items: center;
-  top: 3%;
-  left: 2%;
-  width: 17%;
-  height: 26%;
-  background: #efe7d1;
-  border-radius: 30%;
-  color: inherit;
-  font: bold 18cqw/.92 Georgia, "Times New Roman", serif;
-  white-space: pre;
-  text-align: center;
-  pointer-events: none;
-}

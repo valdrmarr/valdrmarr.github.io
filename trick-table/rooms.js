@@ -3,7 +3,7 @@ window.TableRooms = (() => {
   "use strict";
   const label = "iron-joker-v1";
   const script = document.currentScript;
-  const relayEndpoint = script?.dataset.relay || "";
+  const relayEndpoint = script?.dataset.relay === "same-origin" ? location.origin : script?.dataset.relay || "";
   const assetVersion = script?.src ? new URL(script.src, location.href).searchParams.get("v") : "";
   const storageKey = "iron-joker.room.v1";
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -488,6 +488,12 @@ window.TableRooms = (() => {
       // Old invitations keep their direct data channels. A new room uses
       // a single transport for every guest, including on mobile networks.
       if (s.code.length===9) {
+        const relayFailure = error => {
+          if (!alive()) return;
+          if (error.status===409 && (s.host || error.message==="Ведущий закрыл стол.")) {
+            finish(s,error.message,true);
+          } else failed(s,error.message);
+        };
         check(relayEndpoint,"Обновите страницу для подключения к этому столу.");
         const {makeRelay}=await import("./room-relay.mjs?v="+encodeURIComponent(assetVersion));
         if (!alive()) return;
@@ -496,10 +502,10 @@ window.TableRooms = (() => {
           token:s.host ? s.relayOwner : secret(), epoch:s.host ? secret() : undefined,
           onGuest:conn=>watchGuest(s,conn,gen),
           onHost:conn=>watchHost(s,conn,alive),
-          onFailure:message=>{if(alive())failed(s,message);}
+          onFailure:relayFailure
         });
         s.peer=relay;
-        await relay.open();
+        try { await relay.open(); } catch(error) { relayFailure(error); return; }
         if (!alive()) return;
         if (s.host) { s.revision++; broadcast(s,s.game ? [] : null); ready(s); }
         return;
@@ -649,6 +655,7 @@ window.TableRooms = (() => {
         if (s.peer?.flush) await s.peer.flush();
         else await new Promise(resolve=>setTimeout(resolve,120));
       }
+      await s.peer?.closeRoom?.();
     } else if (s.channel?.open && s.accepted) {
       let limit;
       const notify=async()=>{

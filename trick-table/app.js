@@ -157,6 +157,7 @@ function enterGame() {
   $("penalty-note").textContent = TableOptions.penaltyNote(state.penalty) + " Колода «" + TableOptions.name(state.deckId) + "».";
 }
 function lobby() {
+  cancelCardGesture?.();
   generation++;
   deferredRoomUpdates.length = 0;
   window.clearTimeout(advanceTimer);
@@ -342,12 +343,20 @@ function bindCard(node, card) {
     cancelCardGesture?.();
     suppressClickUntil = 0;
     const transform = getComputedStyle(node).transform;
+    const height = node.getBoundingClientRect().height;
     drag = {id, touch, x:point.clientX, y:point.clientY, moved:false,
       transform:transform === "none" ? "" : transform,
-      boundary:$("hand").getBoundingClientRect().top + 8};
+      table:$("seats").getBoundingClientRect(),
+      boundary:Math.max($("hand").getBoundingClientRect().top + 8, point.clientY - height * .5)};
     cancelCardGesture = reset;
     window.addEventListener("blur", reset);
     document.addEventListener("visibilitychange", reset);
+  }
+  // A low grip can move a card onto the felt while the thumb is still in the
+  // hand. A sideways swipe along the upper edge must never submit a move.
+  function onTable({clientX:x, clientY:y}) {
+    const {left, right, top} = drag.table;
+    return x >= left && x <= right && y >= top && y <= drag.y - 8 && y < drag.boundary;
   }
   function move(point) {
     const dx = point.clientX - drag.x, dy = point.clientY - drag.y;
@@ -355,14 +364,14 @@ function bindCard(node, card) {
     drag.moved = true;
     node.classList.add("dragging");
     node.style.transform = "translate3d(" + dx + "px," + dy + "px,0) " + drag.transform;
-    $("game").classList.toggle("aiming", point.clientY < drag.boundary);
+    $("game").classList.toggle("aiming", onTable(point));
   }
   function finish(point, event) {
     move(point);
     if (drag.moved && !node.disabled && node.isConnected) {
       // Prevent the compatibility click from playing the next card or a Joker option.
       if (event.cancelable) event.preventDefault();
-      if (point.clientY < drag.boundary) choose(card);
+      if (onTable(point)) choose(card);
       else if (!TableMotionPrefs.reduced() && typeof node.animate === "function") {
         const from = node.style.transform, to = drag.transform || "none";
         node.animate([{transform:from},{transform:to}],{duration:170,easing:"ease-out"});
@@ -766,6 +775,8 @@ function present() {
   paintTurnClock();
 }
 function stopTableAnimations(keepIntro = false, discardQueue = true) {
+  // An automatic move or a reconnect can replace the hand mid-gesture.
+  cancelCardGesture?.();
   generation++;
   if (discardQueue) deferredRoomUpdates.length = 0;
   clearTimeout(advanceTimer);

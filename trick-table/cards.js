@@ -5,6 +5,7 @@ window.TableCards = (() => {
   "use strict";
   const suitNames = TableSuits.names;
   const rankNames = {11:"J", 12:"Q", 13:"K", 14:"A"};
+  const cyrillicRanks = {11:"В", 12:"Д", 13:"К", 14:"Т"};
   const ranksSpoken = {11:"Валет", 12:"Дама", 13:"Король", 14:"Туз"};
   const suitPaths = [
     "M0-8.8C-1.6-5.8-7.5-2.2-7.5 2.2c0 3.8 4.6 5.3 6.7 2.2-.3 2-1.4 3.5-3.1 4.6h7.8C2.2 7.9 1.1 6.4.8 4.4c2.1 3.1 6.7 1.6 6.7-2.2C7.5-2.2 1.6-5.8 0-8.8Z",
@@ -47,23 +48,20 @@ window.TableCards = (() => {
       node.replaceChildren(face(card, rank));
       return;
     }
-    const edition = deck === "standard" || deck === "bee" ? "english" : deck;
-    if (card.suit === -1) {
-      const variant = card.id === "2-6" ? "black" : "red";
-      node.replaceChildren(printedPlate(edition + "-joker-" + variant + ".webp"));
-      return;
-    }
-    const first = edition === "russian" ? 11 : 6;
-    const file = edition + "-" + suitFiles[card.suit] + ".webp";
-    node.replaceChildren(printedPlate(file, 15 - first, card.rank - first));
-    if (edition === "russian") {
-      // On a fanned mobile hand the tiny indices on the original scans disappear.
-      const corner = document.createElement("span");
-      corner.className = "vintage-index";
-      corner.setAttribute("aria-hidden", "true");
-      corner.textContent = ["В", "Д", "К", "Т"][card.rank - 11] + "\n" + TableSuits.signs[card.suit];
-      node.append(corner);
-    }
+    const historical = deck === "atlas" || deck === "russian";
+    const edition = historical ? deck : "english";
+    const first = deck === "russian" ? 11 : 6;
+    const artwork = card.suit === -1
+      ? printedPlate(edition + "-joker-" + (card.id === "2-6" ? "black" : "red") + ".webp")
+      : printedPlate(edition + "-" + suitFiles[card.suit] + ".webp", 15 - first, card.rank - first);
+    const marks = cardPrint();
+    const value = historical ? cyrillicRanks[card.rank] || rank : rank;
+    marks.append(...indices(card, value, deck === "russian"));
+    // Keep rank and suit visible until the opaque sprite arrives or if it fails.
+    // The original 1911 indices shrink to 3px in a phone hand, so show the
+    // larger Cyrillic marks above those scans, including on the four aces.
+    if (deck === "russian") node.replaceChildren(artwork, marks);
+    else node.replaceChildren(marks, artwork);
   }
 
   function prepare(node, deck, info) {
@@ -88,7 +86,7 @@ window.TableCards = (() => {
     return '<path transform="translate(' + x + ' ' + y + ') rotate(' + (inverted ? 180 : 0) + ') scale(' + (scale*.96) + ' ' + (scale*1.08) + ')" d="' + suitPaths[suit] + '"/>';
   }
 
-  function indices(card, rank) {
+  function indices(card, rank, framed = false) {
     const upper = document.createElementNS(svgNS,"g");
     const value = document.createElementNS(svgNS,"text");
     if (card.suit === -1) {
@@ -111,8 +109,17 @@ window.TableCards = (() => {
       upper.innerHTML = pip(card.suit,11,34,.72);
     }
     upper.append(value);
+    if (framed) {
+      upper.setAttribute("transform", "translate(5 -2)");
+      const field = document.createElementNS(svgNS,"path");
+      field.setAttribute("d", "M-6 1H28V29Q28 46 11 46H-6Z");
+      field.setAttribute("fill", "#f3ead2");
+      field.setAttribute("stroke", "#b79968");
+      field.setAttribute("stroke-width", ".65");
+      upper.prepend(field);
+    }
     const lower = upper.cloneNode(true);
-    lower.setAttribute("transform","rotate(180 50 73)");
+    lower.setAttribute("transform","rotate(180 50 73)" + (framed ? " translate(5 -2)" : ""));
     return [upper,lower];
   }
 
@@ -125,17 +132,22 @@ window.TableCards = (() => {
     return picture;
   }
 
+  function cardPrint() {
+    const print = document.createElementNS(svgNS,"svg");
+    print.setAttribute("viewBox","0 0 100 146");
+    print.setAttribute("class","card-print");
+    print.setAttribute("aria-hidden","true");
+    print.setAttribute("focusable","false");
+    return print;
+  }
+
   function face(card, rank) {
     const joker = card.suit === -1;
     const jokerColor = card.id === "2-6" ? 1 : 0;
     const key = joker ? "joker-" + jokerColor : [card.suit,card.rank,rank].join("-");
     if (!plates.has(key)) {
       const plate = document.createDocumentFragment();
-      const print = document.createElementNS(svgNS,"svg");
-      print.setAttribute("viewBox","0 0 100 146");
-      print.setAttribute("class","card-print");
-      print.setAttribute("aria-hidden","true");
-      print.setAttribute("focusable","false");
+      const print = cardPrint();
       if (joker) {
         plate.append(illustration(jokerColor,3));
       } else if (card.rank === 14) {

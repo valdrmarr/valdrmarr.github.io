@@ -1,15 +1,43 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const http = require('node:http');
+const {once} = require('node:events');
 const { chromium, webkit } = require('playwright');
 const origin = process.env.GAME_ORIGIN || 'http://127.0.0.1:4173';
 const dir = path.resolve(__dirname, '../trick-table');
-const root = origin + '/trick-table/';
+const root = process.env.PREVIEW_URL || origin + '/trick-table/';
 const errors = [];
 
+// Serve the page over real HTTP. A fulfilled navigation has no network
+// address in Chromium, which can block the subsequent loopback requests.
+async function serveGame(api) {
+  const {hostname,port} = new URL(origin);
+  assert.equal(hostname,'127.0.0.1');
+  const mime = {'.js':'text/javascript','.mjs':'text/javascript','.css':'text/css',
+    '.html':'text/html; charset=utf-8','.webp':'image/webp','.svg':'image/svg+xml',
+    '.woff2':'font/woff2','.png':'image/png','.wav':'audio/wav','.mp3':'audio/mpeg'};
+  const site = http.createServer(async (req,res)=>{
+    try {
+      const u = new URL(req.url,origin);
+      if (!u.pathname.startsWith('/trick-table/')) {res.writeHead(404).end();return;}
+      const file = path.resolve(dir,decodeURIComponent(u.pathname.slice(13)) || 'index.html');
+      if (!file.startsWith(dir+path.sep)) {res.writeHead(404).end();return;}
+      let body = await fs.readFile(file);
+      if (file===path.join(dir,'index.html')) {
+        body = body.toString().replace(/data-relay="[^"]*"/,'data-relay="'+api+'"');
+      }
+      res.writeHead(200,{'Content-Type':mime[path.extname(file)] || 'application/octet-stream'}).end(body);
+    } catch {res.writeHead(404).end();}
+  });
+  site.listen(Number(port),hostname);
+  await once(site,'listening');
+  return site;
+}
+
 async function run() {
-  const server = process.env.ROOM_RELAY_URL ? null : await (await import('./local-worker.mjs')).serveRelay(origin);
-  const api = process.env.ROOM_RELAY_URL || server.url;
+  const server = process.env.ROOM_RELAY_URL || process.env.PREVIEW_URL ? null : await (await import('./local-worker.mjs')).serveRelay(origin);
+  const site = process.env.PREVIEW_URL ? null : await serveGame(process.env.ROOM_RELAY_URL || server.url);
   const launch = process.env.LOCAL_BROWSER ? { executablePath: '/usr/bin/chromium', args:['--no-sandbox'] } : {};
   const chrome = await chromium.launch(launch);
   const safari = process.env.LOCAL_BROWSER ? chrome : await webkit.launch();
@@ -20,18 +48,11 @@ async function run() {
     page.setDefaultTimeout(18000);
     pages.push(page);
     page.on('pageerror', err => errors.push(err.stack));
-    page.on('response', r=> { if (r.url().startsWith(root) && r.status() >= 400) errors.push(r.url()+' '+r.status()); });
-    await page.route(root + '**', async route => {
-      const u = new URL(route.request().url());
-      const name = u.pathname.slice('/trick-table/'.length) || 'index.html';
-      assert.ok(!name.includes('..'));
-      const asset = path.join(dir,name);
-      if (name==='index.html') {
-        const html = await fs.readFile(asset,'utf8');
-        assert.ok(html.includes('data-relay='));
-        return route.fulfill({ contentType:'text/html; charset=utf-8', body:html.replace(/data-relay="[^"]*"/,'data-relay="'+api+'"') });
-      }
-      return route.fulfill({path:asset, ...(name.endsWith('.mjs') ? {contentType:'text/javascript'}:{})});
+    page.on('requestfailed', req=>console.warn('Failed',new URL(req.url()).pathname,req.failure()?.errorText));
+    page.on('response', r=> {
+      const pathname = new URL(r.url()).pathname;
+      if (r.status()>=400 && !pathname.startsWith('/v1/')) errors.push(pathname+' '+r.status());
+      if (r.status()>=400) console.warn('HTTP',r.status(),pathname);
     });
     await page.addInitScript(()=>localStorage.setItem('iron-joker.card-motion','reduced'));
     return page;
@@ -58,9 +79,9 @@ async function run() {
   }
   async function summary(page) {
     return page.evaluate(()=>({
-      status:document.querySelector('#room-feedback').textContent, room:document.querySelector('#room-connection').textContent,
+      status:document.querySelector('#room-feedback')?.textContent, room:document.querySelector('#room-connection')?.textContent,
       screen:document.body.dataset.screen,phase:window.TableRooms && state?.phase, waiting:playingFrames,
-      step:document.querySelector('#status').textContent
+      step:document.querySelector('#status')?.textContent
     })).catch(e=>String(e));
   }
   try {
@@ -126,12 +147,17 @@ async function run() {
     assert.equal(await guest.evaluate(()=>state.players[0].name),who);
     assert.equal(await guest.evaluate(()=>online.room.seat),2);
     console.log('Guest acted, reloaded and recovered the correct seat.');
+    await host.locator('#restart').tap();
+    await host.locator('#room-leave-confirm').tap();
+    for (const p of [guest,third]) await p.waitForFunction(()=>!TableRooms.saved());
+    console.log('Explicit host exit closed the table on both guests.');
     assert.deepEqual(errors,[]);
   } catch(e) {
     console.error(await Promise.all(pages.map(summary)),errors);
     throw e;
   } finally {
     await Promise.all([...new Set([chrome,safari])].map(b=>b.close()));
+    site?.close();
     server?.close();
   }
 }

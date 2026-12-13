@@ -83,6 +83,7 @@
   gap: 12px;
 }
 .solo-name input { min-width: 0; }
+.decision-head { overflow-wrap: anywhere; }
 .plaque strong {
   max-width: min(16vw, 170px);
   white-space: nowrap;
@@ -120,6 +121,7 @@
   font-variant-numeric: tabular-nums;
 }
 .status-dock > div:first-of-type { min-width: 0; overflow-wrap: anywhere; }
+.status-dock > div:first-of-type > * { min-width: 0; }
 #dock-actions:empty { display: none; }
 @media (max-width: 600px) and (orientation: portrait) {
   .lobby { grid-template-rows: clamp(135px,calc(100svh - 475px),48svh) auto; }
@@ -129,6 +131,7 @@
   .seat[data-seat="2"] .plaque strong { max-width: 30vw; }
   .seat:is([data-seat="1"], [data-seat="3"]) .plaque strong { max-width: 21vw; }
   .status-dock { padding-block: 4px; }
+  .status-dock > div:first-of-type { grid-template-columns: minmax(0, 1fr); }
   #bid-balance { font-size: .73rem; }
 }
 @media (max-height: 600px) and (orientation: landscape) {

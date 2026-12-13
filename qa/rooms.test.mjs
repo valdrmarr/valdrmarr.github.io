@@ -2,6 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import vm from "node:vm";
+import {fileURLToPath} from "node:url";
 import {setTimeout as wait} from "node:timers/promises";
 import {serveRelay} from "./local-worker.mjs";
 
@@ -28,7 +29,7 @@ async function client(t,endpoint,storage=new Map()) {
   for (const file of ["engine.js","net-game.js","rooms.js"]) {
     const url=new URL(file,root);
     vm.runInContext(await readFile(url,"utf8"),context,{
-      filename:url.pathname,importModuleDynamically:vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER
+      filename:fileURLToPath(url),importModuleDynamically:vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER
     });
   }
   const rooms=context.TableRooms;

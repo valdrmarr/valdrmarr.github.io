@@ -816,7 +816,7 @@ dialog:not(.notebook) .close,
   .brand { gap: 7px; }
   .nav-group { gap: 2px; }
   .nav-button { min-width: 40px; justify-content: center; white-space: nowrap; }
-  body:has(#game:not([hidden])) #rules-open span {
+  body[data-screen="game"] #rules-open span {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -824,6 +824,21 @@ dialog:not(.notebook) .close,
     overflow: hidden;
   }
   .table-tools { align-items: flex-end; }
+}
+/* Keep all three header actions reachable at 320px, including when WebKit
+   uses a wider fallback font before the Cyrillic typeface finishes loading. */
+@media (max-width: 375px) {
+  .brand { font-size: clamp(1.05rem, 5.4vw, 1.24rem); gap: 5px; }
+  .brand-symbol { width: 21px; height: 23px; }
+  .nav-group .nav-button { width: 40px; height: 40px; padding: 0; justify-content: center; }
+  .nav-button span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 @media(max-height:600px) and (orientation:landscape){
   main{padding:0 4px 3px}.top{height:34px;padding-inline:9px}.brand{font-size:1.1rem}.brand-symbol{width:18px;height:22px}.nav-button{min-height:32px;font-size:.75rem}.nav-button svg{height:16px}

@@ -93,7 +93,14 @@ async function exercise(page) {
       }).map(el => el.className || el.id);
     });
     assert.deepEqual(clipped, [], "Offscreen elements at " + width + "px: " + clipped);
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    const overflow = await page.evaluate(() => {
+      if (document.documentElement.scrollWidth <= innerWidth + 1) return null;
+      const outside = [...document.querySelectorAll("body *")].filter(el=>
+        el.matches(".brand,.nav-group") || el.getBoundingClientRect().right > innerWidth+1);
+      return {innerWidth, scrollWidth: document.documentElement.scrollWidth,
+        outside:outside.slice(0,20).map(el=>[el.id||el.className,el.getBoundingClientRect().toJSON()])};
+    });
+    assert.equal(overflow,null,"Overflow at " + width + "x" + height + ": " + JSON.stringify(overflow));
   }
   assert.deepEqual(errors, []);
 }
