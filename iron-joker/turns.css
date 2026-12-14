@@ -37,10 +37,10 @@
 #game[data-format="pairs"] .seat.active .avatar::after { opacity: 0; }
 @media (prefers-reduced-motion: no-preference) {
   html[data-motion="full"] .seat.active:not([data-urgency]) .turn-arc {
-    animation: turn-breath 2.4s ease-in-out infinite;
+    will-change: opacity; animation: turn-breath 2.4s ease-in-out infinite;
   }
 }
-@keyframes turn-breath { 50% { stroke-opacity: .78; } }
+@keyframes turn-breath { 50% { opacity: .78; } }
 @media (max-height: 360px) and (orientation: landscape) {
   .turn-ring { top: -3px; left: -3px; width: calc(100% + 6px); height: calc(100% + 6px); }
   .turn-arc { stroke-width: 8; }
