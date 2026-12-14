@@ -266,11 +266,13 @@ function sameGuestFrame(local, host) {
   return host.card?.id === sent.card.id && played?.seat === 0 &&
     played.mode === sent.mode && played.suit === sent.suit;
 }
-async function submitOnline(action) {
+async function submitOnline(action, release) {
   if (!onlineReady()) return;
   const preview = guestFrame(action);
   const revision = online.room.gameRevision;
-  const request = {};
+  // Keep the drop position local. The host renders its own room update,
+  // whereas a guest animates immediately, before the reply arrives.
+  const request = {release};
   onlineRequest = request;
   if (!preview) present();
   let message;
@@ -278,7 +280,7 @@ async function submitOnline(action) {
     const sent = TableRooms.act(action, revision);
     if (preview && onlineRequest === request && online?.status === "ready" &&
         online.room.gameRevision === revision && !playingFrames) {
-      await animateTable([preview], null, sent);
+      await animateTable([preview], null, sent, release);
     }
     await sent;
   }
@@ -293,11 +295,11 @@ async function submitOnline(action) {
     }
   }
 }
-function takeAction(action) {
+function takeAction(action, release = null) {
   if (playingFrames || $("game").hidden) return;
   clearTimeout(advanceTimer);
   pendingJoker = null;
-  if (online) { submitOnline(action); return; }
+  if (online) { submitOnline(action, release); return; }
   const collectSeat = state.phase === "trick" ? state.winner : null;
   switch (action.type) {
     case "next": JokerGame.next(state); break;
@@ -306,13 +308,13 @@ function takeAction(action) {
     case "play": JokerGame.play(state, action.cardId, action.mode, action.suit); break;
     case "slam": JokerGame.slam(state, action.cardId, action.all); break;
   }
-  runTimeline(collectSeat);
+  runTimeline(collectSeat, release);
 }
-function runTimeline(collectSeat = null) {
+function runTimeline(collectSeat = null, release = null) {
   storeGame();
-  return animateTable(JokerGame.takeTimeline(state), collectSeat);
+  return animateTable(JokerGame.takeTimeline(state), collectSeat, null, release);
 }
-async function animateTable(frames, collectSeat, submission = null) {
+async function animateTable(frames, collectSeat, submission = null, release = null) {
   const turn = ++generation;
   const confirmed = submission?.then(() => true, () => {
     if (turn === generation) TableMotion.cancel();
@@ -367,7 +369,7 @@ async function animateTable(frames, collectSeat, submission = null) {
         if (event.automatic) say("Автоход · Новичок",event.state.players[event.seat].name);
         else say(phases[event.type], event.type === "play" || event.type === "bid" ? event.state.players[event.seat].name : "");
       }
-    }, {collectSeat, holdOpenTrump:guest});
+    }, {collectSeat, holdOpenTrump:guest, release});
     if (confirmed) {
       // Keep the card on the felt even if the flight finishes before the
       // response. The host sends its state before acknowledging the command.
@@ -433,14 +435,14 @@ function offerSlam(view) {
 function sweepResult(view) {
   return view.sweep.seat === 0 ? "Вы забираете обе взятки" : view.players[view.sweep.seat].name + " забирает обе взятки";
 }
-function choose(card) {
+function choose(card, release = null) {
   if (playingFrames || (online && !onlineReady()) || state.phase !== "play") return;
   const quick = card.suit === -1 && JokerGame.slamSize(state) && state.players[0].hand.some(c => c.id === card.id);
   if (!quick && (state.turn !== 0 || !JokerGame.legalCards(state).some(c => c.id === card.id))) return;
   if (card.suit === -1) {
     pendingJoker = card;
     present();
-  } else takeAction({type:"play", cardId:card.id});
+  } else takeAction({type:"play", cardId:card.id}, release);
 }
 
 // The guest receives fresh projections on every play. Keep the actual button
@@ -551,9 +553,12 @@ function bindCard(node, card) {
       cancel();
       return;
     }
-    if (playingFrames) stopTableAnimations(false, false, state);
-    choose(card);
+    // Measure the card itself, including the off-centre grip and CSS lift,
+    // before cancelling any preceding flight or clearing the drag transform.
+    const release = drag.moved && card.suit !== -1 ? TableMotion.releasePose(node) : null;
     reset(false);
+    if (playingFrames) stopTableAnimations(false, false, state);
+    choose(card, release);
   }
   function movePointer(event) {
     if (event.pointerId === drag?.id) move(event);
@@ -1183,7 +1188,7 @@ function receiveOnline(update) {
   } else if (rosterChanged) showRoster(state);
   const collectSeat = changed && !rematch && previous?.phase === "trick" ? previous.winner : null;
   if (update.events?.length || Number.isInteger(collectSeat) || TableFormat.activeIntro) {
-    animateTable(update.events || [], collectSeat);
+    animateTable(update.events || [], collectSeat, null, online.room.host ? onlineRequest?.release : null);
   } else present();
 }
 function scoreSheet() {

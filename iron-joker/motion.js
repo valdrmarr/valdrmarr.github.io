@@ -301,6 +301,11 @@ const TableMotion = (() => {
     return new Map(handCards().map(card => [card.dataset.cardId, footprint(card)]));
   }
 
+  function releasePose(card) {
+    const pose = footprint(card);
+    return pose && {id:card.dataset.cardId, pose};
+  }
+
   function settleHand(previous, signal) {
     // Measure the fan in one pass. Starting a transform before measuring
     // the next card can force a separate style/layout update per card.
@@ -367,9 +372,14 @@ const TableMotion = (() => {
     return null;
   }
 
-  function travelPath(from, to, {pose, via, slam, insert, fade, drawSide}) {
+  function travelPath(from, to, {pose, via, slam, insert, fade, drawSide, drop}) {
     let path, easing;
-    if (slam) {
+    if (drop) {
+      // The player has already lifted the card. Settle straight onto the
+      // felt, even if the release is almost exactly over the slot.
+      path = [{transform:pose(from)}, {transform:pose(to)}];
+      easing = "cubic-bezier(.25,.12,.25,1)";
+    } else if (slam) {
       const lifted = {
         x:mix(from.x, to.x, .7), y:mix(from.y, to.y, .7) - 20,
         w:from.w * 1.15, h:from.h * 1.15, r:mix(from.r, to.r, .7)
@@ -417,7 +427,7 @@ const TableMotion = (() => {
     return {path, easing};
   }
 
-  async function fly(layer, from, to, {face, flip, flipAxis = "y", via, duration, slam = false, insert = false, onLand, landing, departure, drawSide}, signal) {
+  async function fly(layer, from, to, {face, flip, flipAxis = "y", via, duration, slam = false, insert = false, onLand, landing, departure, drawSide, drop = false}, signal) {
     if (!from || !to || signal.aborted) return;
     const width = Math.max(1, face?.offsetWidth || Math.max(from.w,to.w));
     const height = Math.max(1, face?.offsetHeight || Math.max(from.h,to.h));
@@ -444,7 +454,7 @@ const TableMotion = (() => {
     layer.append(object);
     const pose = p => "translate3d(" + (p.x - origin.left - width / 2) + "px," + (p.y - origin.top - height / 2) + "px,0)" +
       " rotate(" + p.r + "deg) scale(" + p.w / width + "," + p.h / height + ")";
-    const trajectory = {pose, via, slam, insert, drawSide, fade:flip === "hide" || !face};
+    const trajectory = {pose, via, slam, insert, drawSide, drop, fade:flip === "hide" || !face};
     const {path, easing} = travelPath(from, to, trajectory);
     const turn = front && turnPath(flip, slam);
     const horizontalEdge = flipAxis === "x";
@@ -455,7 +465,7 @@ const TableMotion = (() => {
     }));
     const shadowPath = turn || [[0,0],[slam ? .4 : .5,0],[1,0]];
     const shade = shadowPath.map(([offset,angle]) => {
-      const lift = insert ? 0 : 4 * offset * (1-offset);
+      const lift = drop ? 1 - offset : insert ? 0 : 4 * offset * (1-offset);
       const projection = Math.max(.12, Math.abs(Math.cos(angle*Math.PI/180)));
       const scale = horizontalEdge ? ".98," + projection : projection + ",.98";
       return {offset, transform:"translate(" + (1+3*lift) + "px," + (2+8*lift) + "px) scale(" + scale + ")",
@@ -704,7 +714,7 @@ const TableMotion = (() => {
     if (!signal.aborted) await strike(signal);
   }
 
-  async function play(event, paint, layer, signal) {
+  async function play(event, paint, layer, signal, released) {
     const lottery = event.type === "lottery";
     const previous = !lottery && event.seat === 0 ? handLayout() : null;
     const previousSeat = !lottery && footprint(playerAnchor(seatFor(event.seat)));
@@ -716,12 +726,14 @@ const TableMotion = (() => {
     const finish = footprint(face);
     const anchor = lottery ? footprint(deck()) : previousSeat || footprint(playerAnchor(seat));
     if (!finish || !anchor) return;
-    const own = previous?.get(event.card.id);
+    const own = released || previous?.get(event.card.id);
     const width = Math.min(finish.w * .78, Math.max(28, anchor.w * .9));
     const position = tableDraw ? 0 : Number(seat.dataset.seat);
     const start = own || (lottery ? anchor : at(anchor, width, width * finish.h / finish.w, (position - 2) * 11));
     const mode = !lottery && event.card.suit === -1 ? event.state.trick.find(entry => entry.seat === event.seat)?.mode : null;
     const slam = mode === "high";
+    const duration = released ? Math.min(210, 135 + .25 * Math.hypot(finish.x-start.x, finish.y-start.y))
+      : lottery ? 420 : slam ? 200 : 250;
     const holdScale = landingHoldScale(event);
     if (lottery) TableFeedback.draw();
     else if (slam) TableFeedback.declare(mode);
@@ -738,7 +750,7 @@ const TableMotion = (() => {
         previous && settleHand(previous, signal),
         mode === "low" ? tuck(layer, position, start, finish, face, event.card, own, contact, signal)
           : fly(layer, start, finish, {face, flip:own ? null : "show", flipAxis:position%2===0 ? "x" : "y",
-            duration:lottery ? 420 : slam ? 200 : 250, slam, onLand:contact,
+            duration, slam, drop:!!released, onLand:contact,
             drawSide:lottery && !tableDraw ? position : null,
             landing:() => footprint(face), departure:lottery ? () => footprint(deck()) : null}, signal)
       ]);
@@ -794,7 +806,7 @@ const TableMotion = (() => {
     else await accent(seatFor(seat)?.querySelector("[data-bid], small, .avatar"), 180, signal);
   }
 
-  async function run(frames, paint, {collectSeat = null, holdOpenTrump = false} = {}) {
+  async function run(frames, paint, {collectSeat = null, holdOpenTrump = false, release = null} = {}) {
     cancel();
     if (document.hidden) return;
     const controller = new AbortController();
@@ -807,7 +819,12 @@ const TableMotion = (() => {
     document.body.append(layer);
     try {
       const still = reduced();
-      if (!still) await checkAnimationClock(layer, signal);
+      const first = frames[0];
+      const released = release && first?.type === "play" && first.seat === 0 && !first.automatic &&
+        first.card.id === release.id ? release.pose : null;
+      // Replace the hand card with the flight in this same paint. A cold
+      // clock probe can otherwise leave the reset fan visible for a frame.
+      if (!still && !released) await checkAnimationClock(layer, signal);
       if (signal.aborted) return;
       if (startsFreshDeck(frames)) {
         // Loading normally finishes during the shuffle. A stalled request
@@ -873,7 +890,7 @@ const TableMotion = (() => {
         } else if (event.type === "sweep") {
           await sweep(event, paint, layer, signal);
         } else if (event.type === "play" || event.type === "lottery") {
-          await play(event, paint, layer, signal);
+          await play(event, paint, layer, signal, i === 0 ? released : null);
         } else {
           paint(event);
           if (event.type === "trick") {
@@ -904,6 +921,6 @@ const TableMotion = (() => {
     }
   }
 
-  return {run, cancel, landingAngle, gameDuration, revealPause, startsFreshDeck,
+  return {run, cancel, landingAngle, gameDuration, revealPause, startsFreshDeck, releasePose,
     openLobbyFan, closeLobbyFan, animateArtwork};
 })();
