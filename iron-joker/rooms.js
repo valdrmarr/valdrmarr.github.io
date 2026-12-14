@@ -11,13 +11,14 @@ window.TableRooms = (() => {
   const turnLength = 10000, resultPause = 4000;
   const listeners = new Set();
   const reactionDelay = 2500;
-  const reactionIds = Object.freeze(["clap","laugh","wow","sad","think","fire","good","thanks","oops","luck","close","again"]);
+  const reactionIds = Object.freeze(["clap","laugh","wow","sad","think","fire","facepalm","angry","good","thanks","oops","extra","joker","again"]);
   const reactionListeners = new Set();
   let active, library, transfer = 0;
   let latest = {room:null, view:null, status:"idle", pending:false, error:""};
 
   function emit(change, events = []) {
     latest = {...latest, ...change};
+    if (!latest.room) latest.previousSheet=null;
     for (const listener of listeners) {
       try { listener({...latest, events}); } catch (error) { console.error(error); }
     }
@@ -100,7 +101,8 @@ window.TableRooms = (() => {
     const record = {v:1, host:s.host, code:s.code, name:s.name, avatar:s.avatar, roomName:s.roomName,
       format:s.format, penalty:s.penalty, deckId:s.deckId, difficulty:s.difficulty, credential:s.credential, sequence:s.sequence,
       revision:s.revision, gameRevision:s.gameRevision};
-    if (s.host) Object.assign(record, {members:s.members, state:s.game, turnClock:s.turnClock, nextDealAt:s.nextDealAt, relayOwner:s.relayOwner});
+    if (s.host) Object.assign(record, {members:s.members, state:s.game, matchNumber:s.matchNumber, previousSheet:s.previousSheet,
+      turnClock:s.turnClock, nextDealAt:s.nextDealAt, relayOwner:s.relayOwner});
     try { sessionStorage.setItem(storageKey, JSON.stringify(record)); } catch {}
   }
   function clearSaved(s) {
@@ -131,7 +133,7 @@ window.TableRooms = (() => {
   }
   function makeSession(values) {
     return Object.assign({links:new Map(), clients:new Map(), members:[null,null,null,null], sequence:0, difficulty:"amateur", deckId:"default",
-      revision:0, gameRevision:0, generation:0, failures:0, established:false, game:null}, values,
+      revision:0, gameRevision:0, matchNumber:values.state ? 1 : 0, generation:0, failures:0, established:false, game:null}, values,
       {avatar:TableNetGame.avatarFor(values.avatar), reactionAfter:[0,0,0,0]});
   }
   function write(connection, message) {
@@ -162,13 +164,17 @@ window.TableRooms = (() => {
       nextDealIn:s.nextDealAt == null ? null : Math.max(0,s.nextDealAt-Date.now()),
       turnClock:clock ? {revision:clock.revision,seat:clock.seat,waiting:!clock.started,
         remaining:clock.started ? Math.max(0,clock.deadline-Date.now()) : null} : null,
-      started:!!s.game,reactions:true,revision:s.revision,gameRevision:s.gameRevision,
+      started:!!s.game,reactions:true,matchNumber:s.matchNumber,revision:s.revision,gameRevision:s.gameRevision,
       seats:s.members.map((member,i) => member && {name:member.name,avatar:TableNetGame.avatarFor(member.avatar),
         online:i===0 || s.clients.has(member.id),host:i===0})};
   }
-  function snapshot(s, seat, frames, includeView, historyBase=0) {
+  function snapshot(s, seat, frames, includeView, historyBase=0, knownMatch) {
     const message = {kind:"state", room:roster(s,seat)};
     if (!includeView) return message;
+    if (knownMatch!==s.matchNumber) {
+      historyBase=0;
+      if (s.previousSheet) message.previousSheet=TableNetGame.scoreSummary(s.previousSheet,seat);
+    }
     message.historyBase = historyBase;
     message.view = s.game ? TableNetGame.view(s.game,seat,{historySince:historyBase}) : null;
     message.events = frames.map(frame => {
@@ -184,6 +190,12 @@ window.TableRooms = (() => {
     check(room && room.code===s.code && Number.isInteger(room.seat) && room.seat>=0 && room.seat<4 &&
       room.host===s.host && Number.isSafeInteger(room.revision) && Number.isSafeInteger(room.gameRevision), "Неверное состояние комнаты.");
     if (room.revision < (latest.room?.revision ?? -1)) return;
+    const newMatch=room.matchNumber!==latest.room?.matchNumber;
+    if (newMatch) {
+      clearTimeout(s.renderTimer);
+      s.renderingRevision=s.presentedRevision=null;
+      s.reactionAfter.fill(0);
+    }
     for (const member of room.seats) if (member) member.avatar=TableNetGame.avatarFor(member.avatar);
     if (room.nextDealIn != null) room.nextDealAt=Date.now()+room.nextDealIn;
     if (room.turnClock?.remaining != null) {
@@ -208,7 +220,8 @@ window.TableRooms = (() => {
     });
     s.roomName=room.name; s.seat=room.seat; s.avatar=room.seats[room.seat]?.avatar || "flag";
     s.deckId=JokerGame.normalizeDeck(room.deckId); s.format=room.format; s.penalty=room.penalty; s.difficulty=room.difficulty;
-    emit({room,view,status:"ready",error:"",pending:!!s.command},events);
+    const previousSheet=packet.previousSheet || (newMatch ? null : latest.previousSheet);
+    emit({room,view,previousSheet,status:"ready",error:"",pending:!!s.command},events);
   }
   function broadcast(s, frames = null, newClient = null) {
     syncTurnClock(s);
@@ -218,12 +231,15 @@ window.TableRooms = (() => {
       if (!client) continue;
       try {
         const includeView=frames!==null || client===newClient;
-        write(client.conn,snapshot(s,seat,frames || [],includeView,client.historyLength || 0));
-        if (includeView) client.historyLength=s.game?.history.length || 0;
+        write(client.conn,snapshot(s,seat,frames || [],includeView,client.historyLength || 0,client.matchNumber));
+        if (includeView) {
+          client.historyLength=s.game?.history.length || 0;
+          client.matchNumber=s.matchNumber;
+        }
       }
       catch { client.conn.close(); }
     }
-    receiveState(s,snapshot(s,0,frames || [],frames!==null || !latest.room,latest.view?.history.length || 0));
+    receiveState(s,snapshot(s,0,frames || [],frames!==null || !latest.room,latest.view?.history.length || 0,latest.room?.matchNumber));
   }
   function rejectCommand(s, message) {
     if (!s.command) return;
@@ -706,13 +722,28 @@ window.TableRooms = (() => {
     check(s?.host && latest.status==="ready" && !s.game,"Начать партию может хозяин в комнате ожидания.");
     check(s.clients.size>=1,"Дождитесь хотя бы одного друга.");
     const members=s.members.map((m,i)=>i===0 || (m && s.clients.has(m.id)) ? m : null);
+    beginMatch(s,members);
+  }
+  async function rematch(revision=latest.room?.gameRevision) {
+    const s=active;
+    check(s?.host && !s.leaving && latest.status==="ready","Новую партию запускает ведущий.");
+    check(s.game?.phase==="end" && revision===s.gameRevision,"Дождитесь завершения партии.");
+    check(s.clients.size>=1,"Дождитесь возвращения хотя бы одного друга.");
+    // Keep the same channels, seat credentials and monotonic request numbers.
+    // A voluntary leave already cleared the seat. A lost connection did not.
+    beginMatch(s,s.members);
+  }
+  function beginMatch(s,members) {
     const avatars=members.map(m=>m?.avatar);
-    s.game=TableNetGame.create({format:s.format,penalty:s.penalty,difficulty:s.difficulty,deckId:s.deckId,seats:members.map(m=>m?.name || null),avatars});
+    const game=TableNetGame.create({format:s.format,penalty:s.penalty,difficulty:s.difficulty,deckId:s.deckId,seats:members.map(m=>m?.name || null),avatars});
     // JokerGame already captured the ace draw before the room attached its portraits.
-    const frames=JokerGame.takeTimeline(s.game);
+    const frames=JokerGame.takeTimeline(game);
     for (const frame of frames) TableNetGame.setAvatars(frame.state,avatars);
-    s.members=members;s.revision++;s.gameRevision++;
-    broadcast(s,frames);
+    s.previousSheet=s.game ? TableNetGame.scoreSummary(s.game) : null;
+    s.matchNumber++;
+    s.members=members;
+    s.game=game;
+    commitMove(s,frames);
   }
   async function act(action, revision=latest.room?.gameRevision) {
     const s=active;check(s && latest.status==="ready","Сначала подключитесь к комнате.");
@@ -773,6 +804,6 @@ window.TableRooms = (() => {
   window.addEventListener("pageshow",event=>{
     if (event.persisted && active && !active.peer) finish(active,"",false);
   });
-  return Object.freeze({on,create,join,setSeat,start,act,presentingTurn,presentTurn,resume,leave,releaseOffline,saved,
+  return Object.freeze({on,create,join,setSeat,start,rematch,act,presentingTurn,presentTurn,resume,leave,releaseOffline,saved,
     react,onReaction,reactionDelay,reactionIds,turnLength});
 })();

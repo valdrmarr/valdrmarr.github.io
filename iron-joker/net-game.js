@@ -93,6 +93,17 @@ const TableNetGame = (() => {
     return record;
   }
 
+  // Only public results travel into the next game. Keep them in host seat
+  // order in storage, then rotate the columns just like the live score sheet.
+  function scoreSummary(state, viewer = 0) {
+    return {
+      phase:"end", format:state.format, count:state.count, round:state.round, set:state.set,
+      penalty:state.penalty, hostSeat:relative(0,viewer), firstDealer:relative(state.firstDealer,viewer),
+      players:rotate(state.players,viewer).map(({name,bid,won,points})=>({name,bid,won,points})),
+      history:state.history.map(deal=>result({...deal,tricks:[],indicator:null},viewer))
+    };
+  }
+
   function snapshot(state, viewer, compact, historySince = 0) {
     requireHuman(state, viewer);
     const projected = {
@@ -144,6 +155,6 @@ const TableNetGame = (() => {
     return message;
   }
 
-  return {create, exec, view, event, avatarFor, setAvatars, replaceWithBot: JokerGame.replaceWithBot};
+  return {create, exec, view, event, avatarFor, setAvatars, scoreSummary, replaceWithBot: JokerGame.replaceWithBot};
 })();
 if (typeof window !== "undefined") window.TableNetGame = TableNetGame;

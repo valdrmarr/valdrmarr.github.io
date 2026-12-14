@@ -304,7 +304,9 @@ window.TableRoomUI = (() => {
     }
     const host = latest.room.seat === 0;
     el("room-leave-heading").textContent = host ? "Закрыть стол?" : "Покинуть стол?";
-    el("room-leave-info").textContent = host ? "Все игроки будут отключены от этой комнаты." : latest.room.started ? "Ваше место займёт бот и продолжит партию." : "Ваше место освободится для другого игрока.";
+    el("room-leave-info").textContent = host ? "Все игроки будут отключены от этой комнаты."
+      : latest.view?.phase === "end" ? "В следующей партии ваше место займёт бот."
+      : latest.room.started ? "Ваше место займёт бот и продолжит партию." : "Ваше место освободится для другого игрока.";
     el("room-leave-confirm").textContent = host ? "Закрыть стол" : "Покинуть стол";
     el("room-leave-dialog").querySelector("[data-close]").textContent = "Остаться";
     if (!el("room-leave-dialog").open) el("room-leave-dialog").showModal();

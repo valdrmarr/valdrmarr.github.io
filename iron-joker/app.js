@@ -147,6 +147,8 @@ function showRoster(view) {
 }
 function enterGame() {
   dealFan = null;
+  window.TableReactions?.reset();
+  window.ScoreExport?.remember(online?.previousSheet || null);
   if (!state.online) window.TableRoomUI?.enteredSolo?.();
   TableCards.setDeck(state.deckId);
   if (!seatViews.length) setupSeats();
@@ -155,10 +157,13 @@ function enterGame() {
   document.body.dataset.screen = "game";
   $("setup").hidden = true;
   $("game").hidden = false;
+  if (!state.online) window.TableReactions?.solo(state);
   $("restart").hidden = false;
   $("penalty-note").textContent = TableOptions.penaltyNote(state.penalty) + " Колода «" + TableOptions.name(state.deckId) + "».";
 }
 function lobby() {
+  window.TableReactions?.reset();
+  window.ScoreExport?.remember(null);
   cardGesture?.cancel();
   generation++;
   deferredRoomUpdates.length = 0;
@@ -342,6 +347,7 @@ async function animateTable(frames, collectSeat, submission = null) {
     await TableMotion.run(visibleFrames, event => {
       if (turn !== generation) return;
       paint(event.state, event);
+      window.TableReactions?.observe(event);
       if ((event.type === "play" || event.type === "trick") && !event.state.finishHigh) offerSlam(event.state);
       if (event.type === "bidThinking") {
         say("Обдумывает заказ", event.state.players[event.seat].name);
@@ -440,10 +446,24 @@ function choose(card) {
 // The guest receives fresh projections on every play. Keep the actual button
 // under the finger across those paints, never a command to play on a later turn.
 let cardGesture;
+function turnHasReachedFelt() {
+  if (!playingFrames) return true;
+  // The engine can already be three bot moves ahead of the visible table.
+  // Only the flight of the final visible card (or our own pickup) can end
+  // early. Never queue a release for a turn that has not reached us yet.
+  if (!displayedState || displayedState.round !== state.round) return false;
+  if (!state.trick.length) return displayedState === state ||
+    (displayedState.phase === "trick" && displayedState.winner === 0);
+  if (displayedState === state || displayedState.phase !== "play") return false;
+  const shown = onFelt(displayedState).trick, committed = onFelt(state).trick;
+  return shown.length === committed.length && shown.every((entry, i) =>
+    entry.seat === committed[i].seat && entry.card.id === committed[i].card.id);
+}
 function canDropCard(card) {
-  return !playingFrames && !deferredRoomUpdates.length && (!online || onlineReady()) &&
+  return !deferredRoomUpdates.length && (!online || onlineReady()) &&
     !pendingJoker && !document.hidden && !$("game").hidden && !document.querySelector("dialog[open]") &&
-    state.phase === "play" && state.turn === 0 && JokerGame.legalCards(state).some(c => c.id === card.id);
+    state.phase === "play" && state.turn === 0 && turnHasReachedFelt() &&
+    JokerGame.legalCards(state).some(c => c.id === card.id);
 }
 function bindCard(node, card) {
   let drag = null;
@@ -492,8 +512,8 @@ function bindCard(node, card) {
     cardGesture = drag = {id, touch, node, cancel, sameHand, aim,
       x:point.clientX, y:point.clientY, moved:false, waiting:!node.classList.contains("available"),
       transform:"translateY(" + node.style.getPropertyValue("--drop") + ")",
-      table:$("seats").getBoundingClientRect(),
-      boundary:Math.max($("hand").getBoundingClientRect().top + 8, point.clientY - height * .5)};
+      table:$("seats").getBoundingClientRect(), handTop:$("hand").getBoundingClientRect().top,
+      lift:Math.max(12, Math.min(24, height * .20))};
     if (drag.waiting) node.classList.add("dragging");
     window.addEventListener("blur", cancel);
     window.addEventListener("orientationchange", cancel);
@@ -501,11 +521,14 @@ function bindCard(node, card) {
     document.addEventListener("touchstart", checkContacts, {capture:true, passive:true});
     return true;
   }
-  // A low grip can move a card onto the felt while the thumb is still in the
-  // hand. A sideways swipe along the upper edge must never submit a move.
+  // A short deliberate lift works even when gripping the bottom of a card.
+  // After taking it clear of the fan, crossing back into the fan cancels it
+  // regardless of where on the original card the finger started.
   function onTable({clientX:x, clientY:y}) {
     const {left, right, top} = drag.table;
-    return x >= left && x <= right && y >= top && y <= drag.y - 8 && y < drag.boundary;
+    if (y < drag.handTop) drag.clearedHand = true;
+    if (x < left || x > right || y < top || y > drag.y - 8) return false;
+    return drag.clearedHand ? y < drag.handTop : y <= drag.y - drag.lift;
   }
   function aim() {
     $("game").classList.toggle("aiming", !!drag?.overTable && canDropCard(card));
@@ -528,6 +551,7 @@ function bindCard(node, card) {
       cancel();
       return;
     }
+    if (playingFrames) stopTableAnimations(false, false, state);
     choose(card);
     reset(false);
   }
@@ -694,7 +718,10 @@ function prompts() {
     actions.append(make("b","score-delta",scoreText(p.delta)));
     if (canAdvance && !automatic) button(actions,next,advance,"gold-button");
   } else if (state.phase === "end") {
-    say("Партия завершена");
+    const host = online?.room.host;
+    const connected = host && online.room.seats.slice(1).some(member => member?.online);
+    say("Партия завершена", !online ? "" : !host ? "Новую партию запускает ведущий"
+      : connected ? "Места и пары сохранятся" : "Ждём возвращения друзей");
     if (state.format === "pairs") {
       const teams = TableFormat.teamResults(state);
       choice(TableFormat.resultTitle(teams), teams.map(team => team.name + " · " + scoreText(team.points) + " очк.").join("  /  "));
@@ -703,8 +730,25 @@ function prompts() {
       const leaders = state.players.filter(player => player.points === best);
       choice(leaders.length > 1 ? "Ничья" : leaders[0] === state.players[0] ? "Вы победили" : "Победитель — " + leaders[0].name, leaders.map(player => player.name).join(", ") + " · " + best + " очков");
     }
+    if (host) {
+      const revision = online.room.gameRevision;
+      const again = button(actions,"Сыграть ещё раз",async () => {
+        if (playingFrames || !onlineReady() || state.phase !== "end" || online.room.gameRevision !== revision) return;
+        again.disabled = true;
+        try { await TableRooms.rematch(revision); }
+        catch (error) {
+          if (online?.room.gameRevision === revision) {
+            again.disabled = false;
+            say("Не удалось начать партию",error.message);
+          }
+        }
+      },"gold-button");
+      again.id = "rematch";
+      again.insertAdjacentHTML("afterbegin",'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8.25 8.25 0 1 1 1.6 7M4 4v6h6"/></svg>');
+      again.disabled = !connected;
+    }
     button(actions,"Лист счёта",() => openDialog("sheet"),"option");
-    button(actions,"В лобби",leaveTable,"gold-button");
+    button(actions,online ? host ? "Закрыть стол" : "Выйти" : "В лобби",leaveTable,online ? "option" : "gold-button");
   }
   offerSlam(state);
 }
@@ -803,7 +847,7 @@ function paintOrders(view) {
     }
   });
   const balance = $("bid-balance");
-  balance.hidden = view.players.some(p => p.bid === null);
+  balance.hidden = view.phase === "end" || view.players.some(p => p.bid === null);
   if (balance.hidden) return;
   const ordered = view.players.reduce((sum, p) => sum + p.bid, 0);
   const difference = view.count - ordered;
@@ -1089,8 +1133,8 @@ function receiveOnline(update) {
       state = soloBeforeRoom;
       soloBeforeRoom = null;
       displayedState = null;
-      for (const id of ["rules","set-details","sheet","last-dialog"]) {
-        if ($(id).open) $(id).close();
+      for (const id of ["rules","set-details","sheet-export","sheet","last-dialog"]) {
+        if ($(id)?.open) $(id).close();
       }
       lobby();
     }
@@ -1101,8 +1145,10 @@ function receiveOnline(update) {
     window.TableRooms?.presentingTurn?.(update.room.gameRevision);
   }
   const first = !online || online.room.code !== update.room.code || online.room.seat !== update.room.seat;
-  const changed = first || update.room.gameRevision !== online.room.gameRevision;
   const previous = first ? null : state;
+  const rematch = !first && update.view && (update.room.matchNumber !== online.room.matchNumber ||
+    (previous.phase === "end" && update.view.phase !== "end"));
+  const changed = first || rematch || update.room.gameRevision !== online.room.gameRevision;
   const rosterChanged = !first && update.view && update.view.players.some((player, seat) =>
     player.name !== previous.players[seat].name || player.avatar !== previous.players[seat].avatar ||
     update.view.humanSeats.includes(seat) !== previous.humanSeats.includes(seat));
@@ -1121,15 +1167,21 @@ function receiveOnline(update) {
     if (!playingFrames) present();
     return;
   }
-  stopTableAnimations(!first && previous.set === update.view.set, first || document.hidden,
-    !first && !document.hidden && update.status === "ready" ? update.view : null);
+  stopTableAnimations(!first && !rematch && previous.set === update.view.set, first || document.hidden,
+    !first && !rematch && !document.hidden && update.status === "ready" ? update.view : null);
   pendingJoker = null;
   state = update.view;
-  if (first) {
+  if (rematch) {
+    onlineRequest = null;
+    hideTurnClock();
+    // Keep an already rendered PNG available while the new deal starts.
+    for (const id of ["set-details","sheet","last-dialog"]) if ($(id).open) $(id).close();
+  }
+  if (first || rematch) {
     enterGame();
     if (!update.events?.length) paint(state);
   } else if (rosterChanged) showRoster(state);
-  const collectSeat = changed && previous?.phase === "trick" ? previous.winner : null;
+  const collectSeat = changed && !rematch && previous?.phase === "trick" ? previous.winner : null;
   if (update.events?.length || Number.isInteger(collectSeat) || TableFormat.activeIntro) {
     animateTable(update.events || [], collectSeat);
   } else present();

@@ -9,11 +9,12 @@
   const decision = document.getElementById("decision");
   const faces = {
     clap: "Аплодисменты", laugh: "Смех", wow: "Удивление",
-    sad: "Обидно", think: "В раздумьях", fire: "Огонь"
+    sad: "Обидно", think: "В раздумьях", fire: "Огонь",
+    facepalm: "Фейспалм", angry: "Злюсь"
   };
   const lines = {
     good: "Хороший ход!", thanks: "Спасибо!", oops: "Эх, штанга!",
-    luck: "Удачи!", close: "Чуть-чуть!", again: "Ещё партию?"
+    extra: "Кому лишнюю?", joker: "Джокер из рукава!", again: "Ещё партию?"
   };
   const symbols = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   symbols.setAttribute("class", "icons");
@@ -66,6 +67,20 @@
       <path d="M20 2Q35 8 33 23q5-4 5-9C59 54-6 57 9 19q1 7 5 8C12 18 26 15 20 2" fill="url(#rx-flame)" stroke="#fa7923" stroke-linejoin="round"/>
       <path d="M24 19Q39 35 28 43C15 49 9 33 21 28L20 34Q25 30 24 19" fill="#ffda50"/>
       <path d="M25 32Q32 41 24 44Q17 41 25 32" fill="#fff8b6"/>
+    </symbol>
+    <symbol id="rx-facepalm" viewBox="0 0 48 48"><use href="#rx-base"/>
+      <path d="M9 22q4 4 9 0m10 0q5 4 9 0M16 35q4-5 10-2" fill="none" stroke="#57301b" stroke-width="3" stroke-linecap="round"/>
+      <path d="M22 15l-9-5c-3-2-5 2-2 4l8 6-7-2c-4-1-4 3-1 4l12 6-5 1c-4 1-3 5 0 5l8 1 4 3 6 8 10-7-6-9c-1-8-3-14-10-19l-7-5c-3-2-5 1-3 3l7 6-11-8c-3-2-5 2-2 4l8 5" fill="#ffda92" stroke="#9e501a" stroke-width="1.6" stroke-linejoin="round"/>
+      <path d="M19 20l8 5m-6-10 9 6m-4-7 6 5" stroke="#c88238" stroke-width="1.6" stroke-linecap="round"/>
+    </symbol>
+    <radialGradient id="rx-heat" cx=".49" cy=".87" r=".91">
+      <stop stop-color="#ffbb74"/><stop offset=".68" stop-color="#ff573a"/><stop offset="1" stop-color="#d91e1b"/>
+    </radialGradient>
+    <symbol id="rx-angry" viewBox="0 0 48 48">
+      <circle cx="24" cy="24" r="20.6" stroke="#b53a1a" fill="url(#rx-heat)"/>
+      <path d="M10 15Q14 8 22 7" stroke="#ffac84" stroke-width="2.3" stroke-linecap="round" fill="none"/>
+      <path d="M10 17l10 5m8 0 10-5M16 35q8-8 16 0" fill="none" stroke="#461e21" stroke-width="3.3" stroke-linecap="round"/>
+      <g fill="#461e21"><ellipse cx="16" cy="23" rx="3" ry="3.7"/><ellipse cx="32" cy="23" rx="3" ry="3.7"/></g>
     </symbol>
   </defs>`;
   felt.append(symbols);
@@ -136,10 +151,11 @@
     for (const seat of [...bubbles.keys()]) remove(seat);
     reader.textContent = "";
   }
-  function show({seat,id}) {
-    if (!match || game.hidden || !intro.hidden || document.hidden || !view.humanSeats.includes(seat) || !rooms.reactionIds.includes(id)) return;
+  function show({seat,id}, source=view, bot=false) {
+    if (!match || game.hidden || !intro.hidden || document.hidden || !source ||
+        source.humanSeats.includes(seat) === bot || !rooms.reactionIds.includes(id)) return false;
     const anchor = avatar(seat);
-    if (!anchor) return;
+    if (!anchor) return false;
     remove(seat);
     const node = document.createElement("span");
     node.className = "rx-bubble " + (faces[id] ? "rx-face" : "rx-words");
@@ -148,12 +164,98 @@
     if (faces[id]) node.append(icon(id));
     else node.textContent = lines[id];
     anchor.append(node);
-    reader.textContent = view.players[seat].name + " — " + (faces[id] || lines[id]);
-    bubbles.set(seat, {node, timer:setTimeout(() => remove(seat), 2400)});
+    reader.textContent = source.players[seat].name + " — " + (faces[id] || lines[id]);
+    bubbles.set(seat, {node, bot, timer:setTimeout(() => remove(seat), 2400)});
+    return true;
   }
-  rooms.onReaction(show);
+
+  // Only react to completed tricks. The ordering of the four face-up cards
+  // stays the same when the host rotates player indices for each guest.
+  // No hidden cards, real-time clock, network send or shuffle RNG is used.
+  function comment(event) {
+    const state = event.state;
+    const last = state.lastTrick;
+    if (!last || last.round !== state.round) return;
+    const {cards, winner} = last;
+    const bot = s => !state.humanSeats.includes(s) && !state.players[s].takenOver;
+    const winning = state.players[winner];
+    const played = cards.find(c => c.seat === winner);
+    if (!played) return;
+    const trick = state.players.reduce((sum,p) => sum + p.won, 0);
+    const step = state.round * state.count + trick;
+    if (event.type === "trick" && trick === state.count) return;
+    let hash = step + 1;
+    for (const {card} of cards) hash = Math.imul(hash ^ ((card.suit + 1) * 16 + card.rank), 16777619);
+    hash = (hash ^ (hash >>> 16)) >>> 0;
+    const chance = hash % 100;
+    const pick = (seat,...ids) => ({step, seat, id:ids[(hash >>> 9) % ids.length]});
+    if (event.type === "score") {
+      const missed = cards.find(({seat}) => bot(seat) && state.players[seat].bid > 0 && !state.players[seat].won);
+      if (missed && chance < 70) return pick(missed.seat,"oops","facepalm","sad");
+      if (bot(winner) && winning.won === winning.bid && (winning.bid >= 4 || state.set === 3) && chance < 65)
+        return pick(winner,"fire","clap");
+    }
+    if (event.type === "sweep" && chance < 60) {
+      const amazed = cards.find(({seat}) => bot(seat) && seat !== winner);
+      if (amazed) return pick(amazed.seat,"wow","clap");
+    }
+    // The first overtrick is painful. Repeated overtricks need no commentary.
+    if (bot(winner) && winning.won === winning.bid + 1 && chance < 38)
+      return pick(winner,"extra","facepalm","sad");
+    if (played.card.suit === -1 && played.mode === "high" && chance < 43) {
+      const trumped = cards.find(({seat,card,mode}) => seat !== winner && bot(seat) &&
+        (state.format !== "pairs" || seat % 2 !== winner % 2) &&
+        ((card.rank === 14 && (card.suit === state.trump || card.suit === cards[0].card.suit)) ||
+         (card.suit === -1 && mode === "high")));
+      if (trumped) return pick(trumped.seat,"joker","angry","wow");
+    }
+    if (state.format === "pairs" && winning.bid > 0 && winning.won === winning.bid && chance < 17) {
+      const partner = (winner + 2) % 4;
+      if (bot(partner)) return pick(partner,"good","clap");
+    }
+  }
+  let through=-1, lastStep=-Infinity, lastLine, lastRound, roundCount;
+  function observe(event) {
+    if (!["trick","sweep","score"].includes(event.type)) return;
+    const choice = comment(event);
+    if (!choice || choice.step <= through) return;
+    through = choice.step;
+    if (event.state.round !== lastRound) {
+      lastRound = event.state.round;
+      roundCount = 0;
+    }
+    if (choice.step - lastStep < 3 || roundCount >= 2 || lastLine === choice.id) return;
+    lastStep = choice.step;
+    lastLine = choice.id;
+    roundCount++;
+    // Human reactions always take priority over an optional bot comment.
+    if (!bubbles.size) show(choice, event.state, true);
+  }
+  function resetMatch() {
+    reset();
+    through = -1;
+    lastStep = -Infinity;
+    lastLine = lastRound = undefined;
+    roundCount = 0;
+    clearTimeout(nextSend);
+    toggle.removeAttribute("aria-disabled");
+    if (match === "solo") {
+      match = view = null;
+      toggle.hidden = true;
+    }
+  }
+  function solo(state) {
+    if (!state || state.online || game.hidden) return;
+    view = state;
+    match = "solo";
+    toggle.hidden = false;
+    avatar(0)?.append(toggle);
+  }
+  window.TableReactions = Object.freeze({observe, solo, reset:resetMatch});
+  rooms.onReaction(reaction => show(reaction));
   rooms.on(update => {
     const {room, status} = update;
+    if (match === "solo" && !room?.started) return;
     const key = room?.started && room.reactions && status === "ready" && update.view?.online &&
       update.view.humanSeats.includes(0) && !game.hidden ? room.code + "/" + room.seat : null;
     if (key !== match) {
@@ -167,7 +269,7 @@
     if (!match) return;
     const me = avatar(0);
     if (me && me !== toggle.parentNode) me.append(toggle);
-    for (const seat of bubbles.keys()) if (!view.humanSeats.includes(seat)) remove(seat);
+    for (const [seat,bubble] of bubbles) if (view.humanSeats.includes(seat) === bubble.bot) remove(seat);
   });
 
   toggle.addEventListener("click", event => {
@@ -188,7 +290,8 @@
     const action = event.target.closest("button[data-reaction]");
     if (!action || menu.hidden || !match || toggle.hasAttribute("aria-disabled")) return;
     dismiss(!event.detail);
-    if (!rooms.react(action.dataset.reaction)) {
+    const id = action.dataset.reaction;
+    if (!(match === "solo" ? show({seat:0,id}) : rooms.react(id))) {
       reader.textContent = "Не удалось отправить реакцию";
       return;
     }

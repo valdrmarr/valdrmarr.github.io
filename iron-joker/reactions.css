@@ -33,10 +33,10 @@
 #reactions-menu {
   position: absolute;
   display: grid;
-  grid-template-columns: repeat(6,minmax(0,1fr));
-  gap: 5px;
+  grid-template-columns: repeat(24,minmax(0,1fr));
+  gap: 5px 2px;
   z-index: 42;
-  width: min(320px,100% - 14px);
+  width: min(384px,100% - 14px);
   max-height: calc(100% - 12px);
   overflow: auto;
   overscroll-behavior: contain;
@@ -48,6 +48,7 @@
   transform-origin: 12% bottom;
 }
 #reactions-menu button {
+  grid-column: span 3;
   min-width: 0;
   min-height: 41px;
   display: grid;
@@ -58,7 +59,8 @@
   padding: 0;
 }
 #reactions-menu .rx-phrase {
-  grid-column: span 2;
+  grid-column: span 8;
+  margin-inline: 1px;
   padding: 4px;
   border-color: #b7c29244;
   background: #e4ecd208;
@@ -71,8 +73,11 @@
   border-color: #e9c47d;
 }
 #reactions-menu button:active { background: #655437; }
+@media (max-width:400px) and (orientation:portrait) {
+  #reactions-menu button:not(.rx-phrase) { grid-column: span 6; }
+}
 @container card-table (max-height:360px) {
-  #reactions-menu { gap: 3px; padding: 5px; }
+  #reactions-menu { gap: 3px 2px; padding: 5px; }
   #reactions-menu button { min-height: 31px; }
   #reactions-menu button[data-reaction] svg { width: 30px; }
 }
