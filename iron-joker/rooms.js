@@ -103,7 +103,13 @@ window.TableRooms = (() => {
       revision:s.revision, gameRevision:s.gameRevision};
     if (s.host) Object.assign(record, {members:s.members, state:s.game, matchNumber:s.matchNumber, previousSheet:s.previousSheet,
       turnClock:s.turnClock, nextDealAt:s.nextDealAt, relayOwner:s.relayOwner});
-    try { sessionStorage.setItem(storageKey, JSON.stringify(record)); } catch {}
+    try {
+      const data=JSON.stringify(record);
+      if (!s.host && data===s.savedGuest) return;
+      sessionStorage.setItem(storageKey,data);
+      if (!s.host) s.savedGuest=data;
+      s.savedRevision=s.revision;
+    } catch {}
   }
   function clearSaved(s) {
     if (read()?.code === s.code) { try { sessionStorage.removeItem(storageKey); } catch {} }
@@ -185,6 +191,65 @@ window.TableRooms = (() => {
     });
     return message;
   }
+
+  // Compare only the already-redacted, JSON-shaped projection for ONE seat.
+  // Each message carries its own complete view. No prior animation, cache or
+  // other seat is needed to reconstruct a frame after a reconnect.
+  function sameValue(a,b) {
+    if (a===b) return true;
+    if (!a || !b || typeof a!=="object" || typeof b!=="object") return false;
+    if (Array.isArray(a)) {
+      if (!Array.isArray(b) || a.length!==b.length) return false;
+      for (let i=0;i<a.length;i++) if (!sameValue(a[i],b[i])) return false;
+      return true;
+    }
+    const keys=Object.keys(a);
+    if (Array.isArray(b) || keys.length!==Object.keys(b).length) return false;
+    for (const key of keys) if (!sameValue(a[key],b[key])) return false;
+    return true;
+  }
+  function frameChanges(row,base) {
+    const delta={};
+    for (const key of Object.keys(row)) {
+      if (key==="players") delta.players=row.players.map((p,i)=>frameChanges(p,base.players[i]));
+      else if (!sameValue(row[key],base[key])) delta[key]=row[key];
+    }
+    // An early frame need not have the final state's optional joker fields.
+    // History and trick slices are restored separately by receiveState.
+    for (const key of Object.keys(base)) {
+      if (key!=="history" && key!=="roundTricks" && !(key in row)) (delta.removed ??= []).push(key);
+    }
+    return delta;
+  }
+  function expandFrame(delta,base) {
+    const row={...base,...delta};
+    if (delta.players) row.players=delta.players.map((p,i)=>expandFrame(p,base.players[i]));
+    if (delta.removed) {
+      for (const key of delta.removed) delete row[key];
+      delete row.removed;
+    }
+    return row;
+  }
+  // The visible cards in the current deal recur on most moves. Keep every
+  // value (including the joker's declared suit) but send field names once
+  // in the codec instead of once per card. Leave legacy entries untouched.
+  function packEntry(entry) {
+    const {seat,card,mode,suit}=entry;
+    if (!card || (mode===undefined)!==(suit===undefined)) return entry;
+    return mode===undefined ? [seat,card.id,card.suit,card.rank] : [seat,card.id,card.suit,card.rank,mode,suit];
+  }
+  function unpackEntry(entry) {
+    if (!Array.isArray(entry)) return entry;
+    const [seat,id,face,rank,mode,suit]=entry;
+    const card={id,suit:face,rank};
+    return entry.length===4 ? {seat,card} : {seat,card,mode,suit};
+  }
+  function mapVisibleCards(view,transform) {
+    view.lottery=view.lottery.map(transform);
+    view.trick=view.trick.map(transform);
+    if (view.lastTrick) view.lastTrick.cards=view.lastTrick.cards.map(transform);
+    for (const trick of view.roundTricks) trick.cards=trick.cards.map(transform);
+  }
   function receiveState(s, packet) {
     const room = packet.room;
     check(room && room.code===s.code && Number.isInteger(room.seat) && room.seat>=0 && room.seat<4 &&
@@ -204,12 +269,14 @@ window.TableRooms = (() => {
       room.turnClock.until = Date.now() + room.turnClock.remaining;
     }
     const view = Object.prototype.hasOwnProperty.call(packet,"view") ? packet.view : latest.view;
+    if (packet.frameDelta===1) mapVisibleCards(packet.view,unpackEntry);
     if (packet.view && packet.historyBase) {
       check(latest.view?.history.length===packet.historyBase,"Требуется полная копия листа счёта.");
       view.history=latest.view.history.concat(view.history);
     }
     const events = (packet.events || []).map(event => {
       if (event.state) {
+        if (packet.frameDelta===1) event.state=expandFrame(event.state,view);
         event.state.history = view.history.slice(0,event.historyLength);
         const tricks = event.state.round===view.round ? view.roundTricks : view.history.find(d=>d.round===event.state.round)?.tricks;
         event.state.roundTricks = (tricks || []).slice(0,event.trickCount);
@@ -231,7 +298,13 @@ window.TableRooms = (() => {
       if (!client) continue;
       try {
         const includeView=frames!==null || client===newClient;
-        write(client.conn,snapshot(s,seat,frames || [],includeView,client.historyLength || 0,client.matchNumber));
+        const packet=snapshot(s,seat,frames || [],includeView,client.historyLength || 0,client.matchNumber);
+        if (client.frameDelta && packet.view) {
+          packet.frameDelta=1;
+          for (const event of packet.events) event.state=frameChanges(event.state,packet.view);
+          mapVisibleCards(packet.view,packEntry);
+        }
+        write(client.conn,packet);
         if (includeView) {
           client.historyLength=s.game?.history.length || 0;
           client.matchNumber=s.matchNumber;
@@ -351,6 +424,13 @@ window.TableRooms = (() => {
       // An active, slower guest can confirm its actual presentation once.
       if (!peer?.timedTurns) clock.started=true;
       clock.deadline=Math.min(clock.deadline,Date.now()+turnLength);
+      if (!clock.started) {
+        // The guest is still animating. Only the host's fallback deadline
+        // changed; everyone already sees this revision in the waiting state.
+        syncTurnClock(s);
+        persist(s);
+        return;
+      }
     } else return;
     s.revision++; broadcast(s);
   }
@@ -446,6 +526,7 @@ window.TableRooms = (() => {
       if (p.kind==="hello" && !client.challenge) {
         check(p.code===s.code && p.version===1,"Несовместимая версия комнаты.");
         client.timedTurns=p.timedTurns===true;
+        client.frameDelta=p.frameDelta===1;
         if (p.id) {
           const member=s.members.find(m => m && m.id===p.id);
           if (!member) { refuse(client,"Ваше место в этой комнате больше не зарезервировано.",true); return; }
@@ -488,6 +569,7 @@ window.TableRooms = (() => {
       return;
     }
     check(p.kind==="request" && Number.isSafeInteger(p.id) && p.id>0,"Неверный запрос.");
+    const revision=s.revision;
     let message="";
     try {
       check(p.id>member.lastSeq,"Этот запрос уже обработан.");
@@ -499,7 +581,9 @@ window.TableRooms = (() => {
       else if (p.op==="leave") releaseMember(s,member);
       else throw new Error("Команда недоступна.");
     } catch (error) { message=error.message; }
-    persist(s);
+    // A successful broadcast has already saved the sequence and the move.
+    // Rejections and no-ops still need to record the consumed request ID.
+    if (s.revision===revision || s.savedRevision!==s.revision) persist(s);
     write(client.conn,{kind:"ack",id:p.id,error:message});
     if (p.op==="leave" && !message) setTimeout(()=>client.conn.close(),150);
   }
@@ -565,7 +649,7 @@ window.TableRooms = (() => {
   }
   function watchHost(s,conn,alive) {
     s.channel=conn;
-    conn.on("open",()=>{if(alive())write(conn,{kind:"hello",version:1,timedTurns:true,code:s.code,name:s.name,avatar:s.avatar,id:s.credential?.id || ""});});
+    conn.on("open",()=>{if(alive())write(conn,{kind:"hello",version:1,timedTurns:true,frameDelta:1,code:s.code,name:s.name,avatar:s.avatar,id:s.credential?.id || ""});});
     conn.on("data",raw=>{
       if (!alive()) return;
       try {fromHost(s,readFromHost(s,raw));} catch(error){ failed(s,error.message); }

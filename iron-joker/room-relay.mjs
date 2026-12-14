@@ -10,13 +10,24 @@ export function makeRelay({endpoint, code, host, token, epoch, label, onGuest, o
   const links = new Map();
   const outbox = [];
   const pushed = [];
+  const encoder = new TextEncoder();
+  const largeInbox = 8192;
   let stopped = false, running = false, timer, requestController, opened = false;
   let sent = 0, ack = 0, purged = 0, failures = 0;
   let socket, pending, reconnect, opening, wakePending = false, retry = 0;
-  let syncSoonUntil = 0;
+  let syncSoonUntil = 0, scheduledAt = Infinity, idleChecks = 0, unconfirmed = 0, nextEarlyAck = 0;
 
+  // Avoid one storage write per fragment in a burst. Replies, full pages,
+  // and actual moves never wait for this optional cleanup.
+  function ackDelay() {
+    return Math.max(220, nextEarlyAck-performance.now());
+  }
+  function resume() {
+    if (!globalThis.document?.hidden) wake();
+  }
   function wake() {
     if (stopped) return;
+    idleChecks = 0;
     if (running) wakePending = true;
     else schedule(0);
   }
@@ -65,6 +76,7 @@ export function makeRelay({endpoint, code, host, token, epoch, label, onGuest, o
           } else {
             deliver(reply,false);
             if (reply.mail.length===12) wake();
+            else if (unconfirmed>=largeInbox) schedule(ackDelay());
           }
           return;
         }
@@ -124,7 +136,12 @@ export function makeRelay({endpoint, code, host, token, epoch, label, onGuest, o
 
   function schedule(delay) {
     if (stopped || running) return;
+    // Multiple pieces, recipients and acknowledgements share one timer.
+    // An ACK must never postpone a move or a pending recovery.
+    const due = performance.now() + delay;
+    if (due>=scheduledAt) return;
     clearTimeout(timer);
+    scheduledAt=due;
     timer = setTimeout(sync,delay);
   }
   function channel(id) {
@@ -153,19 +170,22 @@ export function makeRelay({endpoint, code, host, token, epoch, label, onGuest, o
     return conn;
   }
   function batch() {
-    // Strings are already escaped once by rooms.js. Check their actual
-    // encoded envelope size so Cyrillic names and nested JSON also fit.
-    const packets = [];
+    // A JSON-escaped code unit takes at most six bytes; seq, the fixed
+    // envelope and a 64-digit recipient fit in 128. Ordinary turns only
+    // need serializing once. Measure larger batches exactly as before.
+    const packets = outbox.slice(0,12);
+    let bound=0;
+    for (const packet of packets) bound+=packet.raw.length*6+128;
+    if (bound<=175000) return packets;
     let remaining = 175000;
-    for (const packet of outbox.slice(0,12)) {
-      remaining -= new TextEncoder().encode(JSON.stringify(packet)).length;
-      if (remaining < 0) break;
-      packets.push(packet);
+    for (let i=0;i<packets.length;i++) {
+      remaining -= encoder.encode(JSON.stringify(packets[i])).length;
+      if (remaining < 0) return packets.slice(0,i);
     }
     return packets;
   }
   function deliver(result, prune) {
-    const guests = new Set(result.guests);
+    const guests = host ? new Set(result.guests) : null;
     if (host && prune) {
       for (const [id,conn] of links) if (!guests.has(id)) conn.close();
     }
@@ -173,23 +193,29 @@ export function makeRelay({endpoint, code, host, token, epoch, label, onGuest, o
       if (stopped) return;
       if (id<=ack) continue;
       ack=id;
+      idleChecks=0;
+      if (!host) unconfirmed+=payload.length;
       if (host && !guests.has(sender)) continue;
       const conn=links.get(sender) || (host && channel(sender));
       if (conn?.open) conn.deliver(payload);
     }
   }
   async function sync() {
+    scheduledAt=Infinity;
     if (running || stopped) return;
     running = true;
     wakePending = false;
     const out = batch();
     const cursor = ack;
+    const purge = cursor>purged;
     let delay = 850;
     try {
-      const result = await exchange({out,ack:cursor,purge:cursor>purged});
+      const result = await exchange({out,ack:cursor,purge});
       if (stopped) return;
       failures=0;
       purged=cursor;
+      if (unconfirmed>=largeInbox) nextEarlyAck=performance.now()+1800;
+      unconfirmed=0;
       outbox.splice(0,out.length);
       const guests = result.guests?.length || 0;
       deliver(result,true);
@@ -199,8 +225,13 @@ export function makeRelay({endpoint, code, host, token, epoch, label, onGuest, o
       }
       if (outbox.length || result.mail.length===12 || wakePending) delay=0;
       else if (socket?.readyState===1) {
-        // WebSocket notifications normally interrupt this safety poll.
-        delay = Date.now()<syncSoonUntil ? 950 : 4500;
+        // A push replays the unacknowledged inbox. Retire a large snapshot
+        // early but allow the next turn to carry the cursor for free.
+        idleChecks=out.length || purge || ack!==cursor ? 0 : idleChecks+1;
+        if (Date.now()<syncSoonUntil) delay=950;
+        else if (idleChecks>=3 && !(host && awaitingGuest?.())) delay=6500;
+        else delay=4500;
+        if (unconfirmed>=largeInbox) delay=Math.min(delay,ackDelay());
       }
       else if (host && guests && awaitingGuest?.()) delay=265;
       else if (!host && Date.now()<syncSoonUntil) delay=145;
@@ -234,6 +265,8 @@ export function makeRelay({endpoint, code, host, token, epoch, label, onGuest, o
     if (stopped) return;
     opened=true;
     epoch=result.epoch;
+    globalThis.document?.addEventListener?.("visibilitychange",resume);
+    globalThis.addEventListener?.("online",wake);
     if (result.live===1) connectLive();
     if (!host) channel("host");
     schedule(0);
@@ -255,6 +288,8 @@ export function makeRelay({endpoint, code, host, token, epoch, label, onGuest, o
   function destroy() {
     if (stopped) return;
     stopped=true;
+    globalThis.document?.removeEventListener?.("visibilitychange",resume);
+    globalThis.removeEventListener?.("online",wake);
     clearTimeout(timer);
     clearTimeout(reconnect);
     detach(socket);

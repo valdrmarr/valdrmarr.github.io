@@ -30,7 +30,20 @@ let clockTick, timedSeat;
 const deferredRoomUpdates = [];
 const seatViews = [];
 const handViews = new Map();
+const fanPositions = new WeakMap();
 let dealFan = null;
+
+// Reusing the same node is important while a card is held or a label
+// is animating. Do not invalidate the table for unchanged text/attributes.
+function setText(node, value) {
+  if (node.textContent !== value) node.textContent = value;
+}
+function setAttr(node, name, value) {
+  if (node.getAttribute(name) !== value) node.setAttribute(name,value);
+}
+function setHidden(node, hidden) {
+  if (node.hidden !== hidden) node.hidden = hidden;
+}
 
 function cardLabel(card) {
   return card.suit === -1 ? "Джокер" : (rankWords[card.rank] || card.rank) + ", " + suits[card.suit];
@@ -475,6 +488,7 @@ function bindCard(node, card) {
   };
   function reset(cancelled) {
     if (!drag) return;
+    if (drag.frame != null) cancelAnimationFrame(drag.frame);
     suppressClick = cancelled || drag.moved || drag.waiting;
     if (cancelled && drag.moved && node.isConnected && !TableMotionPrefs.reduced() && typeof node.animate === "function") {
       returning = node.animate([{transform:node.style.transform},{transform:drag.transform || "none"}],
@@ -535,17 +549,37 @@ function bindCard(node, card) {
   function aim() {
     $("game").classList.toggle("aiming", !!drag?.overTable && canDropCard(card));
   }
-  function move(point) {
+  function drawDrag() {
+    drag.frame = null;
+    if (drag.dx === drag.drawnX && drag.dy === drag.drawnY) return;
+    drag.drawnX = drag.dx;
+    drag.drawnY = drag.dy;
+    node.style.setProperty("transform", "translate3d(" + drag.dx + "px," + drag.dy + "px,0) " + drag.transform, "important");
+  }
+  function move(point, final = false) {
     const dx = point.clientX - drag.x, dy = point.clientY - drag.y;
-    if (!drag.moved && Math.hypot(dx,dy) < 8) return;
-    drag.moved = true;
-    node.classList.add("dragging");
-    node.style.setProperty("transform", "translate3d(" + dx + "px," + dy + "px,0) " + drag.transform, "important");
-    drag.overTable = onTable(point);
-    aim();
+    const first = !drag.moved;
+    if (first) {
+      if (dx*dx + dy*dy < 64) return;
+      drag.moved = true;
+      if (!drag.waiting) node.classList.add("dragging");
+    }
+    // Track every crossing back into the fan even on high-rate touchscreens.
+    // Recheck legality on a crossing, a table repaint, and always on release.
+    const over = onTable(point);
+    if (over !== drag.overTable) {
+      drag.overTable = over;
+      aim();
+    }
+    drag.dx = dx;
+    drag.dy = dy;
+    if (first || final) {
+      if (drag.frame != null) cancelAnimationFrame(drag.frame);
+      drawDrag();
+    } else if (drag.frame == null) drag.frame = requestAnimationFrame(drawDrag);
   }
   function finish(point, event) {
-    move(point);
+    move(point,true);
     // Let ordinary taps (including the early Joker menu) use the native click.
     if (!drag.moved && !drag.waiting) { reset(false); return; }
     if (event.cancelable) event.preventDefault();
@@ -587,7 +621,9 @@ function bindCard(node, card) {
     begin(touch.identifier, touch, true);
   }, {passive:true});
   function contact(event) {
-    return drag?.touch && Array.from(event.changedTouches).find(touch => touch.identifier === drag.id);
+    if (!drag?.touch) return;
+    const touches = event.changedTouches;
+    for (let i=0; i<touches.length; i++) if (touches[i].identifier === drag.id) return touches[i];
   }
   node.addEventListener("touchmove", event => {
     const point = contact(event);
@@ -842,24 +878,24 @@ function paintOrders(view) {
   view.players.forEach((player, seat) => {
     const marker = seatViews[seat].premium;
     const missed = player.bid !== null && (player.won > player.bid || player.won + remaining < player.bid);
-    marker.hidden = !completed.length || completed.length === 4 || missed || completed.some(deal => {
+    setHidden(marker,!completed.length || completed.length === 4 || missed || completed.some(deal => {
       const {bid, won} = deal.players[seat];
       return bid !== won;
-    });
+    }));
     if (!marker.hidden) {
-      marker.title = player.name + " идёт на премию · точных заказов " + completed.length + " из 4";
-      marker.setAttribute("aria-label", marker.title + ". Открыть лист счёта");
+      setAttr(marker,"title",player.name + " идёт на премию · точных заказов " + completed.length + " из 4");
+      setAttr(marker,"aria-label", marker.title + ". Открыть лист счёта");
     }
   });
   const balance = $("bid-balance");
-  balance.hidden = view.phase === "end" || view.players.some(p => p.bid === null);
+  setHidden(balance,view.phase === "end" || view.players.some(p => p.bid === null));
   if (balance.hidden) return;
   const ordered = view.players.reduce((sum, p) => sum + p.bid, 0);
   const difference = ordered - view.count;
   const label = difference > 0 ? "Отнимается " + difference
     : difference < 0 ? "Пихается " + (-difference)
     : "Поровну · заказано " + ordered + " из " + view.count;
-  balance.title = "Заказано " + ordered + " · в сдаче " + view.count;
+  setAttr(balance,"title","Заказано " + ordered + " · в сдаче " + view.count);
   if (balance.textContent !== label) balance.textContent = label;
 }
 function seatOrderStats(stat, bid, won) {
@@ -889,21 +925,25 @@ function paintSeats(view, event) {
     const p = view.players[i];
     const {seat,stat,slot,bubble,dealer,hiddenHand,call,modeLabel,suitLabel} = seatViews[i];
     if (seat.dataset.seat !== String(tablePosition)) seat.dataset.seat = tablePosition;
-    dealer.hidden = view.dealer !== i;
+    setHidden(dealer,view.dealer !== i);
     const active = !resolved && turn === i;
     seat.classList.toggle("active", active);
-    if (active) seat.setAttribute("aria-current","true");
+    if (active) setAttr(seat,"aria-current","true");
     else seat.removeAttribute("aria-current");
     seat.classList.toggle("winner", resolved && view.winner === i || lottery && view.dealer === i);
     const count = p.hand.length;
     stat.toggleAttribute("data-deal-count",p.bid === null && !lottery);
     if (lottery || p.bid === null) {
-      stat.classList.remove("order-stats");
-      stat.textContent = lottery ? (view.dealer === i ? "Сдающий" : "За столом") : countText(count);
+      stat.classList.toggle("order-stats",false);
+      setText(stat,lottery ? (view.dealer === i ? "Сдающий" : "За столом") : countText(count));
     } else seatOrderStats(stat,p.bid,p.won);
-    stat.title = p.bid === null ? "" : "Взято " + p.won + " · заказано " + p.bid;
-    hiddenHand.hidden = lottery || !count;
-    Array.from(hiddenHand.children).forEach((el,j) => el.hidden = j >= count);
+    setAttr(stat,"title",p.bid === null ? "" : "Взято " + p.won + " · заказано " + p.bid);
+    setHidden(hiddenHand,lottery || !count);
+    const fanCount = Math.min(5,count);
+    if (seatViews[i].fanCount !== fanCount) {
+      seatViews[i].fanCount = fanCount;
+      for (let j=0; j<hiddenHand.children.length; j++) setHidden(hiddenHand.children[j],j >= fanCount);
+    }
     const position = view.trick.findIndex(v => v.seat === i);
     const entry = view.trick[position];
     const pair = view.sweep?.seat === i && view.phase === "trick";
@@ -921,20 +961,20 @@ function paintSeats(view, event) {
     slot.classList.toggle("winning", lottery ? view.dealer === i : view.phase === "trick" && view.winner === i && !!entry);
     let text = "";
     if (event?.type === "bid" && turn === i) text = event.bid ? "Беру " + event.bid : "Пас";
-    call.hidden = !(entry?.card.suit === -1 && !lottery && ["play","trick"].includes(view.phase));
+    setHidden(call,!(entry?.card.suit === -1 && !lottery && ["play","trick"].includes(view.phase)));
     if (!call.hidden) {
       const leading = !pair && position === 0;
       const declaration = jokerDeclaration(entry, leading, view.trump);
-      call.dataset.mode = entry.mode;
-      call.dataset.leading = String(leading);
+      setAttr(call,"data-mode",entry.mode);
+      setAttr(call,"data-leading",String(leading));
       const label = pair ? "Сверху оба" : leading ? declaration.mode : "Джокер " + declaration.mode.toLowerCase();
       if (modeLabel.textContent !== label) modeLabel.textContent = label;
-      suitLabel.hidden = !leading;
+      setHidden(suitLabel,!leading);
       if (suitLabel.textContent !== declaration.instruction) suitLabel.textContent = declaration.instruction;
-      call.title = p.name + " · " + label + (leading ? " · " + declaration.instruction : " без объявления масти");
+      setAttr(call,"title",p.name + " · " + label + (leading ? " · " + declaration.instruction : " без объявления масти"));
     }
-    bubble.textContent = text;
-    bubble.hidden = !text;
+    setText(bubble,text);
+    setHidden(bubble,!text);
   });
 }
 // Sort only the visible fan. Bots and previously saved deals keep their own card order.
@@ -1004,32 +1044,35 @@ function paintHand(view, visible = view) {
     }
     if (hand.children[i] !== node) hand.insertBefore(node,hand.children[i] || null);
     const pos = i - (cards.length - 1) / 2;
-    node.style.setProperty("--tilt", (pos * .9) + "deg");
-    node.style.setProperty("--drop", (.24 * pos * pos) + "px");
+    if (fanPositions.get(node) !== pos) {
+      fanPositions.set(node,pos);
+      node.style.setProperty("--tilt", (pos * .9) + "deg");
+      node.style.setProperty("--drop", (.24 * pos * pos) + "px");
+    }
     // Native disabled buttons swallow touchstart on iOS. Only playable cards
     // are click/keyboard actions. A held card must still receive its release
     // even if an opponent's lead has since made it illegal.
     const available = legal.has(card.id) && !pendingJoker;
-    node.disabled = !available && !mayHold && cardGesture?.node !== node;
-    node.tabIndex = available ? 0 : -1;
-    node.setAttribute("aria-disabled", String(!available));
+    node.toggleAttribute("disabled",!available && !mayHold && cardGesture?.node !== node);
+    setAttr(node,"tabindex",available ? "0" : "-1");
+    setAttr(node,"aria-disabled", String(!available));
     node.classList.toggle("available", available);
     node.classList.toggle("preparable", mayHold && !available);
     node.classList.toggle("illegal",isPlay && !legal.has(card.id));
     node.classList.toggle("selected", pendingJoker?.id === card.id);
   });
   hand.style.setProperty("--intervals", String(Math.max(1,cards.length - 1)));
-  $("hand-count").textContent = countText(cards.length);
+  setText($("hand-count"),countText(cards.length));
   cardGesture?.aim();
 }
 function paint(view, event) {
   displayedState = view;
   TableFormat.paint(view);
   const lottery = view.phase === "lottery";
-  $("game").dataset.phase = view.phase;
-  $("round").textContent = lottery ? "Жеребьёвка" : sets[view.set - 1];
-  $("set-number").textContent = lottery ? "Начало партии" : "Пулька " + view.set + " / 5";
-  $("round-count").textContent = lottery ? "Первый туз сдаёт" : "Сдача " + (view.round % 4 + 1) + " / 4";
+  setAttr($("game"),"data-phase",view.phase);
+  setText($("round"),lottery ? "Жеребьёвка" : sets[view.set - 1]);
+  setText($("set-number"),lottery ? "Начало партии" : "Пулька " + view.set + " / 5");
+  setText($("round-count"),lottery ? "Первый туз сдаёт" : "Сдача " + (view.round % 4 + 1) + " / 4");
   const suitKnown = Number.isInteger(view.trump);
   // The hand grows past three only after the second set's choice is final.
   // In that second pass a null suit is an explicit no-trump declaration.
@@ -1037,8 +1080,8 @@ function paint(view, event) {
     (view.set !== 2 || view.players.every(p => p.hand.length <= 3)));
   const awaiting = !suitKnown && !view.indicator && view.set <= 3 && beforeChoice;
   const hud = $("trump-hud");
-  hud.hidden = lottery;
-  hud.dataset.suit = suitKnown ? String(view.trump) : "";
+  setHidden(hud,lottery);
+  setAttr(hud,"data-suit",suitKnown ? String(view.trump) : "");
   const trumpName = suitKnown ? TableSuits.names[view.trump] : awaiting
     ? (view.set === 2 ? "Выбор козыря" : "Ждём козырь") : "Без козыря";
   if ($("trump-name").textContent !== trumpName) $("trump-name").textContent = trumpName;
@@ -1046,11 +1089,11 @@ function paint(view, event) {
   if ($("trump-mark").textContent !== mark) $("trump-mark").textContent = mark;
   const openCard = view.phase === "reveal" ? view.indicator : null;
   showCard($("indicator"),openCard);
-  $("indicator").hidden = !openCard;
-  $("player-hand").hidden = lottery;
-  $("last-open").disabled = !view.lastTrick;
-  $("sheet-total").textContent = String(view.players[0].points).replace("-", "−");
-  $("sheet-open").setAttribute("aria-label", view.format === "pairs" ? "Открыть лист счёта пар и игроков" : "Лист счёта. У вас " + view.players[0].points + " очков");
+  setHidden($("indicator"),!openCard);
+  setHidden($("player-hand"),lottery);
+  $("last-open").toggleAttribute("disabled",!view.lastTrick);
+  setText($("sheet-total"),String(view.players[0].points).replace("-", "−"));
+  setAttr($("sheet-open"),"aria-label", view.format === "pairs" ? "Открыть лист счёта пар и игроков" : "Лист счёта. У вас " + view.players[0].points + " очков");
   document.querySelector("[data-deck]").classList.toggle("empty", !lottery && !view.remaining.length);
   paintOrders(view);
   if ($("sheet").open) scoreSheet();
@@ -1092,7 +1135,7 @@ function paintTurnClock() {
         lastSeconds = seconds;
         node.textContent = seconds + " с";
         node.setAttribute("aria-label",node.title+" "+seconds+" с");
-        if (timedSeat) timedSeat.seat.dataset.urgency = seconds <= 3 ? "urgent" : seconds <= 5 ? "soon" : "calm";
+        if (timedSeat) setAttr(timedSeat.seat,"data-urgency",seconds <= 3 ? "urgent" : seconds <= 5 ? "soon" : "calm");
       }
       if (timedSeat) {
         const spent = Math.max(0, 1 - remaining / duration);
@@ -1156,7 +1199,15 @@ function receiveOnline(update) {
     return;
   }
   if (!online) soloBeforeRoom = state;
+  // The host announces a turn and starts its clock separately. Do not
+  // rebuild the bid dialog (or disturb a held card) for just the clock.
+  const clockOnly = !changed && !rosterChanged && state === update.view &&
+    update.status === "ready" && online.status === "ready" &&
+    !update.pending && !online.pending && !onlineRequest && !playingFrames &&
+    !!update.room.turnClock && !update.events?.length &&
+    update.room.seats.every((seat,i) => seat?.online === online.room.seats[i]?.online);
   online = update;
+  if (clockOnly) { paintTurnClock(); return; }
   if ((!changed && !rosterChanged) || !update.view) {
     if (online.status !== "ready") {
       stopTableAnimations();

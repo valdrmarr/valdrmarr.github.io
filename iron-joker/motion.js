@@ -259,13 +259,14 @@ const TableMotion = (() => {
     }
     controller.signal.addEventListener("abort",settle,{once:true});
     async function open() {
-      const effects = [...deck.children].map((card,i) => {
+      const cards = [...deck.children];
+      const targets = cards.map(card => getComputedStyle(card).getPropertyValue("--rest-pose").trim());
+      const effects = cards.map((card,i) => {
         const delay = 65*i, duration = 800+delay;
-        const target = getComputedStyle(card).getPropertyValue("--rest-pose").trim();
         return startAnimation(card, [
           {transform:folded,offset:0},
           {transform:folded,offset:delay/duration,easing:"cubic-bezier(.25,.65,.25,1)"},
-          {transform:target,offset:1}
+          {transform:targets[i],offset:1}
         ], {duration,fill:"both"});
       });
       await finishTogether(effects,controller.signal,settle);
@@ -277,45 +278,66 @@ const TableMotion = (() => {
   window.addEventListener("pagehide",closeLobbyFan);
   document.addEventListener("visibilitychange",() => { if (document.hidden) closeLobbyFan(); else openLobbyFan(); });
 
+  // Siblings share the same chain of transforms. Keep these snapshots within
+  // one synchronous read pass only, never across a paint or an animation.
+  function measureGroup() {
+    const parents = new Map();
+    return element => footprint(element, parents);
+  }
+
   // The bounding box of a fanned card includes the empty space around its corners.
   // Keep the unrotated dimensions separately for a seamless hand-off at both ends.
-  function footprint(element) {
+  function footprint(element, parents) {
     if (!element) return null;
     const rect = element.getBoundingClientRect();
     if (!rect.width || !rect.height) return null;
-    let matrix = new DOMMatrix();
+    let matrix = new DOMMatrix(), resting;
     for (let node = element; node && node !== document.body; node = node.parentElement) {
-      const {transform, rotate} = getComputedStyle(node);
-      if (transform !== "none") matrix = new DOMMatrix(transform).multiply(matrix);
-      if (rotate && rotate !== "none") matrix = new DOMMatrix().rotate(parseFloat(rotate)).multiply(matrix);
+      let axes = parents?.get(node);
+      if (!axes) {
+        const {transform, rotate} = getComputedStyle(node);
+        axes = {
+          transform:transform === "none" ? null : new DOMMatrix(transform),
+          rotation:rotate && rotate !== "none" ? new DOMMatrix().rotate(parseFloat(rotate)) : null
+        };
+        if (node === element) resting = transform;
+        else parents?.set(node, axes);
+      }
+      if (axes.transform) matrix = axes.transform.multiply(matrix);
+      if (axes.rotation) matrix = axes.rotation.multiply(matrix);
     }
+    const width = element.offsetWidth, height = element.offsetHeight;
     return {
       x: rect.left + rect.width / 2, y: rect.top + rect.height / 2,
-      w: element.offsetWidth * Math.hypot(matrix.a, matrix.b),
-      h: element.offsetHeight * Math.hypot(matrix.c, matrix.d),
+      width, height, resting,
+      w: width * Math.hypot(matrix.a, matrix.b),
+      h: height * Math.hypot(matrix.c, matrix.d),
       r: Math.atan2(matrix.b, matrix.a) * 180 / Math.PI
     };
   }
 
   function handLayout() {
-    return new Map(handCards().map(card => [card.dataset.cardId, footprint(card)]));
+    const measure = measureGroup();
+    return new Map(handCards().map(card => [card.dataset.cardId, measure(card)]));
   }
 
   function releasePose(card) {
     const pose = footprint(card);
-    return pose && {id:card.dataset.cardId, pose};
+    if (!pose) return null;
+    const {x,y,w,h,r} = pose;
+    return {id:card.dataset.cardId, pose:{x,y,w,h,r}};
   }
 
   function settleHand(previous, signal) {
     // Measure the fan in one pass. Starting a transform before measuring
     // the next card can force a separate style/layout update per card.
-    const shifts = [];
+    const shifts = [], measure = measureGroup();
     for (const card of handCards()) {
       const from = previous.get(card.dataset.cardId);
       if (!from) continue;
-      const to = footprint(card);
+      const to = measure(card);
       if (!to || Math.abs(from.x - to.x) + Math.abs(from.y - to.y) < 1) continue;
-      shifts.push({card, from, to, resting:getComputedStyle(card).transform});
+      shifts.push({card, from, to, resting:to.resting});
     }
     return Promise.all(shifts.map(({card, from, to, resting}) => {
       const base = resting === "none" ? "" : resting;
@@ -421,16 +443,19 @@ const TableMotion = (() => {
       easing = easeOut;
     }
     if (fade) {
+      // Avoid reading the newly appended plane's default opacity in the
+      // animation fallback, which would flush layout for each flying card.
+      path[0].opacity = 1;
       path[path.length - 2].opacity = 1;
       path.at(-1).opacity = .08;
     }
     return {path, easing};
   }
 
-  async function fly(layer, from, to, {face, flip, flipAxis = "y", via, duration, slam = false, insert = false, onLand, landing, departure, drawSide, drop = false}, signal) {
+  async function fly(layer, from, to, {face, size, origin, flip, flipAxis = "y", via, duration, slam = false, insert = false, onLand, landing, departure, drawSide, drop = false}, signal) {
     if (!from || !to || signal.aborted) return;
-    const width = Math.max(1, face?.offsetWidth || Math.max(from.w,to.w));
-    const height = Math.max(1, face?.offsetHeight || Math.max(from.h,to.h));
+    const width = Math.max(1, (size?.width ?? face?.offsetWidth) || Math.max(from.w,to.w));
+    const height = Math.max(1, (size?.height ?? face?.offsetHeight) || Math.max(from.h,to.h));
     const object = document.createElement("div");
     object.className = "card-flight";
     object.style.cssText = "position:absolute;top:0;left:0;transform-origin:center;pointer-events:none;" +
@@ -450,7 +475,7 @@ const TableMotion = (() => {
     const shadow = document.createElement("div");
     shadow.className = "card-flight-shadow";
     object.append(shadow, planes);
-    let origin = layer.getBoundingClientRect();
+    if (!origin) origin = layer.getBoundingClientRect();
     layer.append(object);
     const pose = p => "translate3d(" + (p.x - origin.left - width / 2) + "px," + (p.y - origin.top - height / 2) + "px,0)" +
       " rotate(" + p.r + "deg) scale(" + p.w / width + "," + p.h / height + ")";
@@ -522,13 +547,14 @@ const TableMotion = (() => {
     TableFeedback.declare("low");
     const lift = "perspective(440px) translate(" + -dx * 2 + "px," + (-3-dy) + "px) rotateX(" + -dy * 6 + "deg) rotateY(" + dx * 6 + "deg)";
     try {
+      const shadows = covers.map(card => getComputedStyle(card).boxShadow);
       await Promise.all([
         fly(below, lip, to, {face:back, insert:true, duration:260, onLand}, signal),
-        ...covers.map(card => animate(card, [
-          {transform:"none", boxShadow:getComputedStyle(card).boxShadow},
+        ...covers.map((card,i) => animate(card, [
+          {transform:"none", boxShadow:shadows[i]},
           {transform:lift, boxShadow:"1px 5px 8px #170e0a70", offset:.26},
           {transform:lift, boxShadow:"1px 5px 8px #170e0a70", offset:.64},
-          {transform:"none", boxShadow:getComputedStyle(card).boxShadow}
+          {transform:"none", boxShadow:shadows[i]}
         ], {duration:260, easing:"ease-in-out"}, signal))
       ]);
     } finally { below.remove(); }
@@ -633,16 +659,26 @@ const TableMotion = (() => {
       if (!anchors.has(el)) anchors.set(el,footprint(el));
       return anchors.get(el);
     };
-    const onResize = () => anchors.clear();
-    window.addEventListener("resize",onResize);
-    const counters = first.state.players.map((_, index) => seatFor(index)?.querySelector("[data-deal-count]"));
+    const seats = first.state.players.map((_, index) => seatFor(index));
+    const counters = seats.map(seat => seat?.querySelector("[data-deal-count]"));
+    const handCount = document.getElementById("hand-count");
     function showCount(index) {
       const label = countText(counts[index]);
-      if (counters[index]) counters[index].textContent = label;
-      const handCount = document.getElementById("hand-count");
-      if (index === 0 && handCount) handCount.textContent = label;
+      const counter = counters[index];
+      if (counter && counter.textContent !== label) counter.textContent = label;
+      if (index === 0 && handCount && handCount.textContent !== label) handCount.textContent = label;
     }
     counts.forEach((_, index) => showCount(index));
+    // New fan slots are fixed for the whole packet. Read them together
+    // before hiding or launching anything, so arrivals need no reflow.
+    const measure = measureGroup();
+    anchors.set(source, measure(source));
+    for (const [id, card] of slots) {
+      if (!previous.has(id)) anchors.set(card, measure(card));
+    }
+    let origin = layer.getBoundingClientRect();
+    const onResize = () => { anchors.clear(); origin = null; };
+    window.addEventListener("resize",onResize);
     const settling = settleHand(previous, signal);
     const cards = events.map(async (event, i) => {
       const own = event.seat === 0 ? slots.get(event.card?.id) : null;
@@ -652,7 +688,7 @@ const TableMotion = (() => {
         await wait(i * 58, signal);
         if (signal.aborted) return;
         TableFeedback.deal();
-        const seat = seatFor(event.seat);
+        const seat = seats[event.seat];
         const position = Number(seat.dataset.seat);
         const anchor = anchorAt(own || playerAnchor(seat));
         const start = anchorAt(source);
@@ -663,7 +699,9 @@ const TableMotion = (() => {
           const arrive = point => own || !point ? point : at(point, w * .6, w * .88, angle);
           const face = exposedSource ? indicator : own;
           const flip = exposedSource ? (own ? null : "hide") : (own ? "show" : null);
-          await fly(layer, from, arrive(anchor), {face,flip,flipAxis:position%2===0 ? "x" : "y",duration:250,
+          if (!origin) origin = layer.getBoundingClientRect();
+          await fly(layer, from, arrive(anchor), {face,origin,size:own && !exposedSource ? anchor : null,
+            flip,flipAxis:position%2===0 ? "x" : "y",duration:250,
             departure:exposedSource ? null : () => footprint(source),
             landing:() => arrive(footprint(own || playerAnchor(seat)))}, signal);
         }
@@ -693,11 +731,12 @@ const TableMotion = (() => {
     const seat = seatFor(event.seat);
     const own = event.seat === 0;
     const hand = own && handLayout();
-    const backs = own ? [] : [...seat.querySelectorAll("[data-hand-source] > .card:not([hidden])")].map(footprint);
+    const backs = own ? [] : [...seat.querySelectorAll("[data-hand-source] > .card:not([hidden])")].map(measureGroup());
     const anchor = footprint(playerAnchor(seat));
     paint(event);
     const faces = [...seat.querySelectorAll(".sweep-pair > .card")];
-    const destinations = faces.map(footprint);
+    const destinations = faces.map(measureGroup());
+    const origin = layer.getBoundingClientRect();
     const reveal = faces.map(temporaryHide);
     const flipAxis = Number(seat.dataset.seat) % 2 === 0 ? "x" : "y";
     TableFeedback.declare("high");
@@ -705,7 +744,7 @@ const TableMotion = (() => {
       await Promise.all(faces.map((face, i) => {
         const from = (own ? hand.get(face.dataset.cardId) : backs[i]) || anchor;
         return fly(layer, from, destinations[i], {
-          face, flip:own ? null : "show", flipAxis, duration:200, slam:true,
+          face, origin, size:destinations[i], flip:own ? null : "show", flipAxis, duration:200, slam:true,
           landing:() => footprint(face), onLand:reveal[i]
         }, signal);
       }));
@@ -737,6 +776,7 @@ const TableMotion = (() => {
     const holdScale = landingHoldScale(event);
     if (lottery) TableFeedback.draw();
     else if (slam) TableFeedback.declare(mode);
+    const origin = mode === "low" ? null : layer.getBoundingClientRect();
     const show = temporaryHide(face);
     let shake;
     function contact() {
@@ -749,7 +789,7 @@ const TableMotion = (() => {
       await Promise.all([
         previous && settleHand(previous, signal),
         mode === "low" ? tuck(layer, position, start, finish, face, event.card, own, contact, signal)
-          : fly(layer, start, finish, {face, flip:own ? null : "show", flipAxis:position%2===0 ? "x" : "y",
+          : fly(layer, start, finish, {face, origin, size:finish, flip:own ? null : "show", flipAxis:position%2===0 ? "x" : "y",
             duration, slam, drop:!!released, onLand:contact,
             drawSide:lottery && !tableDraw ? position : null,
             landing:() => footprint(face), departure:lottery ? () => footprint(deck()) : null}, signal)
@@ -760,11 +800,13 @@ const TableMotion = (() => {
 
   async function collect(winner, layer, signal) {
     const seat = seatFor(winner);
-    const target = footprint(playerAnchor(seat));
+    const measure = measureGroup();
+    const target = measure(playerAnchor(seat));
     const pile = [...document.querySelectorAll("#seats .slot .card")]
-      .map(face => ({face, from:footprint(face)})).filter(item => item.from)
+      .map(face => ({face, from:measure(face)})).filter(item => item.from)
       .sort((a,b) => Number(a.face.parentElement.style.zIndex) - Number(b.face.parentElement.style.zIndex));
     if (!target || !pile.length) return;
+    const origin = layer.getBoundingClientRect();
     TableFeedback.collect();
     const cx = pile.reduce((sum, item) => sum + item.from.x, 0) / pile.length;
     const cy = pile.reduce((sum, item) => sum + item.from.y, 0) / pile.length;
@@ -772,7 +814,8 @@ const TableMotion = (() => {
       const show = temporaryHide(face);
       const via = {x:cx + index * 1.7,y:cy - index * 1.8,w:from.w*.9,h:from.h*.9,r:-7 + index * 2};
       const end = at(target, from.w * .3, from.h * .3, (Number(seat.dataset.seat) - 2) * 8);
-      try { await fly(layer, from, end, {face, flip:face.classList.contains("card-back") ? null : "hide", via, duration:510}, signal); }
+      try { await fly(layer, from, end, {face, origin, size:from,
+        flip:face.classList.contains("card-back") ? null : "hide", via, duration:510}, signal); }
       finally { show(); }
     }));
   }
