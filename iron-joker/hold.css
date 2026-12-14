@@ -1,3 +1,30 @@
+/* Only the game occupies a fixed viewport. Dialogs are siblings of main
+   and retain their own scrolling, including horizontal score sheets. */
+html.table-active,
+body[data-screen="game"] {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+body[data-screen="game"] {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: var(--screen-height);
+  min-height: 0;
+}
+body[data-screen="game"] main {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: none;
+}
+#game, #game .game-shell, #game .felt-body, #seats, #player-hand {
+  touch-action: none;
+}
+/* A short landscape window must still show the action bar when locked. */
+body[data-screen="game"] .game-shell { max-height: var(--play-height); }
+
 /* Keep the fan touchable while the table is moving. Only a legal card
    on the player's turn activates the target on the felt. */
 #hand button.preparable,

@@ -117,8 +117,39 @@
     }, true);
   }
 
+  // Older touch browsers can pan the document even with overflow hidden.
+  // Cancel the browser's pan, never the events used by the card handlers.
+  function installTableLock() {
+    var locked = false;
+    function preventPan(event) {
+      if (!event.cancelable || event.touches.length !== 1) return;
+      var target = event.target;
+      if (target.closest && target.closest("dialog[open]")) return;
+      var pane = target.closest && target.closest('#decision, #reactions-menu, .status-dock > [aria-live]');
+      if (pane && (pane.scrollHeight > pane.clientHeight || pane.scrollWidth > pane.clientWidth)) return;
+      event.preventDefault();
+    }
+    function syncLock() {
+      var inGame = document.body.dataset.screen === "game";
+      if (locked === inGame) return;
+      locked = inGame;
+      root.classList.toggle("table-active", locked);
+      if (locked) {
+        window.scrollTo(0, 0);
+        document.addEventListener("touchmove", preventPan, {capture:true, passive:false});
+      } else {
+        document.removeEventListener("touchmove", preventPan, true);
+      }
+    }
+    new MutationObserver(syncLock).observe(document.body, {
+      attributes:true, attributeFilter:["data-screen"]
+    });
+    syncLock();
+  }
+
   function init() {
     installDialogs();
+    installTableLock();
     if (!legacyTable) return;
     table = document.querySelector(".felt-body");
     if (!table) return;
