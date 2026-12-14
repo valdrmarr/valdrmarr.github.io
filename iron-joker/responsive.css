@@ -1,5 +1,4 @@
-/* Keep the felt, team totals and action bar together while browser chrome moves.
-   The rows below the felt can grow when the text wraps or the mode changes. */
+/* Keep the felt, team totals and action bar together while browser chrome moves. */
 :root {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
@@ -33,6 +32,49 @@ main {
   min-height: 0;
   min-width: 0;
   align-self: stretch;
+}
+/* The clock, bids and action buttons change mid-animation. Keep the footer
+   independent of its contents so those changes never resize the felt. */
+#game .status-dock {
+  height: 4rem;
+  min-height: 0;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  gap: 0;
+}
+.status-dock .turn-dot { margin-right: 8px; }
+.status-dock > div:first-of-type {
+  flex: 1 1 0;
+  margin-right: 6px;
+  line-height: 1.22;
+  row-gap: 0;
+  /* Keep unusually long nicknames and connection errors readable without
+     pushing the clock or buttons past the edge of the screen. */
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  word-break: break-word;
+}
+#bid-balance { line-height: 1.22; }
+#turn-clock { min-width: 2rem; text-align: right; }
+#turn-clock:not([hidden]) + #dock-actions:not(:empty) { margin-left: 6px; }
+#dock-actions:not(:empty) { display: flex; align-items: center; gap: 0; }
+#dock-actions button + button { margin-left: 8px; }
+@media (max-width: 600px) and (orientation: portrait), (max-width: 490px) {
+  #game .status-dock { height: 4.375rem; }
+  /* A host can replace an offline player while holding the last jokers. */
+  #dock-actions:not(:empty) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: end;
+    max-width: 6rem;
+  }
+  #dock-actions button { max-width: 100%; line-height: 1.1; }
+  #dock-actions button:not(:last-child) { min-height: 1.5rem; padding: 0; font-size: .68rem; }
+  #dock-actions button + button.slam-action { margin-left: 0; min-height: 2.125rem; }
+}
+@media (max-width: 340px) and (orientation: portrait) {
+  #status { font-size: .75rem; }
 }
 .decision {
   max-height: 86%;
@@ -90,8 +132,7 @@ dialog[open] {
   .room-invite { grid-template-columns: minmax(0, 1fr); gap: 5px; }
   #room-copy-code strong { font-size: 1.5rem; }
   #room-copy-link { min-height: 40px; }
-  .status-dock { padding: 4px 8px; gap: 6px; }
-  #dock-actions { max-width: 104px; }
+  .status-dock { padding: 4px 8px; }
   #dock-actions button { white-space: normal; }
   .table-tools { right: 9px; }
   .seat[data-seat="0"] .identity { left: 10px; gap: 7px; }
@@ -152,7 +193,7 @@ dialog[open] {
   .table-tools button { padding: 4px; justify-content: center; }
   .table-tools #sheet-open { padding: 4px 5px; gap: 3px; }
   .decision { top: 50%; width: min(350px, 68%); max-height: 96%; }
-  .status-dock { gap: 7px; padding: 2px 9px; }
+  #game .status-dock { height: 3rem; padding: 2px 9px; }
   .status-dock > div:first-of-type { gap: 0 9px; }
   #team-hud { grid-template-columns: repeat(2, minmax(0, 380px)); padding: 4px 6px; }
   .team-side { grid-template: "names points tricks" auto / minmax(0, 1fr) auto auto; align-items: center; padding: 0 6px; gap: 6px; }
@@ -191,6 +232,10 @@ dialog[open] {
   .seat[data-seat="0"] .identity { flex-direction: column; bottom: 5px; }
   .seat[data-seat="0"] .plaque { align-items: center; }
   .table-tools { flex-direction: column; bottom: 5px; }
+}
+@media (orientation: landscape) and (max-width: 490px) {
+  #game .status-dock { height: 3.75rem; }
+  #dock-actions button + button.slam-action { min-height: 1.875rem; }
 }
 
 /* Safari 14–15 has no container units. Use the actual felt height measured
@@ -262,8 +307,6 @@ dialog[open] {
   .nav-button > svg + span, .brand > svg + span { margin-left: 5px; }
   .team-tricks small { margin-right: 4px; }
   #suit-track li + li { margin-left: 3px; }
-  #dock-actions:not(:empty) { display: grid; justify-items: end; }
-  .status-dock .turn-dot { margin-right: 7px; }
   .status-dock > div:first-of-type > * { margin-right: 6px; }
 }
 @supports not (aspect-ratio: 1) {

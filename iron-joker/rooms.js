@@ -557,6 +557,7 @@ window.TableRooms = (() => {
         const relay=makeRelay({
           endpoint:relayEndpoint, code:s.code, host:s.host, label,
           token:s.host ? s.relayOwner : secret(), epoch:s.host ? secret() : undefined,
+          awaitingGuest:()=>s.turnClock?.seat>0 && s.clients.has(s.members[s.turnClock.seat]?.id),
           onGuest:conn=>watchGuest(s,conn,gen),
           onHost:conn=>watchHost(s,conn,alive),
           onFailure:relayFailure

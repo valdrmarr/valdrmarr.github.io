@@ -222,13 +222,54 @@ function advance() {
 function onlineReady() {
   return online?.status === "ready" && !online.pending && !onlineRequest;
 }
+// Draw a guest's choice immediately, using only the cards already visible on
+// this device. The host still owns the turn, the opponents and the result.
+function guestFrame(action) {
+  if (online.room.host || state.turn !== 0 || state.phase !== action.type ||
+      document.hidden || deferredRoomUpdates.length) return null;
+  const me = state.players[0];
+  const frame = {type:action.type, seat:0, state:{...state}};
+  if (action.type === "trump" && [0,1,2,3].includes(action.suit)) {
+    frame.suit = frame.state.trump = action.suit;
+  } else if (action.type === "bid" && JokerGame.legalBids(state).includes(action.amount)) {
+    frame.bid = action.amount;
+    frame.state.players = [{...me, bid:action.amount}, ...state.players.slice(1)];
+  } else if (action.type === "play") {
+    const card = JokerGame.legalCards(state).find(c => c.id === action.cardId);
+    if (!card) return null;
+    const entry = {seat:0, card, mode:action.mode ?? null, suit:action.suit ?? null};
+    frame.card = card;
+    frame.state.trick = [...state.trick, entry];
+    frame.state.players = [{...me, hand:me.hand.filter(c => c.id !== card.id)}, ...state.players.slice(1)];
+  } else return null; // An early joker can resolve other seats or two tricks.
+  return frame;
+}
+function sameGuestFrame(local, host) {
+  if (!host || host.type !== local.type || host.seat !== 0 || host.automatic ||
+      host.state.round !== local.state.round) return false;
+  if (local.type === "bid") return local.bid === host.bid;
+  if (local.type === "trump") return local.suit === host.suit;
+  const sent = local.state.trick.at(-1);
+  const played = host.state.trick.at(-1);
+  return host.card?.id === sent.card.id && played?.seat === 0 &&
+    played.mode === sent.mode && played.suit === sent.suit;
+}
 async function submitOnline(action) {
   if (!onlineReady()) return;
+  const preview = guestFrame(action);
+  const revision = online.room.gameRevision;
   const request = {};
   onlineRequest = request;
-  present();
+  if (!preview) present();
   let message;
-  try { await TableRooms.act(action,online.room.gameRevision); }
+  try {
+    const sent = TableRooms.act(action, revision);
+    if (preview && onlineRequest === request && online?.status === "ready" &&
+        online.room.gameRevision === revision && !playingFrames) {
+      await animateTable([preview], null, sent);
+    }
+    await sent;
+  }
   catch (error) { message = error.message || "Не удалось передать ход"; }
   finally {
     if (onlineRequest === request) {
@@ -259,8 +300,12 @@ function runTimeline(collectSeat = null) {
   storeGame();
   return animateTable(JokerGame.takeTimeline(state), collectSeat);
 }
-async function animateTable(frames, collectSeat) {
+async function animateTable(frames, collectSeat, submission = null) {
   const turn = ++generation;
+  const confirmed = submission?.then(() => true, () => {
+    if (turn === generation) TableMotion.cancel();
+    return false;
+  });
   playingFrames = true;
   hideTurnClock();
   const guest = online && !online.room.host;
@@ -305,6 +350,22 @@ async function animateTable(frames, collectSeat) {
         else say(phases[event.type], event.type === "play" || event.type === "bid" ? event.state.players[event.seat].name : "");
       }
     }, {collectSeat, holdOpenTrump:guest});
+    if (confirmed) {
+      // Keep the card on the felt even if the flight finishes before the
+      // response. The host sends its state before acknowledging the command.
+      const accepted = await confirmed;
+      if (turn !== generation) return;
+      const revision = online.room.gameRevision;
+      const i = deferredRoomUpdates.findIndex(u => u.room.gameRevision !== revision);
+      if (i !== -1) {
+        const next = deferredRoomUpdates[i];
+        if (accepted && next.room.gameRevision === revision + 1 && sameGuestFrame(frames[0], next.events?.[0])) {
+          // Consume exactly our own animation, keeping all replies, scoring
+          // events and subsequent turns in their original order.
+          deferredRoomUpdates[i] = {...next, events:next.events.slice(1)};
+        } else paint(state); // Restore the hand before an authoritative auto-play.
+      }
+    }
   } finally {
     if (turn === generation) {
       playingFrames = false;

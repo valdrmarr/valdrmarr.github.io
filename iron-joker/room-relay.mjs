@@ -1,7 +1,7 @@
 // One authenticated mailbox per connection. Only the host holds the room
 // ownership key. A guest receives a new mailbox on every connection and
 // proves ownership of its old seat to the host before getting a snapshot.
-export function makeRelay({endpoint, code, host, token, epoch, label, onGuest, onHost, onFailure}) {
+export function makeRelay({endpoint, code, host, token, epoch, label, onGuest, onHost, onFailure, awaitingGuest}) {
   const base = new URL(endpoint);
   if (!["localhost", "127.0.0.1"].includes(base.hostname) && base.protocol !== "https:") {
     throw new Error("Для подключения к столу нужен защищённый адрес.");
@@ -11,6 +11,76 @@ export function makeRelay({endpoint, code, host, token, epoch, label, onGuest, o
   const outbox = [];
   let stopped = false, running = false, timer, requestController, opened = false;
   let sent = 0, ack = 0, purged = 0, failures = 0;
+  let socket, pending, reconnect, opening, wakePending = false, retry = 0;
+  let syncSoonUntil = 0;
+
+  function wake() {
+    if (stopped) return;
+    if (running) wakePending = true;
+    else schedule(0);
+  }
+  function detach(ws) {
+    if (!ws || socket !== ws) return;
+    socket = null;
+    clearTimeout(opening);
+    if (pending) pending.reject(new Error("Канал прерван."));
+    try { ws.close(); } catch {}
+    if (stopped) return;
+    // HTTPS keeps the seat alive even on networks which block WebSockets.
+    reconnect = setTimeout(connectLive, Math.min(30000, 2400 * 2 ** Math.min(retry++,4)));
+    wake();
+  }
+  function connectLive() {
+    if (stopped || socket || typeof WebSocket === "undefined") return;
+    const url = new URL("/v1/live", base);
+    url.protocol = base.protocol === "https:" ? "wss:" : "ws:";
+    url.searchParams.set("code",code);
+    let ws;
+    try { ws = new WebSocket(url.href); } catch { return; }
+    socket = ws;
+    opening = setTimeout(()=>detach(ws), 6000);
+    ws.onopen = () => {
+      if (socket !== ws) return;
+      clearTimeout(opening);
+      wake();
+    };
+    ws.onmessage = ({data}) => {
+      if (socket !== ws || stopped) return;
+      if (data === "wake") { wake(); return; }
+      if (!pending) { detach(ws); return; }
+      try {
+        const reply = JSON.parse(data);
+        if (!Array.isArray(reply.mail) || (host && !Array.isArray(reply.guests))) {
+          // Use the ordinary authenticated HTTP error path for an expired
+          // lease, a transferred host or a disabled live service.
+          detach(ws);
+          return;
+        }
+        retry = 0;
+        pending.resolve(reply);
+      } catch { detach(ws); }
+    };
+    ws.onclose = ws.onerror = () => detach(ws);
+  }
+  async function exchange(fields) {
+    const ws=socket;
+    if (ws?.readyState===1) {
+      try {
+        return await new Promise((resolve,reject)=>{
+          const timeout=setTimeout(()=>detach(ws),2400);
+          const finish=(fn,value)=>{ clearTimeout(timeout); pending=null; fn(value); };
+          pending={resolve:value=>finish(resolve,value),reject:error=>finish(reject,error)};
+          try { ws.send(JSON.stringify({host,epoch,token,...fields})); }
+          catch { detach(ws); }
+        });
+      } catch (error) {
+        if (stopped) throw error;
+        // A lost reply can follow a successful write. Reuse its original
+        // sequence and cursor, never enqueue a second copy of the action.
+      }
+    }
+    return post("sync", fields);
+  }
 
   async function post(route, fields = {}) {
     const controller = new AbortController();
@@ -52,6 +122,7 @@ export function makeRelay({endpoint, code, host, token, epoch, label, onGuest, o
       send(raw) {
         if (stopped || !conn.open) throw new Error("Соединение закрыто.");
         outbox.push({seq:++sent, to:id, raw});
+        if (!host) syncSoonUntil = Date.now()+1650;
         schedule(0);
       },
       close() {
@@ -83,11 +154,12 @@ export function makeRelay({endpoint, code, host, token, epoch, label, onGuest, o
   async function sync() {
     if (running || stopped) return;
     running = true;
+    wakePending = false;
     const out = batch();
     const cursor = ack;
     let delay = 850;
     try {
-      const result = await post("sync", {out,ack:cursor,purge:cursor>purged});
+      const result = await exchange({out,ack:cursor,purge:cursor>purged});
       if (stopped) return;
       failures=0;
       purged=cursor;
@@ -106,7 +178,13 @@ export function makeRelay({endpoint, code, host, token, epoch, label, onGuest, o
         const conn=links.get(sender) || (host && channel(sender));
         if (conn?.open) conn.deliver(payload);
       }
-      if (outbox.length || result.mail.length===12) delay=0;
+      if (outbox.length || result.mail.length===12 || wakePending) delay=0;
+      else if (socket?.readyState===1) {
+        // WebSocket notifications normally interrupt this safety poll.
+        delay = Date.now()<syncSoonUntil ? 950 : 4500;
+      }
+      else if (host && guests.size && awaitingGuest?.()) delay=265;
+      else if (!host && Date.now()<syncSoonUntil) delay=145;
       else if (out.length || result.mail.length) delay=220;
       else if (host && !guests.size) delay=1050;
     } catch (error) {
@@ -137,6 +215,7 @@ export function makeRelay({endpoint, code, host, token, epoch, label, onGuest, o
     if (stopped) return;
     opened=true;
     epoch=result.epoch;
+    if (result.live===1) connectLive();
     if (!host) channel("host");
     schedule(0);
   }
@@ -158,6 +237,8 @@ export function makeRelay({endpoint, code, host, token, epoch, label, onGuest, o
     if (stopped) return;
     stopped=true;
     clearTimeout(timer);
+    clearTimeout(reconnect);
+    detach(socket);
     requestController?.abort();
     links.clear();
     if (opened && !host) post("leave").catch(()=>{});
