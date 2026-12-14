@@ -1,4 +1,4 @@
-// All sounds share a single context and mute control. The lobby and table
+// All sounds share a single mute control. The lobby and table
 // also share a single music transport, so changing screens never restarts it.
 const TableFeedback = (() => {
   "use strict";
@@ -109,14 +109,12 @@ const TableFeedback = (() => {
     flushPending();
   }
 
-  // Stream the full track instead of decoding several minutes of PCM into
-  // memory. The media source shares the master gain with the card sounds;
-  // setting HTMLMediaElement.volume alone doesn't work on older iPhones.
+  // Stream the track instead of retaining several minutes of decoded PCM.
   function disposeMusic() {
     if (!track) return;
     track.pause();
     trackPosition = track.currentTime || trackPosition;
-    trackNode.disconnect();
+    trackNode?.disconnect();
     track.removeAttribute("src");
     track.load();
     track.remove();
@@ -137,10 +135,16 @@ const TableFeedback = (() => {
       audio.loop = true;
       audio.preload = "auto";
       audio.setAttribute("playsinline","");
-      try {
-        trackNode = context.createMediaElementSource(audio);
-        trackNode.connect(musicBus);
-      } catch { return; }
+      // Native playback keeps pause and navigation independent of the Web Audio
+      // render thread. Some iPhones ignore volume, so use a gain node there.
+      const level = .12 * .62;
+      try { audio.volume = level; } catch { /* Hardware volume only. */ }
+      if (!(Math.abs(audio.volume - level) < .001)) {
+        try {
+          trackNode = context.createMediaElementSource(audio);
+          trackNode.connect(musicBus);
+        } catch { return; }
+      }
       if (trackPosition) audio.addEventListener("loadedmetadata", () => {
         if (audio === track && trackPosition < audio.duration) audio.currentTime = trackPosition;
       }, {once:true});
