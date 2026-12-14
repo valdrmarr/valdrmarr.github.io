@@ -76,7 +76,7 @@ const TableFormat = (() => {
   function rulesFor(set, view) {
     switch (set) {
       case 1: return "Козырь покажет открытая карта. Если это джокер, играем без козыря.";
-      case 2: return "Игрок слева от сдающего выбирает козырь по первым трём картам.";
+      case 2: return "Игрок слева от сдающего смотрит первые три карты и выбирает масть или игру без козыря.";
       case 3: return "Каждый заказывает три. Ровно три взятки приносят " + JokerGame.elephantReward().toLocaleString("ru-RU") + " очков. Штанга −" + view.penalty + ".";
       case 4: return "Все четыре раздачи играем без козыря.";
       case 5: return "Козырь меняется каждую раздачу. Порядок мастей — " +
@@ -94,7 +94,7 @@ const TableFormat = (() => {
   function introRule(view) {
     switch (view.set) {
       case 1: return "Козырь покажет открытая карта.";
-      case 2: return "По первым трём картам выбирают одну из четырёх мастей.";
+      case 2: return "По первым трём картам выбирают масть или игру без козыря.";
       case 3: return "Три взятки +" + JokerGame.elephantReward() + " · Штанга −" + view.penalty;
       case 4: return "Четыре раздачи без козыря.";
       case 5: return JokerGame.rotatingTrumps.map(suit => signs[suit]).join("  →  ");

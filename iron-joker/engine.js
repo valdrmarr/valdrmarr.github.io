@@ -189,8 +189,13 @@ const JokerGame = (() => {
   function botTrump(state, seat, difficulty) {
     // All seats have their first three cards. Even the open-hand level
     // must not look into the undealt pack to decide the trump.
+    const hand = state.players[seat].hand;
+    // With no long suit, preserve the value of high cards in separate
+    // suits by taking away the opponents' chance to trump them.
+    if (state.set === 2 && new Set(hand.map(card => card.suit)).size === 3 &&
+        hand.filter(card => card.suit >= 0 && card.rank >= 13).length >= 2) return null;
     const weights = [0, 0, 0, 0];
-    for (const card of state.players[seat].hand) {
+    for (const card of hand) {
       if (card.suit < 0) continue;
       weights[card.suit] += difficulty === "novice" ? card.rank - 5 : 10 + (card.rank - 6) * .9;
     }
@@ -247,11 +252,14 @@ const JokerGame = (() => {
   }
 
   function chooseTrump(state, suit, seat = 0) {
-    if (state.phase !== "trump" || state.chooser !== seat || state.turn !== seat ||
-        !state.humanSeats.includes(seat) || ![0, 1, 2, 3].includes(suit)) {
-      throw new RangeError("A suit must be selected by the first player");
+    // Only an explicit null means no trump. A missing suit is still invalid.
+    if (state.set !== 2 || state.phase !== "trump" || state.chooser !== seat || state.turn !== seat ||
+        !state.humanSeats.includes(seat) || ![0, 1, 2, 3, null].includes(suit)) {
+      throw new RangeError("The first player must choose a suit or no trump");
     }
     state.trump = suit;
+    state.turn = null;
+    state.phase = "reveal";
     frame(state, "trump", {seat, suit});
     completeDeal(state);
     runBots(state);

@@ -15,7 +15,7 @@ const TableMotion = (() => {
   const travel = "cubic-bezier(.3,.06,.22,1)";
   let active;
 
-  // All authored table timings use the same clock, including autonomous pauses.
+  // Animation timings share a clock. Thinking time is in real milliseconds.
   const gameDuration = milliseconds => milliseconds * 1.5;
   const cutSlide = 90;
   const returnTurn = 180;
@@ -41,6 +41,10 @@ const TableMotion = (() => {
   document.addEventListener("visibilitychange", () => { if (document.hidden) { checkClockAgain = true; cancel(); } });
 
   function wait(ms, signal) {
+    return waitReal(gameDuration(ms), signal);
+  }
+
+  function waitReal(ms, signal) {
     if (signal.aborted || ms <= 0) return Promise.resolve();
     return new Promise(resolve => {
       function stop() {
@@ -48,7 +52,7 @@ const TableMotion = (() => {
         signal.removeEventListener("abort", stop);
         resolve();
       }
-      const timer = setTimeout(stop, gameDuration(ms));
+      const timer = setTimeout(stop, ms);
       signal.addEventListener("abort", stop, {once: true});
     });
   }
@@ -767,6 +771,29 @@ const TableMotion = (() => {
     ], {duration,easing:easeOut}, signal);
   }
 
+  // Deal number and bid order are shared by all viewers, even when seat IDs
+  // are rotated. Keep the same pace online without using the shuffle RNG.
+  const bidPauses = [2250, 2570, 2360, 2650, 2100, 2480, 2190];
+  async function showBid(event, paint, signal, still) {
+    const {seat, state} = event;
+    if (!event.automatic && !state.humanSeats.includes(seat)) {
+      // The engine has recorded the bid and may already be in the play phase.
+      // Reconstruct just this decision without exposing it in the score sheet.
+      const players = state.players.slice();
+      players[seat] = {...players[seat], bid:null};
+      const prior = players.filter(player => player.bid !== null).length;
+      const index = (state.round * players.length + prior) % bidPauses.length;
+      paint({type:"bidThinking", seat, state:{...state, players, phase:"bid", turn:seat}});
+      await waitReal(bidPauses[index], signal);
+      if (signal.aborted) return;
+    }
+    paint(event);
+    TableFeedback.bid(event.bid);
+    // Same short confirmation with or without audio, 270 ms in either mode.
+    if (still) await waitReal(270, signal);
+    else await accent(seatFor(seat)?.querySelector("[data-bid], small, .avatar"), 180, signal);
+  }
+
   async function run(frames, paint, {collectSeat = null, holdOpenTrump = false} = {}) {
     cancel();
     if (document.hidden) return;
@@ -792,6 +819,10 @@ const TableMotion = (() => {
         if (Number.isInteger(collectSeat)) TableFeedback.collect();
         for (const event of frames) {
           if (signal.aborted) break;
+          if (event.type === "bid") {
+            await showBid(event, paint, signal, still);
+            continue;
+          }
           paint(event);
           if (event.type === "lottery") {
             TableFeedback.deal();
@@ -802,9 +833,6 @@ const TableMotion = (() => {
           } else if (event.type === "trump" && event.card) {
             TableFeedback.reveal();
             if (holdOpenTrump && event.state.set === 1) await wait(revealPause(event.state), signal);
-          } else if (event.type === "bid") {
-            TableFeedback.bid(event.bid);
-            if (TableFeedback.audible()) await wait(150, signal);
           } else if (event.type === "sweep") {
             TableFeedback.declare("high");
             if (TableFeedback.audible()) await wait(90, signal);
@@ -840,17 +868,15 @@ const TableMotion = (() => {
           while (frames[next]?.type === "deal") next++;
           await deal(frames.slice(i, next), paint, layer, signal);
           i = next - 1;
+        } else if (event.type === "bid") {
+          await showBid(event, paint, signal, still);
         } else if (event.type === "sweep") {
           await sweep(event, paint, layer, signal);
         } else if (event.type === "play" || event.type === "lottery") {
           await play(event, paint, layer, signal);
         } else {
           paint(event);
-          if (event.type === "bid") {
-            TableFeedback.bid(event.bid);
-            await accent(seatFor(event.seat)?.querySelector("[data-bid], small, .avatar"), 270, signal);
-            await wait(65, signal);
-          } else if (event.type === "trick") {
+          if (event.type === "trick") {
             await accent(seatFor(event.seat)?.querySelector(".avatar"), 135, signal);
             await wait(60, signal);
           } else if (event.type === "trump") {

@@ -26,7 +26,7 @@ let advanceTimer;
 let online = null;
 let soloBeforeRoom = null;
 let onlineRequest = null;
-let clockTick;
+let clockTick, timedSeat;
 const deferredRoomUpdates = [];
 const seatViews = [];
 const handViews = new Map();
@@ -234,8 +234,10 @@ function guestFrame(action) {
       document.hidden || deferredRoomUpdates.length) return null;
   const me = state.players[0];
   const frame = {type:action.type, seat:0, state:{...state}};
-  if (action.type === "trump" && [0,1,2,3].includes(action.suit)) {
+  if (action.type === "trump" && state.set === 2 && [0,1,2,3,null].includes(action.suit)) {
     frame.suit = frame.state.trump = action.suit;
+    frame.state.phase = "reveal";
+    frame.state.turn = null;
   } else if (action.type === "bid" && JokerGame.legalBids(state).includes(action.amount)) {
     frame.bid = action.amount;
     frame.state.players = [{...me, bid:action.amount}, ...state.players.slice(1)];
@@ -341,7 +343,12 @@ async function animateTable(frames, collectSeat, submission = null) {
       if (turn !== generation) return;
       paint(event.state, event);
       if ((event.type === "play" || event.type === "trick") && !event.state.finishHigh) offerSlam(event.state);
-      if (event.type === "sweep") {
+      if (event.type === "bidThinking") {
+        say("Обдумывает заказ", event.state.players[event.seat].name);
+      } else if (event.type === "trump" && event.state.set === 2 && event.seat != null) {
+        say(event.suit === null ? "Без козыря" : "Козырь · " + namedSuit(event.suit),
+          (event.automatic ? "Автоход · " : "") + event.state.players[event.seat].name);
+      } else if (event.type === "sweep") {
         say(sweepResult(event.state), "Сверху оба");
       } else if (event.type === "lottery" && event.seat == null) {
         say("Первая карта — столу", "Сдаёт тот, кто первым получит туза");
@@ -645,9 +652,11 @@ function prompts() {
     say(state.trump === null ? "Без козыря" : "Козырь — " + suits[state.trump], "Досдаём ещё по шесть карт");
     if (canAdvance) button(dock,"Досдать",advance);
   } else if (state.phase === "trump") {
-    say("Ваш выбор", "Определите козырь по первым трём картам");
+    say("Ваш выбор", "Выберите масть или играйте без козыря");
+    $("decision").dataset.panel = "trump";
     choice("Выберите козырь");
     signs.forEach((_, suit) => suitChoice(actions, suit, () => takeAction({type:"trump", suit})));
+    if (state.set === 2) button(actions, "Без козыря", () => takeAction({type:"trump", suit:null}), "no-trump");
   } else if (state.phase === "bid") {
     const legal = JokerGame.legalBids(state);
     const forbidden = Array.from({length:state.count + 1}, (_,i) => i).find(i => !legal.includes(i));
@@ -709,6 +718,8 @@ function setupSeats() {
     const avatar = make("div","avatar");
     const crop = make("span","portrait-crop");
     const img = make("img"); img.alt = ""; crop.append(img); avatar.append(crop);
+    avatar.append($("turn-light").content.cloneNode(true));
+    const arc = avatar.querySelector(".turn-arc");
     const premium = button(avatar, "✦", () => openDialog("sheet"), "premium-chip");
     premium.hidden = true;
     premium.setAttribute("aria-haspopup", "dialog");
@@ -735,7 +746,7 @@ function setupSeats() {
     profile.append(call);
     seat.append(profile,slot,bubble);
     $("seats").append(seat);
-    seatViews.push({seat,profile,nameLabel,stat,slot,bubble,dealer,premium,hiddenHand,call,modeLabel,suitLabel});
+    seatViews.push({seat,profile,arc,nameLabel,stat,slot,bubble,dealer,premium,hiddenHand,call,modeLabel,suitLabel});
   });
 }
 function showCard(slot, card, faceDown = false) {
@@ -829,13 +840,18 @@ function paintSeats(view, event) {
   const lottery = view.phase === "lottery";
   showLotteryPile($("lottery-table"), lottery ? view.lottery : [], null, 0);
   const resolved = view.phase === "trick" || view.phase === "round" || view.phase === "end";
-  const turn = event ? event.seat : view.turn;
+  // Drawing cards and announcing a trick winner are not player decisions.
+  const turn = event ? (["bidThinking","bid","play"].includes(event.type) ? event.seat : null)
+    : ["trump","bid","play"].includes(view.phase) ? view.turn : null;
   JokerGame.seatOrder(view).forEach((i, tablePosition) => {
     const p = view.players[i];
     const {seat,stat,slot,bubble,dealer,hiddenHand,call,modeLabel,suitLabel} = seatViews[i];
     if (seat.dataset.seat !== String(tablePosition)) seat.dataset.seat = tablePosition;
     dealer.hidden = view.dealer !== i;
-    seat.classList.toggle("active", !resolved && turn === i);
+    const active = !resolved && turn === i;
+    seat.classList.toggle("active", active);
+    if (active) seat.setAttribute("aria-current","true");
+    else seat.removeAttribute("aria-current");
     seat.classList.toggle("winner", resolved && view.winner === i || lottery && view.dealer === i);
     const count = p.hand.length;
     stat.toggleAttribute("data-deal-count",p.bid === null && !lottery);
@@ -973,7 +989,11 @@ function paint(view, event) {
   $("set-number").textContent = lottery ? "Начало партии" : "Пулька " + view.set + " / 5";
   $("round-count").textContent = lottery ? "Первый туз сдаёт" : "Сдача " + (view.round % 4 + 1) + " / 4";
   const suitKnown = Number.isInteger(view.trump);
-  const awaiting = !suitKnown && !view.indicator && view.set <= 3 && ["dealing","trump"].includes(view.phase);
+  // The hand grows past three only after the second set's choice is final.
+  // In that second pass a null suit is an explicit no-trump declaration.
+  const beforeChoice = view.phase === "trump" || (view.phase === "dealing" &&
+    (view.set !== 2 || view.players.every(p => p.hand.length <= 3)));
+  const awaiting = !suitKnown && !view.indicator && view.set <= 3 && beforeChoice;
   const hud = $("trump-hud");
   hud.hidden = lottery;
   hud.dataset.suit = suitKnown ? String(view.trump) : "";
@@ -999,21 +1019,50 @@ function paint(view, event) {
 function hideTurnClock() {
   clearTimeout(clockTick);
   $("turn-clock").hidden=true;
+  if (timedSeat) {
+    timedSeat.arc.setAttribute("stroke-dashoffset","0");
+    delete timedSeat.seat.dataset.urgency;
+    timedSeat = null;
+  }
 }
 function paintTurnClock() {
   hideTurnClock();
   const nextDeal=state?.phase==="round" && online?.room.nextDealAt!=null;
   const clock=nextDeal ? {until:online.room.nextDealAt} : online?.room.turnClock;
   if (!clock || online.status!=="ready" || playingFrames || $("game").hidden) return;
-  if (clock.until!=null) {
-    const remaining=Math.max(0,clock.until-Date.now());
-    const seconds=Math.ceil(remaining/1000);
+  if (clock.until!=null && !clock.waiting) {
     const node=$("turn-clock");
     node.title=nextDeal ? "До начала следующей раздачи" : "Осталось до автоматического хода Новичка";
-    node.textContent=seconds+" с";
     node.hidden=false;
-    node.setAttribute("aria-label",node.title+" "+seconds+" с");
-    if (remaining>0) clockTick=setTimeout(paintTurnClock,(remaining-1)%1000+1);
+    // The room clock uses absolute seats. The view and the avatar array are
+    // already rotated to this viewer, even for the guest opposite the host.
+    if (!nextDeal && state.humanSeats.includes(state.turn) &&
+        clock.revision === online.room.gameRevision &&
+        clock.seat === (state.turn + online.room.seat) % 4) {
+      timedSeat = seatViews[state.turn];
+    }
+    const duration = window.TableRooms?.turnLength || 10000;
+    let lastSeconds;
+    function tick() {
+      const remaining = Math.max(0, clock.until - Date.now());
+      const seconds = Math.ceil(remaining / 1000);
+      if (lastSeconds !== seconds) {
+        lastSeconds = seconds;
+        node.textContent = seconds + " с";
+        node.setAttribute("aria-label",node.title+" "+seconds+" с");
+        if (timedSeat) timedSeat.seat.dataset.urgency = seconds <= 3 ? "urgent" : seconds <= 5 ? "soon" : "calm";
+      }
+      if (timedSeat) {
+        const spent = Math.max(0, 1 - remaining / duration);
+        timedSeat.arc.setAttribute("stroke-dashoffset", String(Math.round(spent * 1000) / 10));
+      }
+      if (remaining > 0) {
+        const nextSecond = (remaining - 1) % 1000 + 1;
+        const interval = timedSeat && !document.hidden ? (TableMotionPrefs.reduced() ? 100 : 50) : 1000;
+        clockTick = setTimeout(tick, Math.min(interval, nextSecond));
+      }
+    }
+    tick();
   }
   if (clock.waiting && onlineReady()) window.TableRooms?.presentTurn?.(online.room.gameRevision);
 }
@@ -1302,6 +1351,9 @@ document.querySelectorAll("dialog").forEach(d => {
   });
 });
 document.addEventListener("visibilitychange",scheduleAdvance);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && online && !playingFrames) paintTurnClock();
+});
 $("lobby-deck").append(
   TableCards.back(),
   face({id:"lobby-king", suit:0, rank:13}),

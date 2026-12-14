@@ -774,5 +774,5 @@ window.TableRooms = (() => {
     if (event.persisted && active && !active.peer) finish(active,"",false);
   });
   return Object.freeze({on,create,join,setSeat,start,act,presentingTurn,presentTurn,resume,leave,releaseOffline,saved,
-    react,onReaction,reactionDelay,reactionIds});
+    react,onReaction,reactionDelay,reactionIds,turnLength});
 })();

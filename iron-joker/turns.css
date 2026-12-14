@@ -1,0 +1,88 @@
+/* The ring is outside the portrait, under the dealer and premium badges.
+   SVG keeps a smooth, round tip at every scale without changing layout. */
+.turn-ring {
+  position: absolute;
+  top: -4px;
+  left: -4px;
+  width: calc(100% + 8px);
+  height: calc(100% + 8px);
+  overflow: visible;
+  pointer-events: none;
+  display: none;
+  fill: none;
+}
+.seat.active {
+  --turn-light: #98ffe0;
+  --turn-glow: #44edbd80;
+}
+.seat.active[data-urgency="soon"] {
+  --turn-light: #ffd475;
+  --turn-glow: #f0a93691;
+}
+.seat.active[data-urgency="urgent"] {
+  --turn-light: #ff8875;
+  --turn-glow: #ff654e99;
+}
+.seat.active .avatar {
+  border-color: #13221e;
+  box-shadow: 0 0 0 3px #0c211d, 0 0 8px 3px var(--turn-glow), 0 0 19px 2px var(--turn-glow);
+}
+.seat.active .turn-ring { display: block; }
+/* Keep the dash, offset and stroke in the same SVG coordinates. Scaling
+   only the path would change the fraction displayed on small avatars. */
+.turn-base { stroke: #081a18; stroke-width: 10; }
+.turn-arc { stroke: var(--turn-light); stroke-width: 6.7; stroke-linecap: round; }
+.turn-arc[stroke-dashoffset="100"] { opacity: 0; }
+.seat.active .plaque strong { color: var(--turn-light); }
+#game[data-format="pairs"] .seat.active .avatar::after { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  html[data-motion="full"] .seat.active:not([data-urgency]) .turn-arc {
+    animation: turn-breath 2.4s ease-in-out infinite;
+  }
+}
+@keyframes turn-breath { 50% { stroke-opacity: .78; } }
+@media (max-height: 360px) and (orientation: landscape) {
+  .turn-ring { top: -3px; left: -3px; width: calc(100% + 6px); height: calc(100% + 6px); }
+  .turn-arc { stroke-width: 8; }
+  .turn-base { stroke-width: 12; }
+}
+
+/* Set two has four suits and one explicit no-trump option. */
+#decision[data-panel="trump"] {
+  background: linear-gradient(135deg,#203632,#101e1c 60%,#182b27);
+  border: 1px solid #c5a366c9;
+  box-shadow: inset 0 0 0 3px #13211e, inset 0 0 0 4px #d9b67035, 0 13px 26px #0007;
+  border-radius: 15px;
+}
+#decision[data-panel="trump"] #decision-title { color: #f2dbab; font-size: clamp(1.16rem,4vw,1.58rem); }
+#actions[data-kind="trump"] .suit-button {
+  background: linear-gradient(#fffbef,#e9e3d6);
+  color: #182126;
+  border: 1px solid #fff9e3;
+  box-shadow: 0 2px #a2947c, 0 4px 6px #0004;
+  border-radius: 8px;
+  min-height: clamp(43px, 7.5cqh, 58px);
+}
+#actions[data-kind="trump"] .suit-1, #actions[data-kind="trump"] .suit-3 { color: #ac2530; }
+#actions[data-kind="trump"] .suit-symbol { font-size: 1.45rem; }
+#actions[data-kind="trump"] .no-trump {
+  grid-column: 1 / -1;
+  background: linear-gradient(150deg,#324b40,#20372e);
+  color: #ffe4ab;
+  border: 1px solid #c5a366;
+  border-radius: 8px;
+  min-height: 40px;
+  margin-top: 4px;
+  font: 650 .93rem/1.12 var(--ui);
+}
+#actions[data-kind="trump"] button:active { transform: translateY(2px); box-shadow: none; }
+@media (orientation: landscape) and (max-height: 600px) {
+  #decision[data-panel="trump"] { --rim: 10px; }
+  #actions[data-kind="trump"] { grid-template-columns: repeat(4,minmax(0,1fr)) minmax(70px,1.35fr); }
+  #actions[data-kind="trump"] .no-trump { grid-column: auto; margin: 0; font-size: .79rem; }
+  #actions[data-kind="trump"] .suit-button { min-height: 40px; }
+  #actions[data-kind="trump"] .suit-symbol { font-size: 1.26rem; }
+}
+@media (max-width: 360px) and (orientation: portrait) {
+  #actions[data-kind="trump"] .no-trump { min-height: 34px; }
+}
