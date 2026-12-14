@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120">
+  <title>Флаг</title>
+  <defs>
+    <clipPath id="disc"><circle cx="60" cy="60" r="60"/></clipPath>
+    <linearGradient id="silk" x1="0" x2="1" y1=".1" y2=".43">
+      <stop stop-color="#802704" stop-opacity=".15"/>
+      <stop offset=".22" stop-color="#fff" stop-opacity=".12"/>
+      <stop offset=".44" stop-color="#420514" stop-opacity=".2"/>
+      <stop offset=".71" stop-color="#fff" stop-opacity=".1"/>
+      <stop offset="1" stop-color="#721817" stop-opacity=".22"/>
+    </linearGradient>
+    <radialGradient id="rim" cx=".49" cy=".46" r=".55">
+      <stop offset=".77" stop-color="#321c02" stop-opacity="0"/>
+      <stop offset=".89" stop-color="#27160a" stop-opacity=".1"/>
+      <stop offset=".98" stop-color="#211004" stop-opacity=".45"/>
+    </radialGradient>
+  </defs>
+  <g clip-path="url(#disc)">
+    <path fill="#fffdf5" d="M0 0H120V120H0Z"/>
+    <path fill="#dc1826" d="M0 40C38 27 75 55 120 40V120H0Z"/>
+    <path fill="#ffce16" d="M0 80C38 67 75 95 120 80V120H0Z"/>
+    <path fill="url(#silk)" d="M0 0H120V120H0Z"/>
+    <circle cx="60" cy="60" r="60" fill="url(#rim)"/>
+    <circle cx="60" cy="60" r="56.8" fill="none" stroke="#fff4bc" stroke-opacity=".5" stroke-width="1.1"/>
+  </g>
+</svg>

@@ -7,7 +7,6 @@ window.TableRoomUI = (() => {
   const form = el("room-form");
   const nick = el("room-nick");
   const codeInput = el("room-code-input");
-  const nicknameKey = "iron-joker.nickname";
   const lastTableKey = "iron-joker.last-table";
   const codeQuery = "room";
   let latest = {room:null, status:"idle", pending:false, error:""};
@@ -45,12 +44,6 @@ window.TableRoomUI = (() => {
     setAddress("");
     updateInviteLabel();
   }
-  function readNick() {
-    try { return localStorage.getItem(nicknameKey) || ""; } catch { return ""; }
-  }
-  function rememberNick(name) {
-    try { localStorage.setItem(nicknameKey, name); } catch { /* Optional on private browsers. */ }
-  }
   function setAddress(code) {
     if (location.protocol === "file:") return;
     const url = new URL(location.href);
@@ -77,7 +70,8 @@ window.TableRoomUI = (() => {
     inviteCode = code;
     issue = "";
     attempt = "";
-    nick.value = readNick();
+    nick.value = el("player-nick").value;
+    nick.setCustomValidity("");
     codeInput.value = code;
     markMode(code ? "join" : "create");
     for (const name of ["format", "penalty"]) {
@@ -132,6 +126,12 @@ window.TableRoomUI = (() => {
       if (room.format === "pairs") item.dataset.side = ours ? "ours" : "theirs";
       const number = node("span", "room-seat-number", String(index + 1));
       number.setAttribute("aria-label", "Место " + (index + 1));
+      if (person) {
+        const image = new Image();
+        image.alt = "";
+        image.src = TableAvatars.url(person.avatar);
+        number.replaceChildren(image);
+      }
       const who = node("div", "room-seat-who");
       const notes = [];
       if (own) notes.push("Вы");
@@ -175,6 +175,7 @@ window.TableRoomUI = (() => {
     el("room-submit").firstElementChild.textContent = busy ? "Подключаемся…" : join ? "Присоединиться" : "Создать стол";
   }
   function showWaiting(room, busy) {
+    TableCards.setDeck(room.deckId);
     const host = room.seat === 0;
     const ready = latest.status === "ready";
     const online = room.seats.filter(s => s && s.online !== false).length;
@@ -182,8 +183,10 @@ window.TableRoomUI = (() => {
     el("room-entry").hidden = true;
     el("room-wait").hidden = false;
     el("room-heading").textContent = room.name || "Стол друзей";
-    el("room-subtitle").textContent = (room.format === "pairs" ? "Пара на пару" : "Каждый за себя") + " · Штанга −" + room.penalty +
-      " · Боты «" + difficultyNames[room.difficulty ?? "amateur"] + "»";
+    el("room-subtitle").textContent = (room.format === "pairs" ? "Пара на пару" : "Каждый за себя") +
+      " · Боты «" + difficultyNames[room.difficulty ?? "amateur"] + "» · " + TableOptions.name(room.deckId) +
+      ". " + TableOptions.penaltyNote(room.penalty) +
+      (room.difficulty === "pro" && empty ? " Боты видят карты всех игроков." : "");
     const connection = el("room-connection");
     connection.hidden = false;
     connection.dataset.ok = String(ready);
@@ -235,15 +238,14 @@ window.TableRoomUI = (() => {
       resume();
       return;
     }
-    const name = nick.value.trim();
-    nick.setCustomValidity(!name ? "Введите имя." : [...name].length > 24 ? "Имя может содержать до 24 символов." : "");
-    if (!form.reportValidity()) return;
-    rememberNick(name);
+    const name = confirmPlayerName(nick);
+    if (!name || !form.reportValidity()) return;
     attempt = mode;
     run(mode, () => mode === "join"
-      ? rooms.join({code:codeInput.value.trim(), name})
-      : rooms.create({name, roomName:"Стол " + name, format:form.querySelector('[name="room-format"]:checked').value,
+      ? rooms.join({avatar:TableAvatars.selected, code:codeInput.value.trim(), name})
+      : rooms.create({avatar:TableAvatars.selected, name, roomName:"Стол " + name, format:form.querySelector('[name="room-format"]:checked').value,
           penalty:Number(form.querySelector('[name="room-penalty"]:checked').value),
+          deckId:TableOptions.deckId,
           difficulty:form.querySelector('[name="room-difficulty"]:checked').value}));
   }
   function resume() {
@@ -381,7 +383,6 @@ window.TableRoomUI = (() => {
       draw();
     }
   });
-  nick.addEventListener("input", () => nick.setCustomValidity(""));
   el("room-copy-code").addEventListener("click", () => copy(latest.room?.code, true));
   el("room-copy-link").addEventListener("click", () => copy(latest.room?.inviteLink, false));
   el("room-start").addEventListener("click", () => run("start", () => rooms.start()));
@@ -396,6 +397,11 @@ window.TableRoomUI = (() => {
   if (typeof TableCards !== "undefined") el("room-deck").append(TableCards.back(), face({id:"friends-ace",suit:0,rank:14}));
   rooms?.on(receive);
   updateInviteLabel();
+  // Open the invitation form on the first visit. A reload of a saved table
+  // still lands in the lobby with the explicit Continue button.
+  const invited = invitation();
+  if (invited && savedRoom()?.code !== invited) open(invited);
+  else if (!invited && new URL(location.href).searchParams.get("friends") === "1") open();
   window.addEventListener("pageshow", event => {
     if (event.persisted && active) home(true);
   });

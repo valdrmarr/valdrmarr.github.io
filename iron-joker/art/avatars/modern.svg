@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="120" height="120" viewBox="0 0 120 120">
+  <title>Герб 2</title>
+  <defs>
+    <clipPath id="disc"><circle cx="60" cy="60" r="53.7"/></clipPath>
+    <radialGradient id="red" cx=".46" cy=".35" r=".7">
+      <stop stop-color="#ed342b"/><stop offset=".7" stop-color="#ba0d20"/><stop offset="1" stop-color="#820c1b"/>
+    </radialGradient>
+    <linearGradient id="gold" x2=".13" y2="1">
+      <stop stop-color="#ffe477"/><stop offset=".48" stop-color="#ffbf13"/><stop offset="1" stop-color="#dc8415"/>
+    </linearGradient>
+    <linearGradient id="peaks" x2="0" y2="1"><stop stop-color="#fffef0"/><stop offset="1" stop-color="#c9d4db"/></linearGradient>
+    <pattern id="spots" width="12" height="9.5" patternUnits="userSpaceOnUse" patternTransform="rotate(-8)">
+      <ellipse cx="2.4" cy="2.6" rx="1.9" ry="1.45" fill="#291d14"/>
+      <ellipse cx="8.5" cy="7" rx="1.8" ry="1.42" fill="#291d14"/>
+      <path d="M9 2L10 3M3 7L4 8" stroke="#291d14" stroke-width="1.4" stroke-linecap="round"/>
+    </pattern>
+    <path id="bar" d="M28 52Q26 47 31 47L36 51Q43 51 51 55Q56 57 70 53Q86 48 89 60L89 67Q87 72 92 77L100 88L97 93H88Q86 90 91 89L92 87L82 81Q76 75 76 70Q73 68 70 75Q65 78 65 86L66 92H54Q54 89 59 88L59 79L63 70Q55 74 47 71Q44 78 34 79L26 88L26 92H16Q14 89 18 87L27 75L34 66Q32 61 27 62L21 62Q19 63 18 59L16 57L21 54L24 50Z"/>
+  </defs>
+  <circle cx="60" cy="60" r="60" fill="#fff5dc"/>
+  <circle cx="60" cy="60" r="57" fill="none" stroke="#bf993f" stroke-dasharray="1 3.26" stroke-width="1.4"/>
+  <g clip-path="url(#disc)">
+    <circle cx="60" cy="60" r="54" fill="url(#red)"/>
+    <g stroke="#382f31" stroke-width="1.15" stroke-linejoin="round" fill="url(#peaks)">
+      <path d="M25 67L58 23L61 21L94 68Z"/>
+      <path d="M4 74L39 31L65 70ZM36 72L59 34L87 74ZM56 72L80 32L112 76Z"/>
+      <path d="M-5 80L16 44L45 79ZM22 80L49 43L68 82ZM58 75L95 42L129 81Z"/>
+      <path fill="#98a5b1" stroke="none" d="M60 23L59 31L65 37ZM39 33L37 47L42 44L48 47ZM59 36L56 50L61 46L68 54ZM80 34L78 45L85 42ZM16 46L12 56L17 53L21 55ZM49 45L47 53L53 54ZM95 44L91 56L96 52L101 55Z"/>
+      <path fill="url(#gold)" d="M-4 90L31 81L75 86L118 82V126H0Z"/>
+    </g>
+    <g stroke="#27170f" stroke-linecap="round" stroke-linejoin="round">
+      <path fill="#e39311" stroke-width="1.8" d="M36 65L40 77L50 87Q42 88 45 92H57L56 87L48 73L45 69Z"/>
+      <path d="M84 56Q100 43 90 33Q86 29 83 32C80 35 85 39 87 36Q96 44 82 51" fill="none" stroke-width="6.8"/>
+      <path d="M84 56Q100 43 90 33Q86 29 83 32C80 35 85 39 87 36Q96 44 82 51" fill="none" stroke="#ffbd12" stroke-width="3.5"/>
+      <path d="M90 36L92 35M91 41L94 42M90 46L92 47M86 50L88 52M83 33L85 36" fill="none" stroke-width="1.5"/>
+      <use xlink:href="#bar" fill="url(#gold)" stroke-width="2.2"/>
+      <use xlink:href="#bar" fill="url(#spots)" stroke="none"/>
+      <path fill="none" stroke-width="1.4" d="M36 51L32 53L30 50M34 66Q37 64 38 62M47 71L45 67M63 70L68 63M76 70Q77 64 81 63M23 60L28 59L30 57M40 77L43 77M46 82L49 80"/>
+      <path fill="#241810" d="M23 54L28 53L25 56ZM16 57L19 57L18 59Z"/>
+    </g>
+  </g>
+  <circle cx="60" cy="60" r="53.5" fill="none" stroke="#6e3720" stroke-width="1.3"/>
+  <circle cx="60" cy="60" r="59" stroke="#ebbf65" fill="none" stroke-width="2"/>
+</svg>

@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="70" viewBox="0 0 800 70">
+  <defs>
+    <linearGradient id="steel" x2="0" y2="1">
+      <stop stop-color="#393b42"/><stop offset=".14" stop-color="#deddd1"/>
+      <stop offset=".29" stop-color="#fffcf0"/><stop offset=".47" stop-color="#aea99e"/>
+      <stop offset=".55" stop-color="#5a544f"/><stop offset=".81" stop-color="#343339"/>
+      <stop offset=".95" stop-color="#888881"/><stop offset="1" stop-color="#3d3f43"/>
+    </linearGradient>
+    <linearGradient id="resin" x2="0" y2="1">
+      <stop stop-color="#07142d"/><stop offset=".12" stop-color="#1b3370"/>
+      <stop offset=".23" stop-color="#3156a4"/><stop offset=".31" stop-color="#5986ce"/>
+      <stop offset=".37" stop-color="#274898"/><stop offset=".64" stop-color="#102967"/>
+      <stop offset=".85" stop-color="#040d29"/><stop offset=".95" stop-color="#132f69"/>
+      <stop offset="1" stop-color="#05132f"/>
+    </linearGradient>
+    <linearGradient id="grip" x2="0" y2="1">
+      <stop stop-color="#091434"/><stop offset=".18" stop-color="#243d73"/>
+      <stop offset=".33" stop-color="#435b8b"/><stop offset=".57" stop-color="#1d3365"/>
+      <stop offset=".83" stop-color="#081737"/><stop offset="1" stop-color="#111e3c"/>
+    </linearGradient>
+    <linearGradient id="clear" x2="0" y2="1">
+      <stop stop-color="#757b80"/><stop offset=".07" stop-color="#ecf1f0"/>
+      <stop offset=".1" stop-color="#808597"/><stop offset=".19" stop-color="#cdcabb"/>
+      <stop offset=".27" stop-color="#f8f7eb"/><stop offset=".34" stop-color="#a1adc3"/>
+      <stop offset=".37" stop-color="#405981"/><stop offset=".45" stop-color="#263e6c"/>
+      <stop offset=".65" stop-color="#122344"/><stop offset=".7" stop-color="#595f6a"/>
+      <stop offset=".77" stop-color="#c1bdb5"/><stop offset=".89" stop-color="#909194"/>
+      <stop offset=".93" stop-color="#595e67"/><stop offset="1" stop-color="#d6d7cd"/>
+    </linearGradient>
+    <pattern id="ribs" width="9" height="60" patternUnits="userSpaceOnUse">
+      <path d="M1 0v60" stroke="#010e2b" stroke-width="2" opacity=".58"/>
+      <path d="M3 0v60" stroke="#8baada" stroke-width="1.5" opacity=".45"/>
+    </pattern>
+  </defs>
+  <!-- The steel point and the short length of refill emerging from the nose. -->
+  <circle cx="4" cy="39" r="3" fill="#141b36"/>
+  <path d="M4 37l8-3h14v10H12l-8-3z" fill="url(#steel)"/>
+  <path d="M20 33q18-8 66-14v40q-47-6-66-14z" fill="url(#steel)" stroke="#4b4d51"/>
+  <path d="M23 36l59-9" stroke="#fffce9" stroke-width="2" opacity=".75"/>
+  <path d="M84 18q3-2 12-2h187v46H96q-9 0-12-2z" fill="url(#grip)" stroke="#121e3a"/>
+  <path d="M99 16h157v46H99z" fill="url(#ribs)"/>
+  <path d="M265 16h17v46h-17z" fill="url(#resin)"/>
+  <path d="M280 15h13v48h-13z" fill="url(#steel)"/>
+  <path d="M292 17h426v44H292z" fill="url(#clear)" stroke="#535863"/>
+  <path d="M294 27h386M298 48h417" stroke="#fff" opacity=".66" stroke-width="1.5"/>
+  <path d="M294 19h27v40h-27z" fill="url(#ribs)" opacity=".55"/>
+  <path d="M318 32h349" stroke="#7891be" stroke-width="1.25" opacity=".55"/>
+  <path d="M672 15h15v48h-15z" fill="url(#steel)"/>
+  <path d="M685 15h54q15 0 17 10v28q-2 10-17 10h-54z" fill="url(#resin)" stroke="#091634"/>
+  <path d="M755 24h34q8 1 8 8v14q0 8-8 8h-34z" fill="url(#resin)" stroke="#162347"/>
+  <path d="M759 24v30" stroke="#091429" stroke-width="4"/>
+  <path d="M518 23q-4 0-4-6q1-6 10-7L709 3q20-1 22 17l-26 4-10-10-149 4-7 6z" fill="url(#resin)" stroke="#102050" stroke-width="2"/>
+  <path d="M526 12l179-6q12 0 16 6" fill="none" stroke="#d1e4ff" stroke-width="2" opacity=".77"/>
+  <path d="M687 27h60m14 4h31" stroke="#c1daff" stroke-width="2" opacity=".7"/>
+</svg>

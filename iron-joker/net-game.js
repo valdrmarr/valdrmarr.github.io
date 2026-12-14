@@ -2,12 +2,22 @@
 const TableNetGame = (() => {
   "use strict";
   const seatCount = 4;
+  const avatars = new Set(["flag", "historic", "modern", "tears", "mountains", "helmet"]);
 
-  function create({format = "solo", penalty = 500, seats, difficulty = "amateur"} = {}) {
+  function avatarFor(value) {
+    return avatars.has(value) ? value : "flag";
+  }
+
+  function setAvatars(state, choices) {
+    for (const seat of state.humanSeats) state.players[seat].avatar = avatarFor(choices?.[seat]);
+    return state;
+  }
+
+  function create({format = "solo", penalty = 500, seats, difficulty = "amateur", deckId = "default", avatars} = {}) {
     if (!Array.isArray(seats) || seats.filter(name => typeof name === "string").length < 2) {
       throw new RangeError("Для сетевой партии нужны хотя бы два игрока");
     }
-    return JokerGame.create(penalty, Math.random, format, seats, difficulty);
+    return setAvatars(JokerGame.create(penalty, Math.random, format, seats, difficulty, deckId), avatars);
   }
 
   function requireHuman(state, seat) {
@@ -22,6 +32,9 @@ const TableNetGame = (() => {
     if (action.type === "next") {
       if (seat !== 0) throw new RangeError("Раздачу продолжает ведущий");
       return JokerGame.next(state);
+    }
+    if (action.type === "slam") {
+      return JokerGame.slam(state, action.cardId, action.all, seat);
     }
     if (seat !== state.turn) throw new RangeError("Сейчас ход другого игрока");
     if (action.type === "trump") return JokerGame.chooseTrump(state, action.suit, seat);
@@ -86,15 +99,19 @@ const TableNetGame = (() => {
       online: true, hostSeat: relative(0, viewer),
       seatOrder: rotate(JokerGame.seatOrder(state), viewer).map(player => relative(player, viewer)),
       humanSeats: state.humanSeats.map(seat => relative(seat, viewer)).sort((a, b) => a - b),
-      version: state.version, penalty: state.penalty, format: state.format, difficulty: state.difficulty || "amateur", phase: state.phase,
+      version: state.version, penalty: state.penalty, deckId: state.deckId, format: state.format, difficulty: state.difficulty || "amateur", phase: state.phase,
       count: state.count, round: state.round, set: state.set, totalRounds: state.totalRounds,
       firstDealer: relative(state.firstDealer, viewer), dealer: relative(state.dealer, viewer),
       leader: relative(state.leader, viewer), chooser: relative(state.chooser, viewer),
       turn: relative(state.turn, viewer), winner: relative(state.winner, viewer),
+      ...(state.finishHigh ? {finishHigh:{...state.finishHigh,seat:relative(state.finishHigh.seat,viewer)}} : {}),
+      ...(state.earlyHigh ? {earlyHigh:entry(state.earlyHigh, viewer)} : {}),
+      ...(state.sweep ? {sweep:{seat:relative(state.sweep.seat,viewer), cards:state.sweep.cards.map(visibleCard)}} : {}),
       trump: state.trump, indicator: visibleCard(state.indicator),
       remaining: Array(state.remaining.length).fill(null),
-      players: rotate(state.players, viewer).map(({name, bid, won, delta, bonus, points, hand, takenOver}, seat) => ({
+      players: rotate(state.players, viewer).map(({name, avatar, bid, won, delta, bonus, points, hand, takenOver}, seat) => ({
         name, bid, won, delta, bonus, points,
+        ...(takenOver || state.humanSeats.includes((seat + viewer) % seatCount) ? {avatar:avatarFor(avatar)} : {}),
         ...(takenOver ? {takenOver: true} : {}),
         hand: seat === 0 ? hand.map(visibleCard) : Array(hand.length).fill(null)
       })),
@@ -120,13 +137,13 @@ const TableNetGame = (() => {
   function event(frame, seat, {compact = false} = {}) {
     const message = {type: frame.type, state: snapshot(frame.state, seat, compact)};
     if (frame.automatic) message.automatic = true;
-    if (frame.seat != null) message.seat = relative(frame.seat, seat);
+    if ("seat" in frame) message.seat = relative(frame.seat, seat);
     if ("card" in frame) message.card = frame.type === "deal" && frame.seat !== seat ? null : visibleCard(frame.card);
     if ("suit" in frame) message.suit = frame.suit;
     if ("bid" in frame) message.bid = frame.bid;
     return message;
   }
 
-  return {create, exec, view, event, replaceWithBot: JokerGame.replaceWithBot};
+  return {create, exec, view, event, avatarFor, setAvatars, replaceWithBot: JokerGame.replaceWithBot};
 })();
 if (typeof window !== "undefined") window.TableNetGame = TableNetGame;

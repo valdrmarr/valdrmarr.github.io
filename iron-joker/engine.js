@@ -10,6 +10,16 @@ const JokerGame = (() => {
     "Вало", "Шапир", "Эбу", "Бубу", "Попо", "Робе", "Хох", "Чико"];
   const rotatingTrumps = Object.freeze([1, 2, 3, 0]);
   const difficulties = Object.freeze(["novice", "amateur", "pro"]);
+  // Saved games and room settings store the amount paid during the third set.
+  const penalties = Object.freeze([400, 800, 500, 1000]);
+  const deckIds = Object.freeze(["default", "bee", "atlas", "russian"]);
+  function normalizeDeck(id, fallback = "default") {
+    return id === "standard" ? "bee" : deckIds.includes(id) ? id : fallback;
+  }
+
+  function penaltyForSet(penalty, set) {
+    return set === 3 || penalty === 500 ? penalty : penalty / 2;
+  }
   const randomSources = new WeakMap();
   const timelines = new WeakMap();
 
@@ -100,8 +110,9 @@ const JokerGame = (() => {
     return order[(order.indexOf(player) + steps) % seats];
   }
 
-  function create(penalty = 500, rng = Math.random, format = "solo", seatNames = ["Вы", null, null, null], difficulty = "amateur") {
-    if (![500, 1000].includes(penalty)) throw new RangeError("Invalid elephant penalty");
+  function create(penalty = 500, rng = Math.random, format = "solo", seatNames = ["Вы", null, null, null], difficulty = "amateur", deckId = "default") {
+    if (!penalties.includes(penalty)) throw new RangeError("Invalid elephant penalty");
+    if (!deckIds.includes(deckId)) throw new RangeError("Invalid deck");
     if (!["solo", "pairs"].includes(format)) throw new RangeError("Invalid game format");
     if (!difficulties.includes(difficulty)) throw new RangeError("Invalid bot difficulty");
     if (!Array.isArray(seatNames) || seatNames.length !== seats || typeof seatNames[0] !== "string" ||
@@ -113,7 +124,7 @@ const JokerGame = (() => {
     const availableNames = botNames.filter(name => !reserved.has(name.toLowerCase()));
     const deck = shuffledDeck(rng);
     const state = {
-      version: 1, penalty, format, difficulty, humanSeats, firstDealer: null, dealer: null, lottery: [], phase: "lottery",
+      version: 1, penalty, format, difficulty, deckId, humanSeats, firstDealer: null, dealer: null, lottery: [], phase: "lottery",
       totalRounds: 20, count: 9, round: 0, set: 1, trick: [], winner: null,
       leader: null, chooser: null, turn: null, trump: null, indicator: null, remaining: [],
       history: [], roundTricks: [], lastTrick: null,
@@ -126,9 +137,10 @@ const JokerGame = (() => {
     randomSources.set(state, rng);
     for (let i = 0; i < deck.length; i++) {
       const card = deck[i];
-      const seat = i % seats;
+      // The table takes the first card, even an ace, before seat zero draws.
+      const seat = i === 0 ? null : (i - 1) % seats;
       state.lottery.push({seat, card});
-      if (card.rank === 14) {
+      if (seat !== null && card.rank === 14) {
         state.firstDealer = state.dealer = seat;
         state.leader = state.chooser = (seat + 1) % seats;
       }
@@ -175,17 +187,21 @@ const JokerGame = (() => {
   }
 
   function botTrump(state, seat, difficulty) {
-    // At selection time the deciding player holds exactly three cards.
-    const hand = state.players[seat].hand;
+    // All seats have their first three cards. Even the open-hand level
+    // must not look into the undealt pack to decide the trump.
     const weights = [0, 0, 0, 0];
-    for (const card of hand) {
-      if (card.suit !== -1) weights[card.suit] += difficulty === "pro"
-        ? 12 + (14 - card.rank) * 1.5 : 15 + card.rank;
+    for (const card of state.players[seat].hand) {
+      if (card.suit < 0) continue;
+      weights[card.suit] += difficulty === "novice" ? card.rank - 5 : 10 + (card.rank - 6) * .9;
     }
-    if (difficulty === "novice") {
-      const rng = randomSources.get(state) || Math.random;
-      const suits = hand.filter(card => card.suit !== -1);
-      if (suits.length && rng() < .4) return suits[Math.floor(rng() * suits.length)].suit;
+    if (difficulty === "pro") {
+      for (let other = 0; other < seats; other++) {
+        if (other === seat) continue;
+        const partner = state.format === "pairs" && (seat + 2) % seats === other;
+        for (const card of state.players[other].hand) {
+          if (card.suit >= 0) weights[card.suit] += (partner ? .65 : -.38) * (card.rank - 4);
+        }
+      }
     }
     return weights.indexOf(Math.max(...weights));
   }
@@ -306,11 +322,11 @@ const JokerGame = (() => {
     return trick[bestIndex];
   }
 
-  function recordPlay(state, entry) {
+  function recordPlay(state, entry, show = true) {
     const hand = state.players[state.turn].hand;
     hand.splice(hand.indexOf(entry.card), 1);
     state.trick.push(entry);
-    frame(state, "play", {seat: entry.seat, card: entry.card});
+    if (show && !state.sweep) frame(state, "play", {seat: entry.seat, card: entry.card});
     if (state.trick.length === seats) {
       state.winner = winningEntry(state.trick, state.trump).seat;
       state.players[state.winner].won++;
@@ -320,18 +336,24 @@ const JokerGame = (() => {
         round: state.round, winner: state.winner, cards: state.trick.map(copyEntry)
       });
       state.roundTricks.push(state.lastTrick);
-      frame(state, "trick", {seat: state.winner});
+      if (state.finishHigh && (!state.finishHigh.all || !state.players[state.finishHigh.seat].hand.length)) {
+        delete state.finishHigh;
+      }
+      if (!state.sweep) frame(state, "trick", {seat: state.winner});
       return;
     }
     state.turn = clockwise(state, state.turn);
   }
 
   function estimateBid(hand, trump) {
+    // Count controls rather than face values. A king in a short side suit
+    // is much less secure than a king in a no-trump deal.
     let estimate = 0;
     for (const card of hand) {
-      if (card.suit === -1) estimate += 0.9;
-      else if (card.suit === trump) estimate += card.rank / 21;
-      else if (card.rank > 11) estimate += (card.rank - 11) / 5;
+      if (card.suit < 0) estimate += .93;
+      else if (card.suit === trump) estimate += .2 + (card.rank - 6) ** 2 * .012;
+      else if (trump === null) estimate += [0,0,.01,.03,.08,.17,.35,.58,.86][card.rank-6];
+      else estimate += [0,0,0,0,.01,.06,.16,.3,.62][card.rank-6];
     }
     return estimate;
   }
@@ -343,14 +365,6 @@ const JokerGame = (() => {
   function priority(card, trump) {
     if (card.suit === -1) return 100;
     return card.rank + (card.suit === trump ? 20 : 0);
-  }
-
-  function wantsTrick(seat, trick, trump, bids, won, pairs) {
-    const partner = (seat + 2) % seats;
-    if (pairs && trick.length && won[partner] < bids[partner] && winningEntry(trick, trump).seat === partner) {
-      return false;
-    }
-    return won[seat] < bids[seat];
   }
 
   function entryFor(seat, card, hand, trick, trump, take) {
@@ -365,24 +379,50 @@ const JokerGame = (() => {
     return entry;
   }
 
-  function straightforwardPlay(seat, hand, trick, trump, bids, won, pairs, noviceRng) {
+  // Simple, legal play for the novice and for the one-turn AFK replacement.
+  // Rollouts also use this policy with varied leads and conservation of honors.
+  function straightforwardPlay(seat, hand, trick, trump, bids, won, pairs, style = 0) {
     const choices = legalFrom(hand, trick, trump);
-    const take = wantsTrick(seat, trick, trump, bids, won, pairs);
+    const top = trick.length ? winningEntry(trick, trump).seat : null;
+    const support = pairs && top === (seat + 2) % seats && won[top] < bids[top];
+    const take = !support && won[seat] < bids[seat];
     const declare = card => entryFor(seat, card, hand, trick, trump, take);
-    if (noviceRng && choices.length > 1 && noviceRng() < .46) {
-      return declare(choices[Math.floor(noviceRng() * choices.length)]);
-    }
+    if (choices.length === 1) return declare(choices[0]);
     choices.sort((a, b) => priority(a, trump) - priority(b, trump));
-    if (!trick.length) return declare(take ? choices[choices.length - 1] : choices[0]);
-    const options = choices.map(declare);
-    return options.find(entry =>
-      (winningEntry([...trick, entry], trump) === entry) === take) || options[0];
+    if (!trick.length) {
+      if (!take) return declare(choices[0]);
+      const best = choices[choices.length - 1];
+      if (style === 1) return declare(choices.find(c => c.rank === 14) || best);
+      if (style === 2) return declare(choices[choices.length - 2]);
+      return declare(best);
+    }
+    const wins = [], losses = [];
+    for (const card of choices) {
+      const entry = declare(card);
+      (winningEntry([...trick, entry], trump) === entry ? wins : losses).push(entry);
+    }
+    if (take && wins.length) return style === 2 && trick.length < 3 ? wins[wins.length - 1] : wins[0];
+    if (take) return losses[0];
+    // Shed a dangerous high card under another player's winner. Only spend
+    // a joker on a discard if no ordinary card can do the job.
+    if (!losses.length) return wins[wins.length - 1];
+    if (style === 1) return losses[0];
+    return losses.filter(e => e.card.suit >= 0).at(-1) || losses[0];
   }
 
-  // Sample possible hands from this player's own cards and the public record.
+  function policyRandom(state, seat) {
+    // Independent of the actual shuffle. Trial count and bot level can never
+    // determine the next deck, and loading a game repeats the same decision.
+    let seed = 5381 + state.round * 31 + seat;
+    for (const card of state.players[seat].hand) {
+      seed = (Math.imul(seed, 33) + card.suit * 16 + card.rank) >>> 0;
+    }
+    return () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
+  }
+
+  // The amateur can only infer opponents' cards from its own hand and public plays.
   // A discard off the led suit proves a void; discarding off trump too proves both.
-  // Never read the server's undealt pack or an opponent's hand, even in solo play.
-  function tableKnowledge(state, seat, hand) {
+  function tableKnowledge(state, seat, hand, rng) {
     const seen = new Set(hand.map(card => card.id));
     const voidSuits = startingOrder.map(() => new Set());
     const tricks = [...state.roundTricks.map(trick => trick.cards), state.trick];
@@ -398,12 +438,10 @@ const JokerGame = (() => {
     }
     const opponents = startingOrder.filter(s => s !== seat);
     const pool = deckFaces.filter(card => !seen.has(card.id)).map(card => ({
-      card, possible:opponents.filter(s => !voidSuits[s].has(card.suit))
+      card, possible:card.id === state.earlyHigh?.card.id ? [state.earlyHigh.seat]
+        : opponents.filter(s => !voidSuits[s].has(card.suit))
     }));
     const sizes = startingOrder.map(s => hand.length - Number(state.trick.some(play => play.seat === s)));
-    let seed = 5381 + state.round * 31 + seat;
-    for (const id of seen) for (const ch of id) seed = (Math.imul(seed, 33) + ch.charCodeAt(0)) >>> 0;
-    const rng = () => ((seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296);
     return {pool, sizes, rng};
   }
 
@@ -425,9 +463,112 @@ const JokerGame = (() => {
     return hands;
   }
 
-  // Compare all legal choices on the same possible deals. Complete each sample
-  // using the ordinary policy, scoring exact orders, bars and the partner's result.
-  function simulatedScore(state, hands, initialBids, move, wonBefore, nextSeat) {
+  // Evaluate the same legal branches as a human, including the suit and
+  // high/low call of a leading joker. Either physical joker has the same value.
+  function playOptions(seat, hand, trick, trump, early) {
+    if (early?.seat === seat) {
+      const card = hand.find(c => c.id === early.card.id);
+      if (card) return [entryFor(seat, card, hand, trick, trump, true)];
+    }
+    const options = [];
+    let joker = false;
+    for (const card of legalFrom(hand, trick, trump)) {
+      if (card.suit >= 0) options.push({seat, card, mode:null, suit:null});
+      else if (!joker) {
+        joker = true;
+        for (const mode of ["high", "low"]) {
+          for (const suit of trick.length ? [null] : [0,1,2,3]) options.push({seat, card, mode, suit});
+        }
+      }
+    }
+    return options;
+  }
+
+  function contractValues(state, pro) {
+    const prior = state.history.filter(record => record.set === state.set);
+    // Keep a narrow, reliable bid preferable to a spectacular but unlikely one.
+    // Also value keeping a premium alive, especially on the last deal in a set.
+    const exact = pro ? 100 : 24;
+    return startingOrder.map(seat => {
+      if (!prior.length || prior.some(d => d.players[seat].bid !== d.players[seat].won)) return exact;
+      const best = Math.max(...prior.map(d => d.players[seat].delta));
+      return exact + (prior.length === 3 ? best : best * (prior.length === 2 ? .35 : .12));
+    });
+  }
+
+  // Scores are planning values only. Real points and premium cuts are still
+  // computed by finishDeal. A partner's contract matters as much as our own.
+  function utilities(state, won, bids, bonuses) {
+    const values = startingOrder.map(s => {
+      const points = dealPoints(won[s], bids[s], state.set, state.penalty, state.count);
+      return points + (won[s] === bids[s] ? bonuses[s] : 0);
+    });
+    const total = values[0] + values[1] + values[2] + values[3];
+    if (state.format === "pairs") {
+      const a = values[0] + values[2], b = total - a;
+      return [a-b, b-a, a-b, b-a];
+    }
+    return values.map(value => value - .10 * (total - value));
+  }
+
+  // Perfect-information Max^n search. Each seat chooses its own best
+  // continuation. Only copies are mutated, and guesses never enter a save,
+  // frame or network projection. Always solve the last two tricks; much
+  // larger three-trick trees use the bounded rollout policy if necessary.
+  function solveEnd(state, options, bonuses) {
+    const hands = state.players.map(p => p.hand.slice());
+    const bids = state.players.map(p => p.bid);
+    const won = state.players.map(p => p.won);
+    const next = startingOrder.map(s => clockwise(state, s));
+    const memo = new Map();
+    let budget = 6500;
+    function evaluate(turn, trick, entry) {
+      const hand = hands[turn];
+      const index = hand.indexOf(entry.card);
+      hand.splice(index, 1);
+      const full = [...trick, entry];
+      let values;
+      if (full.length < seats) values = search(next[turn], full);
+      else {
+        const winner = winningEntry(full, state.trump).seat;
+        won[winner]++;
+        if (!hand.length) values = utilities(state, won, bids, bonuses);
+        else {
+          const key = winner + "/" + won.join("") + "/" + hands.map(h => h.map(c => c.id).join(".")).join("/");
+          values = memo.get(key);
+          if (!values) {
+            values = search(winner, []);
+            if (values) memo.set(key, values);
+          }
+        }
+        won[winner]--;
+      }
+      hand.splice(index, 0, entry.card);
+      return values;
+    }
+    function search(turn, trick) {
+      if (--budget < 0) return null;
+      let best = null;
+      for (const entry of playOptions(turn, hands[turn], trick, state.trump, state.earlyHigh)) {
+        const values = evaluate(turn, trick, entry);
+        if (!values) return null;
+        if (!best || values[turn] > best[turn]) best = values;
+      }
+      return best;
+    }
+    let choice, best = -Infinity;
+    for (const move of options) {
+      const result = evaluate(state.turn, state.trick, move);
+      if (!result) return null;
+      if (result[state.turn] > best) {
+        best = result[state.turn];
+        choice = move;
+      }
+    }
+    return choice;
+  }
+
+  function simulatedScore(state, hands, initialBids, move, wonBefore, nextSeat, bonuses, styles) {
     const seat = state.turn, pairs = state.format === "pairs", trump = state.trump;
     const bids = initialBids.slice(), won = wonBefore.slice(), trick = state.trick.slice();
     const cards = hands.map(hand => hand.slice());
@@ -441,7 +582,9 @@ const JokerGame = (() => {
       turn = state.leader;
     } else opening = move;
     while (cards[turn].length) {
-      const entry = opening || straightforwardPlay(turn, cards[turn], trick, trump, bids, won, pairs);
+      const announced = state.earlyHigh?.seat === turn && cards[turn].find(c => c.id === state.earlyHigh.card.id);
+      const entry = opening || (announced ? entryFor(turn, announced, cards[turn], trick, trump, true)
+        : straightforwardPlay(turn, cards[turn], trick, trump, bids, won, pairs, styles[turn]));
       opening = null;
       cards[turn].splice(cards[turn].indexOf(entry.card), 1);
       trick.push(entry);
@@ -451,30 +594,39 @@ const JokerGame = (() => {
         trick.length = 0;
       } else turn = nextSeat[turn];
     }
-    let value = 0;
-    for (let s = 0; s < seats; s++) {
-      const team = s === seat || (pairs && s === (seat + 2) % seats);
-      const points = dealPoints(won[s], bids[s], state.set, state.penalty, state.count);
-      value += team ? points : -points * (pairs ? .35 : .08);
-    }
-    return value;
+    return utilities(state, won, bids, bonuses)[seat];
   }
 
-  function proChoice(state, options, fallback) {
+  function plan(state, difficulty, options, fallback) {
     if (options.length === 1) return options[0];
     const seat = state.turn, hand = state.players[seat].hand;
-    const knowledge = tableKnowledge(state, seat, hand);
+    const pro = difficulty === "pro";
+    const bonuses = contractValues(state, pro);
+    if (pro && state.phase === "play" && hand.length <= 3) {
+      const best = solveEnd(state, options, bonuses);
+      if (best) return best;
+    }
+    const rng = policyRandom(state, seat);
+    // Only the explicit Pro level may inspect dealt hands on the authoritative
+    // device. No level inspects the stock or exports the search positions.
+    const known = pro ? state.players.map(p => p.hand) : null;
+    const knowledge = pro ? null : tableKnowledge(state, seat, hand, rng);
     const won = state.players.map(player => player.won);
     const nextSeat = startingOrder.map(s => clockwise(state, s));
-    const sums = options.map(() => 0);
-    const target = hand.length === 1 ? 8 : 20;
+    const target = pro ? 14 : 6;
+    const estimate = pro && state.phase === "bid" ? estimateBid(hand, state.trump) : null;
+    // Regularize the rollout estimate. A hand that only wins seven tricks if
+    // everyone makes the same opening mistake should not be bid for seven.
+    const sums = options.map(bid => estimate === null ? 0 : -22 * target * Math.abs(bid - estimate));
     let sampled = 0;
     for (let trial = 0; sampled < target && trial < target * 3; trial++) {
-      const hands = sampleHands(knowledge, seat, hand);
+      const hands = known || sampleHands(knowledge, seat, hand);
       if (!hands) continue;
-      const bids = state.players.map((p, s) => p.bid ?? Math.round(estimateBid(hands[s], state.trump)));
+      const bids = state.players.map((p, s) => p.bid ?? Math.max(0,
+        Math.round(estimateBid(hands[s], state.trump) + (rng() - .5) * 1.25)));
+      const styles = startingOrder.map(s => !sampled || s === seat ? 0 : Math.floor(rng() * 3));
       for (let i = 0; i < options.length; i++) {
-        sums[i] += simulatedScore(state, hands, bids, options[i], won, nextSeat);
+        sums[i] += simulatedScore(state, hands, bids, options[i], won, nextSeat, bonuses, styles);
       }
       sampled++;
     }
@@ -484,40 +636,96 @@ const JokerGame = (() => {
 
   function botBid(state, difficulty) {
     const hand = state.players[state.turn].hand;
-    let estimate = estimateBid(hand, state.trump);
+    const estimate = estimateBid(hand, state.trump);
     const legal = legalBids(state);
     if (difficulty === "novice") {
-      const rng = randomSources.get(state) || Math.random;
-      estimate += (rng() - .5) * 2.8;
+      // Play weak hands conservatively. A joker or an ace of trumps is
+      // enough to try for one even without any other likely winners.
+      const anchor = hand.some(c => c.suit < 0 || (c.suit === state.trump && c.rank === 14));
+      const jitter = (policyRandom(state, state.turn)() - .5) * .875;
+      return closestBid(legal, !anchor && estimate < 1.2 ? 0 : Math.max(1, estimate * .93 + jitter));
     }
     const basic = closestBid(legal, estimate);
-    if (difficulty !== "pro") return basic;
-    const options = legal.slice().sort((a,b) => Math.abs(a - estimate) - Math.abs(b - estimate));
-    return proChoice(state, options, basic);
+    const radius = difficulty === "pro" ? 9 : 1.5;
+    const options = legal.filter(b => Math.abs(b - estimate) <= radius)
+      .sort((a,b) => Math.abs(a - estimate) - Math.abs(b - estimate));
+    return plan(state, difficulty, options, basic);
   }
 
   function botPlay(state, difficulty) {
     const seat = state.turn, hand = state.players[seat].hand;
     const basic = straightforwardPlay(seat, hand, state.trick, state.trump,
-      state.players.map(p => p.bid), state.players.map(p => p.won), state.format === "pairs",
-      difficulty === "novice" ? randomSources.get(state) || Math.random : null);
-    if (difficulty !== "pro") return basic;
-    const options = [basic];
-    const add = entry => {
-      if (!options.some(e => e.card.suit === entry.card.suit && e.card.rank === entry.card.rank &&
-          e.mode === entry.mode && e.suit === entry.suit)) options.push(entry);
-    };
-    for (const card of legalCards(state)) {
-      if (card.suit >= 0) { add({seat, card, mode:null, suit:null}); continue; }
-      for (const mode of ["high", "low"]) {
-        for (const suit of state.trick.length ? [null] : [0,1,2,3]) add({seat, card, mode, suit});
-      }
+      state.players.map(p => p.bid), state.players.map(p => p.won), state.format === "pairs");
+    if (difficulty === "novice") return basic;
+    const options = playOptions(seat, hand, state.trick, state.trump);
+    const first = options.findIndex(e => e.card.id === basic.card.id && e.mode === basic.mode && e.suit === basic.suit);
+    if (first > 0) options.unshift(...options.splice(first, 1));
+    return plan(state, difficulty, options, basic);
+  }
+
+  // Only cards in the caller's own hand and public plays determine eligibility.
+  // A single joker must never stand in for two, even on a delayed network command.
+  function slamSize(state, seat = 0) {
+    if (state.finishHigh || !state.humanSeats.includes(seat)) return 0;
+    // A settled trick is still visible during collection, but the remaining
+    // hand can already claim the next one before the first bot leads.
+    if (state.phase === "play") {
+      if (state.trick.some(entry => entry.seat === seat)) return 0;
+    } else if (state.phase !== "trick" || !startingOrder.includes(state.winner)) return 0;
+    const hand = state.players[seat].hand;
+    return (hand.length === 1 || hand.length === 2) && hand.every(c => c?.suit === -1) ? hand.length : 0;
+  }
+
+  function slam(state, cardId, all = false, seat = 0) {
+    const size = slamSize(state, seat);
+    if (!size || typeof all !== "boolean" || (all && size !== 2)) throw new RangeError("Недоступный ход джокером");
+    const card = state.players[seat].hand.find(c => c.id === cardId);
+    if (!card) throw new RangeError("Джокера нет в руке");
+    if (state.phase === "trick") startTrick(state);
+    state.finishHigh = {seat, all};
+    if (all) {
+      // Both jokers belong to this player. Resolve the two guaranteed tricks
+      // through normal legal play, but publish only their combined result.
+      const other = state.players[seat].hand.find(c => c.id !== cardId);
+      state.sweep = freezeRecord({seat, cards:[{...card}, {...other}]});
     }
-    return proChoice(state, options, basic);
+    if (seat !== state.turn) {
+      // Announce now. Keep the actual trick in clockwise order so the leader
+      // still chooses the suit and a second high joker still beats the first.
+      state.earlyHigh = {seat, card, mode:"high", suit:null};
+      if (!all) frame(state, "play", {seat, card});
+    } else {
+      recordPlay(state, entryFor(seat, card, [card], state.trick, state.trump, true));
+    }
+    runBots(state);
+    if (all) {
+      next(state);
+      frame(state, "sweep", {seat});
+    }
   }
 
   function runBots(state) {
-    while ((state.phase === "bid" || state.phase === "play") && !state.humanSeats.includes(state.turn)) {
+    while (state.phase === "bid" || state.phase === "play") {
+      const seat = state.turn;
+      const claim = state.finishHigh;
+      if (state.phase === "play" && claim) {
+        const hand = state.players[seat].hand;
+        if (seat === claim.seat) {
+          const announced = state.earlyHigh;
+          const card = announced ? hand.find(c => c.id === announced.card.id) : hand[0];
+          delete state.earlyHigh;
+          recordPlay(state, entryFor(seat, card, hand, state.trick, state.trump, true), !announced);
+          continue;
+        }
+        // Only skip choices that cannot affect anyone's score. If a player
+        // holds the other joker they still have their full high/low decision.
+        if (claim.all || (hand.length === 1 && hand[0].suit !== -1)) {
+          const card = legalFrom(hand, state.trick, state.trump)[0];
+          recordPlay(state, {seat, card, mode:null, suit:null}, false);
+          continue;
+        }
+      }
+      if (state.humanSeats.includes(seat)) break;
       if (state.phase === "bid") recordBid(state, botBid(state, state.difficulty));
       else recordPlay(state, botPlay(state, state.difficulty));
     }
@@ -638,13 +846,14 @@ const JokerGame = (() => {
   }
 
   function dealPoints(won, bid, set, penalty, count) {
-    if (bid > 0 && !won) return -(set === 3 ? penalty : 500);
+    if (bid > 0 && !won) return -penaltyForSet(penalty, set);
     if (won !== bid) return won * (set === 3 ? 20 : 10);
     if (set === 3) return elephantReward();
     return won === count ? won * 100 : (won + 1) * 50;
   }
 
   function finishDeal(state) {
+    delete state.sweep;
     for (const player of state.players) {
       player.delta = dealPoints(player.won, player.bid, state.set, state.penalty, state.count);
       player.points += player.delta;
@@ -661,6 +870,13 @@ const JokerGame = (() => {
     frame(state, "score");
   }
 
+  function startTrick(state) {
+    state.trick = [];
+    state.turn = state.leader = state.winner;
+    state.winner = null;
+    state.phase = "play";
+  }
+
   function next(state) {
     if (state.phase === "lottery") {
       deal(state);
@@ -671,10 +887,7 @@ const JokerGame = (() => {
         finishDeal(state);
         return;
       }
-      state.trick = [];
-      state.turn = state.leader = state.winner;
-      state.winner = null;
-      state.phase = "play";
+      startTrick(state);
     } else if (state.phase === "round") {
       state.round++;
       deal(state);
@@ -687,7 +900,7 @@ const JokerGame = (() => {
   function restore(state) {
     const phases = ["lottery", "reveal", "trump", "bid", "play", "trick", "round", "end"];
     if (!state || state.online || state.version !== 1 || !phases.includes(state.phase) ||
-        ![500, 1000].includes(state.penalty) || ![undefined, "solo", "pairs"].includes(state.format) ||
+        !penalties.includes(state.penalty) || ![undefined, "solo", "pairs"].includes(state.format) ||
         !Array.isArray(state.players) ||
         state.players.length !== seats || !state.players.every(player => Array.isArray(player.hand)) ||
         !Array.isArray(state.lottery) || !Array.isArray(state.remaining) ||
@@ -697,6 +910,7 @@ const JokerGame = (() => {
       throw new RangeError("Invalid saved game");
     }
     state.format ??= "solo";
+    state.deckId = normalizeDeck(state.deckId);
     state.difficulty ??= "amateur";
     if (!difficulties.includes(state.difficulty)) throw new RangeError("Invalid bot difficulty");
     state.humanSeats ??= [0];
@@ -719,11 +933,13 @@ const JokerGame = (() => {
     state.history.forEach(freezeRecord);
     state.roundTricks.forEach(freezeRecord);
     freezeRecord(state.lastTrick);
+    freezeRecord(state.sweep);
     return state;
   }
 
   return {
     create, restore, takeTimeline, legalBids, legalCards, rotatingTrumps, elephantReward, seatOrder, difficulties,
+    penalties, penaltyForSet, deckIds, normalizeDeck, slamSize, slam: command(slam),
     chooseTrump: command(chooseTrump), bid: command(bid), play: command(play), next: command(next),
     replaceWithBot: command(replaceWithBot), autoTurn: command(autoTurn)
   };

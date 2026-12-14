@@ -105,3 +105,33 @@
 .suit-button .suit-name { font: 600 clamp(.61rem, 1.8vw, .75rem)/1.05 var(--ui); }
 .last-call { font-size: .73rem; font-weight: 650; }
 .last-declaration { line-height: 1.45; }
+
+/* A one-tap call stays below the fan and never covers a card or a timer. */
+#dock-actions:has(.slam-action) {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+}
+#dock-actions button.slam-action {
+  border: 1px solid #e4c384;
+  color: #17241d;
+  background: linear-gradient(175deg, #f8e6bb, #d5ab60);
+  box-shadow: inset 0 1px #fff3, 0 2px 6px #0004;
+  border-radius: 9px;
+  padding: 0 clamp(9px, 2.8vw, 17px);
+  min-height: 42px;
+  font-weight: 720;
+  letter-spacing: .01em;
+  touch-action: manipulation;
+}
+#dock-actions button.slam-action:active { transform: translateY(1px); filter: brightness(.91); }
+#actions .slam-both { font-weight: 700; padding-inline: 12px; }
+.status-dock:has(.slam-action)>div:first-of-type { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 380px) {
+  .status-dock:has(.slam-action) { gap: 6px; padding-inline: 8px; }
+  #dock-actions:has(.slam-action) { max-width: 98px; }
+  #dock-actions button.slam-action { font-size: .75rem; }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  #dock-actions button.slam-action { min-height: 32px; }
+}

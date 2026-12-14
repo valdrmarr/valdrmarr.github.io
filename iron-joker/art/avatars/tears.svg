@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="120" height="120" viewBox="0 0 120 120">
+  <title>Три</title>
+  <defs>
+    <radialGradient id="enamel" cx=".41" cy=".27" r=".75">
+      <stop stop-color="#216057"/><stop offset=".66" stop-color="#0e332e"/><stop offset="1" stop-color="#041412"/>
+    </radialGradient>
+    <linearGradient id="gold" x1=".2" x2=".8" y1="0" y2="1">
+      <stop stop-color="#ffe2a0"/><stop offset=".25" stop-color="#fff2ba"/>
+      <stop offset=".58" stop-color="#efbf63"/><stop offset=".86" stop-color="#ffd583"/><stop offset="1" stop-color="#c88c34"/>
+    </linearGradient>
+    <path id="cross" fill="#06221f" d="M-3 -10H3V-3H10V3H3V10H-3V3H-10V-3H-3Z"/>
+  </defs>
+  <circle cx="60" cy="60" r="60" fill="url(#enamel)"/>
+  <g fill="none" stroke="#d7b16a">
+    <circle cx="60" cy="60" r="56.6" stroke-width="1.25"/>
+    <circle cx="60" cy="60" r="53.9" stroke-width=".6" stroke-dasharray="1.1 3.13" opacity=".8"/>
+  </g>
+  <g transform="translate(14 16) scale(.184)">
+    <path fill="url(#gold)" stroke="#ffe8ad" stroke-width="2.6" d="M250 8C225 55 139 89 144 178Q69 188 53 273C45 337 56 383 33 418Q103 399 164 404Q204 404 237 376C285 420 393 411 468 418Q457 395 450 289Q436 195 358 177Q360 114 313 68Q269 35 250 8Z"/>
+    <path fill="#092923" d="M277 106L291 88L250 51C178 130 155 150 217 238Q237 257 240 286Q240 257 206 205C168 141 227 113 250 84ZM282 203C334 160 299 120 291 110L308 92C361 146 313 195 282 203ZM145 203C155 245 197 261 209 282Q200 253 177 238Q171 211 160 183Q122 181 98 218C71 257 88 298 69 340C102 305 88 226 145 203ZM248 224C284 232 314 229 343 258L303 257Q411 268 416 371Q392 282 295 274Q265 270 276 344Q279 358 302 370Q270 366 251 345Q206 397 150 377C242 386 291 287 248 224Z"/>
+  </g>
+  <use xlink:href="#cross" transform="translate(60 46.5) scale(.8)"/>
+  <use xlink:href="#cross" transform="translate(41 77) scale(.79)"/>
+  <use xlink:href="#cross" transform="translate(76 78) scale(.765)"/>
+</svg>

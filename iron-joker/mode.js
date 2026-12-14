@@ -4,6 +4,48 @@ const TableFormat = (() => {
   const teams = [[0, 2], [1, 3]];
   let stopIntro;
   let activeIntro;
+  const extraReadingTime = 500;
+  const introImages = new Map();
+
+  // Begin fetching while the lobby or the previous set is still on screen.
+  // Keep the actual image node so showing it never starts a second request.
+  function prepareIntro(set) {
+    if (!introImages.has(set)) {
+      const image = new Image();
+      image.alt = "";
+      image.decoding = "async";
+      image.fetchPriority = "low";
+      introImages.set(set, image);
+      image.onerror = () => {
+        if (introImages.get(set) === image) introImages.delete(set);
+      };
+      image.src = "art/pulka-" + set + ".webp";
+    }
+    return introImages.get(set);
+  }
+
+  async function decodedIntro(set) {
+    const image = prepareIntro(set);
+    image.fetchPriority = "high";
+    // Mobile browsers can discard decoded pixels during a long set.
+    if (image.decode) {
+      try { await image.decode(); } catch { return null; }
+    } else if (!image.complete) {
+      await new Promise(resolve => {
+        image.addEventListener("load", resolve, {once:true});
+        image.addEventListener("error", resolve, {once:true});
+      });
+    }
+    return image.naturalWidth ? image : null;
+  }
+
+  prepareIntro(1);
+  for (const file of ["bot-portraits", "seat-0", "seat-1", "seat-2", "seat-3"]) {
+    const portrait = new Image();
+    portrait.fetchPriority = "low";
+    portrait.src = "art/" + file + ".webp";
+    portrait.decode?.().catch(() => {});
+  }
 
   function teamTotals(points) {
     return teams.map(([first, second]) => points[first] + points[second]);
@@ -61,9 +103,14 @@ const TableFormat = (() => {
     return view.dealer === 0 ? "Первым сдаёте вы" : "Первым сдаёт " + view.players[view.dealer].name;
   }
 
-  function animateIntro(cover, duration, signal) {
+  function animateIntro(cover, base, signal) {
+    const duration = base + extraReadingTime;
     function fade(element, stops) {
-      const keys = stops.map(([offset,opacity]) => ({offset,opacity,easing:"ease-in-out"}));
+      // Extend the fully visible part only. Preserve both original fades.
+      const keys = stops.map(([offset,opacity]) => ({
+        offset:(offset * base + (offset > .5 ? extraReadingTime : 0)) / duration,
+        opacity, easing:"ease-in-out"
+      }));
       TableMotion.animateArtwork(element,keys,{duration},signal);
     }
     fade(cover.querySelector(".intro-light"),[[0,0],[.20,1],[.76,1],[1,0]]);
@@ -91,28 +138,21 @@ const TableFormat = (() => {
     cover.querySelector(".intro-rule").textContent = introRule(view);
     const opening = set === 1 ? "Партия началась. " + dealerLine(view) + ". " : "";
     $("set-announcement").textContent = opening + "Пулька " + set + ". " + title + ". " + rulesFor(set, view);
-    const duration = TableMotion.gameDuration(1450);
-    const priorFocus = document.activeElement;
-    cover.hidden = false;
-    if (!document.querySelector("dialog[open]")) cover.focus({preventScroll:true});
+    const base = TableMotion.gameDuration(1450);
     activeIntro = new Promise(resolve => {
-      // Change the underlying table only once the old layout is in shadow.
-      const reduced = TableMotionPrefs.reduced();
+      let priorFocus, timer, sceneTimer;
       const motion = new AbortController();
-      if (!reduced) animateIntro(cover,duration,motion.signal);
       function revealTable() {
         clearTimeout(sceneTimer);
         prepareTable?.();
         prepareTable = null;
       }
-      const sceneTimer = setTimeout(revealTable, reduced ? 0 : duration * .36);
       function motionChanged() {
         if (TableMotionPrefs.reduced()) {
           motion.abort();
           revealTable();
         }
       }
-      window.addEventListener("tablemotionchange",motionChanged);
       function finish(restoreFocus) {
         clearTimeout(timer);
         clearTimeout(sceneTimer);
@@ -129,16 +169,37 @@ const TableFormat = (() => {
         }
         resolve();
       }
-      let timer = setTimeout(() => finish(true), duration);
       stopIntro = () => finish(false);
-      cover.onclick = () => {
+      function skip() {
         revealTable();
         if (TableMotionPrefs.reduced()) { finish(true); return; }
         cover.onclick = null;
         clearTimeout(timer);
         TableMotion.animateArtwork(cover,[{opacity:1},{opacity:0}],{duration:150,easing:"cubic-bezier(0,0,.58,1)"},motion.signal);
         timer = setTimeout(() => finish(true), 150);
-      };
+      }
+      function show(image) {
+        // A cancelled or timed-out request must not replace a later cover.
+        if (motion.signal.aborted || priorFocus) return;
+        clearTimeout(timer);
+        priorFocus = document.activeElement || document.body;
+        const art = cover.querySelector(".intro-art");
+        art.replaceChildren();
+        if (image) art.append(image);
+        cover.hidden = false;
+        if (!document.querySelector("dialog[open]")) cover.focus({preventScroll:true});
+        cover.onclick = skip;
+        window.addEventListener("tablemotionchange",motionChanged);
+        const reduced = TableMotionPrefs.reduced();
+        if (!reduced) animateIntro(cover,base,motion.signal);
+        // Change the underlying table only once the old layout is in shadow.
+        sceneTimer = setTimeout(revealTable, reduced ? 0 : base * .36);
+        timer = setTimeout(() => finish(true), base + extraReadingTime);
+        if (set < 5) prepareIntro(set + 1);
+      }
+      // A stalled connection gets the engraved fallback for the full duration.
+      timer = setTimeout(() => show(null), 1500);
+      decodedIntro(set).then(show);
     });
   }
 
@@ -162,6 +223,8 @@ const TableFormat = (() => {
   }
 
   function showPlayers(view) {
+    if (view.phase === "lottery") prepareIntro(1);
+    else if (view.set < 5) prepareIntro(view.set + 1);
     const results = teamResults(view);
     $("game").dataset.format = view.format;
     seatViews.forEach(({nameLabel, profile}, seat) => {

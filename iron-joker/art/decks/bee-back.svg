@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 200 292" preserveAspectRatio="none">
+  <defs>
+    <pattern id="check" x="100" y="146" width="13.6" height="19.6" patternUnits="userSpaceOnUse">
+      <rect width="13.6" height="19.6" fill="#153d80"/>
+      <path d="M-6.8 9.8 6.8-9.8M0 19.6 13.6 0M6.8 29.4 20.4 9.8M-6.8 9.8 6.8 29.4M0 0 13.6 19.6M6.8-9.8 20.4 9.8"
+            fill="none" stroke="#fffef6" stroke-width="2.9"/>
+      <path d="m6.8 6.8 2.1 3-2.1 3-2.1-3z" fill="#244784" stroke="#fffef6" stroke-width=".58"/>
+      <path d="M6.8 0v19.6M0 9.8h13.6" fill="none" stroke="#0c3679" stroke-width=".55"/>
+    </pattern>
+    <g id="wing" stroke-linejoin="round">
+      <path d="M0 0C-8-9-24-11-40-9S-65 1-59 5c7 5 17 2 28 2C-18 6-7 6 0 0Z" fill="#f3f5f3"/>
+      <path d="M-58 5C-41 0-22 4 0 0M-54-2l5 4 6-7 8 6 7-6 7 6 6-5 9 5M-49 2l3 5M-35 1l4 6M-21 1l2 5M-14 3l2 2M-43-5l1-3M-28-5l3-4M-15-4l-1-3" stroke-width=".72" fill="none"/>
+      <path d="M-59 1q8-10 34-10M-35 3q9-2 23-1" fill="none" stroke-width=".6"/>
+    </g>
+    <g id="insect" stroke="#18202a" stroke-linejoin="round" stroke-linecap="round">
+      <ellipse cx="100" cy="61" rx="72" ry="32.5" fill="#fffdf3" stroke-width="1.9"/>
+      <g transform="translate(104 60)">
+        <use xlink:href="#wing" transform="translate(6 -2) rotate(5) scale(1.05 1.05)"/>
+        <use xlink:href="#wing" transform="translate(6 -2) rotate(-5) scale(-.84 .97)"/>
+        <g fill="none" stroke-width="2.1">
+          <path d="M-7 4q-5 7-14 8l-11 5-6-3M-12 3l-9-2-9 10-10 1M-4 3l7 7-6 10-4-1M8 5l1 7 6 7 4-2M11 4l9 1 4 9 3 1"/>
+          <path d="M-14 6q-8 9-16 7M-9 1q-3 7-8 8" stroke="#c28c29" stroke-width="1.2"/>
+        </g>
+        <path d="M-35-9C-24-17-10-18 1-10L7 1C-5 6-27 4-35-9Z" fill="#1e2221" stroke-width="1.8"/>
+        <g fill="none" stroke="#ebba40" stroke-width="2.65">
+          <path d="M-29-11q8 1 7 9M-22-13q8 3 8 13M-15-14q9 3 9 15M-7-13Q1-8 1 0"/>
+        </g>
+        <path d="M1-9q7-4 13 3l4 9q-1 6-8 6L5 5 1-1z" fill="#24251d" stroke-width="1.6"/>
+        <path d="M5-8q7 2 8 13M0-9q5 3 6 10M13-5l3 6" fill="none" stroke="#e7ad32" stroke-width="1.9"/>
+        <path d="M11 6q7-3 11 3l-2 8-7-1-3-6z" fill="#232520" stroke-width="1.5"/>
+        <path d="M12 9q1 7 5 6m2-7 1 4" fill="none" stroke="#efbe49" stroke-width="1.2"/>
+        <circle cx="18" cy="11" r="1.1" fill="#fcf6d4" stroke="none"/>
+        <path d="M19 15q8 6 9 2M17 16q2 6 6 6" fill="none" stroke-width="1.3"/>
+      </g>
+    </g>
+  </defs>
+  <rect width="200" height="292" fill="url(#check)"/>
+  <use xlink:href="#insect"/>
+  <use xlink:href="#insect" transform="rotate(180 100 146)"/>
+</svg>

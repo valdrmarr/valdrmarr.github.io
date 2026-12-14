@@ -68,3 +68,41 @@
   background-size: 400% 400%;
   background-repeat: no-repeat;
 }
+.deck-illustration {
+  position: absolute;
+  inset: 0;
+  background-repeat: no-repeat;
+  pointer-events: none;
+}
+.card.card-back[data-edition]:not([data-edition="default"]) {
+  background-color: #ede5d4;
+  border-color: #ccc2ad;
+}
+.card[data-edition="russian"]:not(.card-back) {
+  background-color: #eee7d3;
+  color: #242025;
+}
+.card.red[data-edition="russian"] { color: #ac3d2c; }
+
+/* Raking light from the upper right. Cast the shadow from the actual
+   neighbouring card, so a lifted or dragged card uncovers the one below. */
+#hand .card {
+  border-color: #edeae2 #d6d1c5 #c1bbaf #ded9cf;
+  box-shadow:
+    0 1px 0 #a9a396,
+    -1px 1px 2px #161a2452,
+    calc(-.055 * var(--hand-card)) 1px calc(.135 * var(--hand-card)) #1019284a,
+    0 6px 9px -4px #04171294;
+}
+#hand .card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    linear-gradient(113deg, #ffffff21, transparent 26%, transparent 76%, #4045680b),
+    linear-gradient(180deg, transparent 65%, #23234609);
+  box-shadow: inset 0 1px 0 #ffffffcf, inset 1px 0 0 #ffffff70, inset 0 -1px 1px #684a311c;
+}
