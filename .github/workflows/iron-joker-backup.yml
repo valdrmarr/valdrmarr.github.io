@@ -4,7 +4,8 @@ on:
   push:
     branches: [main]
     paths:
-      - 'trick-table/**'
+      - 'iron-joker/**'
+      - 'trick-table/index.html'
       - '.github/workflows/iron-joker-backup.yml'
   workflow_dispatch:
 
@@ -25,10 +26,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          commit=$(git rev-list -1 "$GITHUB_SHA" -- trick-table)
+          commit=$(git rev-list -1 "$GITHUB_SHA" -- iron-joker trick-table/index.html)
+          git cat-file -e "$commit:iron-joker/index.html"
+          git cat-file -e "$commit:iron-joker/engine.js"
           git cat-file -e "$commit:trick-table/index.html"
           name="iron-joker-${commit:0:12}"
-          git archive --format=zip -o "$RUNNER_TEMP/$name.zip" "$commit" -- trick-table/
+          git archive --format=zip -o "$RUNNER_TEMP/$name.zip" "$commit" -- iron-joker/ trick-table/index.html
           (cd "$RUNNER_TEMP" && unzip -tq "$name.zip" && sha256sum "$name.zip" > "$name.sha256")
           git push origin "$commit:refs/tags/iron-joker/snapshot-$commit"
           echo "name=$name" >> "$GITHUB_OUTPUT"
