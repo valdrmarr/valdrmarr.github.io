@@ -7,6 +7,20 @@
 <link rel="preload" href="art/round-1.webp" as="image" type="image/webp" fetchpriority="high">
 <link rel="preload" href="audio/card-play.mp3" as="fetch" crossorigin>
 <link rel="preload" href="audio/joker-hit.mp3" as="fetch" crossorigin>
+<script>
+// Start the longer transfer while the lobby loads, unless sound was disabled.
+try {
+  if (localStorage.getItem("iron-joker.muted") !== "1" && localStorage.getItem("iron-joker.music") !== "0") {
+    const musicHint = document.createElement("link");
+    musicHint.rel = "preload";
+    musicHint.as = "fetch";
+    musicHint.crossOrigin = "anonymous";
+    musicHint.fetchPriority = "low";
+    musicHint.href = "audio/bistro-swing.mp3";
+    document.head.appendChild(musicHint);
+  }
+} catch { /* Playback also works without storage or preload. */ }
+</script>
 <script src="motion-settings.js?v=0.5.5"></script>
 <title>Ирон Джокер · Стол взяток</title>
 <link rel="stylesheet" href="fonts.css?v=0.5.5">

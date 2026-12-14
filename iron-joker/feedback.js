@@ -9,7 +9,8 @@ const TableFeedback = (() => {
   try { musicEnabled = localStorage.getItem("iron-joker.music") !== "0"; } catch {}
   let context, output, felt, musicBus, resumeSince;
   let pageActive = true, wasRunning = false;
-  let trackURL, track, trackNode, trackPosition = 0;
+  let trackURL, track, musicBuffer, trackStarted, trackPosition = 0;
+  let musicLoading = false, retryMusicAt = 0;
   let replacedAfterInterruption = false;
   // Fallback if the small inline sample bank is unavailable.
   // Kenney, Casino Audio and Impact Sounds, CC0 1.0.
@@ -36,9 +37,9 @@ const TableFeedback = (() => {
   let pendingMenu;
 
   // Older WebKit supports only the callback form of decodeAudioData.
-  function decode(bytes) {
+  function decode(bytes, decoder = context) {
     return new Promise((resolve, reject) => {
-      context.decodeAudioData(bytes, resolve, reject)?.catch(reject);
+      decoder.decodeAudioData(bytes, resolve, reject)?.catch(reject);
     });
   }
 
@@ -109,58 +110,66 @@ const TableFeedback = (() => {
     flushPending();
   }
 
-  // Stream the track instead of retaining several minutes of decoded PCM.
-  function disposeMusic() {
-    if (!track) return;
-    track.pause();
-    trackPosition = track.currentTime || trackPosition;
-    trackNode?.disconnect();
-    track.removeAttribute("src");
-    track.load();
-    track.remove();
-    track = trackNode = null;
+  // Decode the MP3 once at 24 kHz. A one-frame offline context selects
+  // the sample rate without allocating a second full-length render buffer.
+  async function loadMusic() {
+    if (musicLoading || performance.now() < retryMusicAt) return;
+    musicLoading = true;
+    try {
+      const response = await fetch(trackURL);
+      if (!response.ok) throw new Error("Missing music");
+      const bytes = await response.arrayBuffer();
+      if (!musicEnabled || muted) return;
+      const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+      let decoder = context;
+      if (Offline) {
+        try { decoder = new Offline(2, 1, 24000); } catch { /* Use the live context on legacy WebKit. */ }
+      }
+      const buffer = await decode(bytes, decoder);
+      if (!buffer.duration) throw new Error("Empty music");
+      musicBuffer = buffer;
+    } catch {
+      // A temporary network error shouldn't block the cards or trigger
+      // repeated fetches on every touch event.
+      retryMusicAt = performance.now() + 10000;
+    } finally { musicLoading = false; }
+    if (musicBuffer) syncMusic();
   }
   function stopMusic() {
-    if (track && !track.paused) track.pause();
+    if (!track) return;
+    const source = track;
+    track = null;
+    const elapsed = Math.max(0, source.context.currentTime - trackStarted);
+    trackPosition = (trackPosition + elapsed) % musicBuffer.duration;
+    try { source.stop(); } catch { /* The output may already have closed. */ }
+    source.disconnect();
   }
-  function syncMusic(gesture = false) {
-    if (!musicEnabled || !trackURL || muted || !pageActive || document.hidden || !context) {
+  function syncMusic() {
+    if (!musicEnabled || !trackURL || muted || !pageActive || document.hidden ||
+        !context || context.state === "closed") {
       stopMusic();
       return;
     }
-    if (!track) {
-      const audio = document.createElement("audio");
-      audio.id = "table-music";
-      audio.hidden = true;
-      audio.loop = true;
-      audio.preload = "auto";
-      audio.setAttribute("playsinline","");
-      // Native playback keeps pause and navigation independent of the Web Audio
-      // render thread. Some iPhones ignore volume, so use a gain node there.
-      const level = .12 * .62;
-      try { audio.volume = level; } catch { /* Hardware volume only. */ }
-      if (!(Math.abs(audio.volume - level) < .001)) {
-        try {
-          trackNode = context.createMediaElementSource(audio);
-          trackNode.connect(musicBus);
-        } catch { return; }
-      }
-      if (trackPosition) audio.addEventListener("loadedmetadata", () => {
-        if (audio === track && trackPosition < audio.duration) audio.currentTime = trackPosition;
-      }, {once:true});
-      audio.src = trackURL;
-      document.body.append(audio);
-      track = audio;
-    }
-    // Both resume() and play() must happen within the same user gesture on
-    // restrictive browsers. Never wait for one promise before calling the other.
-    if (!gesture && context.state !== "running") {
-      if (wasRunning) stopMusic();
+    if (!musicBuffer) {
+      loadMusic();
       return;
     }
-    if (track.paused) {
-      try { track.play()?.catch(() => {}); } catch { /* Retry on the next tap. */ }
+    if (context.state !== "running") {
+      stopMusic();
+      return;
     }
+    if (track) return;
+    // A BufferSource is single-use, but the decoded buffer survives both
+    // pauses and the replacement of an interrupted playback context.
+    const source = context.createBufferSource();
+    source.buffer = musicBuffer;
+    source.loop = true;
+    source.connect(musicBus);
+    trackStarted = context.currentTime;
+    musicBus.gain.setValueAtTime(0, trackStarted);
+    musicBus.gain.linearRampToValueAtTime(.12, trackStarted + .025);
+    source.start(trackStarted, trackPosition);
+    track = source;
   }
 
   // Short, original two-note UI cues. A rounded attack, pitch drop and
@@ -236,7 +245,7 @@ const TableFeedback = (() => {
       // suspended at page load by autoplay policy is reused on the first tap.
       if (gesture && context && context.state !== "running" && !replacedAfterInterruption &&
           resumeSince !== undefined && performance.now() - resumeSince > 1500) {
-        disposeMusic();
+        stopMusic();
         context.close()?.catch(() => {});
         context = output = null;
         resumeSince = undefined;
@@ -244,7 +253,7 @@ const TableFeedback = (() => {
       }
       const fresh = !context || context.state === "closed";
       if (fresh) {
-        disposeMusic();
+        stopMusic();
         try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch {}
         try { context = new Audio({latencyHint:"interactive"}); }
         catch { context = new Audio(); }
@@ -290,7 +299,7 @@ const TableFeedback = (() => {
       }
       prepareRecordings();
       for (const clip of effects) loadEffect(clip);
-      syncMusic(gesture);
+      syncMusic();
     } catch { /* Playback is optional on devices without an audio output. */ }
   }
   function unlock(event) {
@@ -350,7 +359,7 @@ const TableFeedback = (() => {
       stopMusic();
       return;
     }
-    if (!context && musicEnabled) activate();
+    if ((!context || context.state === "closed") && musicEnabled) activate();
     else if (wasRunning && (context?.state === "interrupted" || context?.state === "suspended")) {
       resumeOutput();
     } else syncMusic();
