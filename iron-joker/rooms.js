@@ -8,7 +8,7 @@ window.TableRooms = (() => {
   const storageKey = "iron-joker.room.v1";
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   const chunkSize = 8000, maxChunks = 180, timeout = 18000;
-  const turnLength = 10000;
+  const turnLength = 10000, resultPause = 4000;
   const listeners = new Set();
   const reactionDelay = 2500;
   const reactionIds = Object.freeze(["clap","laugh","wow","sad","think","fire","good","thanks","oops","luck","close","again"]);
@@ -77,7 +77,7 @@ window.TableRooms = (() => {
     let code = String(input || "").trim();
     if (code.includes("?")) { try { code = new URL(code, location.href).searchParams.get("room") || ""; } catch {} }
     code = code.toUpperCase();
-    check((code.length === 8 || (code.length === 9 && code[0] === "R")) && [...code].every(c => alphabet.includes(c)),
+    check((code.length === 8 || (code.length === 9 && "RL".includes(code[0]))) && [...code].every(c => alphabet.includes(c)),
       "Введите код целиком или вставьте ссылку на стол.");
     return code;
   }
@@ -100,7 +100,7 @@ window.TableRooms = (() => {
     const record = {v:1, host:s.host, code:s.code, name:s.name, avatar:s.avatar, roomName:s.roomName,
       format:s.format, penalty:s.penalty, deckId:s.deckId, difficulty:s.difficulty, credential:s.credential, sequence:s.sequence,
       revision:s.revision, gameRevision:s.gameRevision};
-    if (s.host) Object.assign(record, {members:s.members, state:s.game, turnClock:s.turnClock, relayOwner:s.relayOwner});
+    if (s.host) Object.assign(record, {members:s.members, state:s.game, turnClock:s.turnClock, nextDealAt:s.nextDealAt, relayOwner:s.relayOwner});
     try { sessionStorage.setItem(storageKey, JSON.stringify(record)); } catch {}
   }
   function clearSaved(s) {
@@ -159,6 +159,7 @@ window.TableRooms = (() => {
   function roster(s, seat) {
     const clock=s.turnClock;
     return {code:s.code,name:s.roomName,inviteLink:linkFor(s.code),host:seat===0,seat,format:s.format,penalty:s.penalty,deckId:s.deckId,difficulty:s.difficulty || "amateur",
+      nextDealIn:s.nextDealAt == null ? null : Math.max(0,s.nextDealAt-Date.now()),
       turnClock:clock ? {revision:clock.revision,seat:clock.seat,waiting:!clock.started,
         remaining:clock.started ? Math.max(0,clock.deadline-Date.now()) : null} : null,
       started:!!s.game,reactions:true,revision:s.revision,gameRevision:s.gameRevision,
@@ -184,6 +185,7 @@ window.TableRooms = (() => {
       room.host===s.host && Number.isSafeInteger(room.revision) && Number.isSafeInteger(room.gameRevision), "Неверное состояние комнаты.");
     if (room.revision < (latest.room?.revision ?? -1)) return;
     for (const member of room.seats) if (member) member.avatar=TableNetGame.avatarFor(member.avatar);
+    if (room.nextDealIn != null) room.nextDealAt=Date.now()+room.nextDealIn;
     if (room.turnClock?.remaining != null) {
       // Deadlines on different devices cannot be compared directly. Keep the
       // countdown on this device's clock, including after a reconnect.
@@ -230,11 +232,13 @@ window.TableRooms = (() => {
     s.command = null;
   }
   function shutdown(s) {
+    clearTimeout(s.dealTimer);
+    s.dealTimer=null;
     clearTimeout(s.turnTimer);
     clearTimeout(s.renderTimer);
     s.renderingRevision=null;
     s.generation++;
-    clearTimeout(s.deadline); clearTimeout(s.retry);
+    clearTimeout(s.deadline); s.deadline=null; clearTimeout(s.retry);
     clearTimeout(s.signalRetry); s.signalRetry=null;
     for (const client of s.links.values()) clearTimeout(client.deadline);
     s.links.clear(); s.clients.clear(); s.channel=null; s.parts=null;
@@ -259,7 +263,7 @@ window.TableRooms = (() => {
     s.opening?.reject(new Error(message)); s.opening=null;
     emit({status:"reconnecting",pending:false,error:message});
     const delay = Math.min(12000, 800 * 2 ** Math.min(s.failures++,4));
-    s.retry=setTimeout(() => { if (active===s) connect(s); },delay);
+    s.retry=setTimeout(() => { if (active===s && !s.leaving) connect(s); },delay);
   }
   function ready(s) {
     clearTimeout(s.deadline);
@@ -280,7 +284,25 @@ window.TableRooms = (() => {
     if (action) action.automatic=true;
     commitMove(s,frames);
   }
+  // Only the host advances a scored hand. Roster changes, open dialogs and
+  // rendering speed must not restart this pause or trigger a second deal.
+  function syncNextDeal(s) {
+    if (s.game?.phase!=="round" || s.leaving) {
+      clearTimeout(s.dealTimer);
+      s.dealTimer=s.nextDealAt=null;
+      return;
+    }
+    if (s.dealTimer!=null) return;
+    const now=Date.now(), round=s.game.round;
+    s.nextDealAt=Math.min(s.nextDealAt ?? now+resultPause,now+resultPause);
+    const timer=s.dealTimer=setTimeout(()=>{
+      if (active!==s || s.dealTimer!==timer || !s.host || s.leaving || latest.status!=="ready" ||
+          s.game.phase!=="round" || s.game.round!==round) return;
+      hostMutation(s,0,{type:"next"});
+    },Math.max(0,s.nextDealAt-now));
+  }
   function syncTurnClock(s) {
+    syncNextDeal(s);
     clearTimeout(s.turnTimer);
     const game=s.game;
     if (!game || !["trump","bid","play"].includes(game.phase) || !game.humanSeats.includes(game.turn)) {
@@ -637,7 +659,7 @@ window.TableRooms = (() => {
     name=text(name,24,"Игрок");
     check(["solo","pairs"].includes(format) && JokerGame.penalties.includes(penalty) && JokerGame.deckIds.includes(deckId),"Некорректные настройки стола.");
     check(JokerGame.difficulties.includes(difficulty),"Выберите уровень ботов.");
-    const code=(relayEndpoint ? "R" : "")+randomCode();
+    const code=(relayEndpoint ? "L" : "")+randomCode();
     const s=makeSession({host:true,code,name,avatar,roomName:text(roomName,40,"Стол "+name),format,penalty,difficulty,deckId,seat:0});
     if (relayEndpoint) s.relayOwner=secret();
     s.members[0]={name,avatar:s.avatar};
@@ -653,7 +675,7 @@ window.TableRooms = (() => {
       const s=active;
       s.opening=gate();
       const promise=s.opening.promise;
-      if (!s.peer) {
+      if (!s.peer && !s.deadline) {
         clearTimeout(s.retry);
         connect(s);
       }
@@ -714,6 +736,8 @@ window.TableRooms = (() => {
     const s=active;
     if (!s) { try {sessionStorage.removeItem(storageKey);} catch {} emit({room:null,view:null,status:"idle",pending:false,error:""}); return; }
     if (s.host) {
+      s.leaving=true;
+      clearTimeout(s.dealTimer);
       for (const client of s.clients.values()) {
         try {write(client.conn,{kind:"closed",message:"Хозяин закрыл комнату."});} catch {}
       }
@@ -733,6 +757,13 @@ window.TableRooms = (() => {
     }
     finish(s,"",true);
   }
+  window.addEventListener("online",()=>{
+    const s=active;
+    if (s && !s.leaving && latest.status==="reconnecting" && !s.peer && !s.deadline) {
+      clearTimeout(s.retry);
+      connect(s);
+    }
+  });
   window.addEventListener("pagehide",()=>{
     if (!active) return;
     persist(active);

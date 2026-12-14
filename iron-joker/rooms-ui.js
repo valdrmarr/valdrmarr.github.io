@@ -190,8 +190,9 @@ window.TableRoomUI = (() => {
     const connection = el("room-connection");
     connection.hidden = false;
     connection.dataset.ok = String(ready);
-    connection.textContent = ready ? "На связи" : latest.status === "offline" ? "Связь потеряна" : "Подключаемся…";
-    if (el("room-code").textContent !== room.code) {
+    connection.textContent = ready ? "На связи" : latest.status === "reconnecting" ? "Восстанавливаем связь…" : "Связь потеряна";
+    el("room-copy-code").disabled = el("room-copy-link").disabled = !ready;
+    if (!ready || el("room-code").textContent !== room.code) {
       el("room-copy-status").textContent = "";
       el("room-manual-copy").hidden = true;
     }
@@ -203,7 +204,7 @@ window.TableRoomUI = (() => {
     start.hidden = !host || room.started;
     start.disabled = !ready || online < 2 || busy;
     const note = el("room-start-note");
-    let message = room.started ? "Восстанавливаем партию." : host
+    let message = !ready ? "Стол сохранён. Подключаемся повторно." : room.started ? "Восстанавливаем партию." : host
       ? online < 2 ? "Для старта нужен ещё один игрок." : empty ? "Свободные места займут боты." : "Все четверо за столом."
       : "Ведущий начнёт партию, когда все соберутся.";
     if (note.textContent !== message) note.textContent = message;
@@ -213,9 +214,11 @@ window.TableRoomUI = (() => {
     const busy = Boolean(operation || latest.pending || ["connecting", "reconnecting"].includes(latest.status));
     if (latest.room) showWaiting(latest.room, busy);
     else showEntry(busy);
-    const problem = issue || latest.error || (navigator.onLine === false ? "Нет подключения к интернету." : "");
+    const problem = navigator.onLine === false ? "Нет подключения к интернету." : issue || latest.error;
     announce(problem || (busy && !latest.room ? "Устанавливаем соединение…" : ""), !!problem);
-    el("room-retry").hidden = busy || !problem || (!attempt && !latest.room && !savedRoom());
+    const reconnecting = latest.status === "reconnecting";
+    el("room-retry").hidden = (busy && !reconnecting) || !problem || (!attempt && !latest.room && !savedRoom());
+    el("room-retry").disabled = !!operation || leaving;
   }
   async function run(kind, task) {
     if (operation || leaving) return;
@@ -253,7 +256,7 @@ window.TableRoomUI = (() => {
     run("resume", () => rooms.resume());
   }
   async function copy(value, isCode) {
-    if (!value) return;
+    if (!value || latest.status !== "ready") return;
     const field = el("room-invite-text");
     const manual = el("room-manual-copy");
     const status = el("room-copy-status");
@@ -275,7 +278,7 @@ window.TableRoomUI = (() => {
       el(isCode ? "room-copy-code" : "room-copy-link").focus();
     }
     manual.hidden = true;
-    status.textContent = isCode ? "Код скопирован." : "Ссылка скопирована.";
+    status.textContent = latest.status !== "ready" ? "" : isCode ? "Код скопирован." : "Ссылка скопирована.";
   }
   async function closeRoom() {
     if (leaving) return;

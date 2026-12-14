@@ -621,13 +621,16 @@ function prompts() {
   } else if (state.phase === "round") {
     const pairs = state.format === "pairs";
     const p = pairs ? TableFormat.teamResults(state)[0] : state.players[0];
-    say("Раздача завершена",canAdvance ? "Взято " + p.won + " из " + p.bid + " заказанных" : "Следующую раздачу начинает хозяин");
+    const next = state.round % 4 === 3 ? "Следующая пулька" : "Следующая раздача";
+    const automatic = online?.room.nextDealAt != null;
+    say(automatic ? next : "Раздача завершена", automatic || canAdvance
+      ? "Взято " + p.won + " из " + p.bid + " заказанных" : "Ждём ведущего");
     const premium = state.history.at(-1)?.premium;
     const withBonus = premium?.bonus > 0 && (pairs ? premium.winner % 2 === 0 : premium.winner === 0);
     const earned = pairs ? p.name + " · очки за сдачу" : "Ваши очки за сдачу";
     choice("Итоги раздачи", withBonus ? earned + " с премией" : earned);
     actions.append(make("b","score-delta",scoreText(p.delta)));
-    if (canAdvance) button(actions,state.round % 4 === 3 ? "Следующая пулька" : "Следующая раздача",advance,"gold-button");
+    if (canAdvance && !automatic) button(actions,next,advance,"gold-button");
   } else if (state.phase === "end") {
     say("Партия завершена");
     if (state.format === "pairs") {
@@ -892,15 +895,17 @@ function hideTurnClock() {
 }
 function paintTurnClock() {
   hideTurnClock();
-  const clock=online?.room.turnClock;
+  const nextDeal=state?.phase==="round" && online?.room.nextDealAt!=null;
+  const clock=nextDeal ? {until:online.room.nextDealAt} : online?.room.turnClock;
   if (!clock || online.status!=="ready" || playingFrames || $("game").hidden) return;
   if (clock.until!=null) {
     const remaining=Math.max(0,clock.until-Date.now());
     const seconds=Math.ceil(remaining/1000);
     const node=$("turn-clock");
+    node.title=nextDeal ? "До начала следующей раздачи" : "Осталось до автоматического хода Новичка";
     node.textContent=seconds+" с";
     node.hidden=false;
-    node.setAttribute("aria-label","До автоматического хода "+seconds+" с");
+    node.setAttribute("aria-label",node.title+" "+seconds+" с");
     if (remaining>0) clockTick=setTimeout(paintTurnClock,(remaining-1)%1000+1);
   }
   if (clock.waiting && onlineReady()) window.TableRooms?.presentTurn?.(online.room.gameRevision);
