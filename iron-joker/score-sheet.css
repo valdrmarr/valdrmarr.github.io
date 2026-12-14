@@ -79,10 +79,7 @@
 }
 #sheet .close { border-color: #40507a70; color: var(--ink); }
 #sheet .close:focus-visible { outline-color: var(--ink); }
-#sheet-round { margin: 0; color: #505978; font: .75rem/1.25 var(--ui); }
-.sheet-caption { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-top: 7px; }
-#sheet-joker-key { display: inline-flex; gap: 12px; color: #674333; font: 550 .69rem/1.25 var(--ui); }
-#sheet-joker-key > span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+#sheet-round { margin-top: 6px; color: #505978; font: .75rem/1.25 var(--ui); }
 #sheet-team-result {
   flex: none;
   padding: 7px clamp(13px, 2.7vw, 29px) 9px;
@@ -122,7 +119,7 @@
   color: var(--ink);
 }
 #history .round-column { width: 9%; }
-#history .bid-column { width: clamp(22px, 6%, 42px); }
+#history .bid-column { width: 5.2%; }
 #history th, #history td {
   padding: 2px 3px;
   border: 0;
@@ -225,28 +222,25 @@
 #history .current-deal > * { background: #f0cd5640; }
 #history .current-deal th { box-shadow: inset 3px 0 #a57725; }
 #history .ledger-bid { position: relative; color: #253573; }
-/* The mark sits in the margin so a bid and a pass keep their centre line. */
-.ledger-jokers {
-  --dot: 4px;
-  display: inline-flex;
+/* The origin for an absolute child is the padding edge. Centre the
+   ink on the 1px separator without reserving any space in the bid. */
+#history .ledger-jokers {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: calc(100% + .5px);
+  transform: translate(-50%, -50%);
+  display: flex;
   flex-direction: column;
   gap: 2px;
-  color: #964628;
   pointer-events: none;
 }
-.ledger-jokers::before, .ledger-jokers[data-count="2"]::after {
+#history .ledger-jokers::before, #history .ledger-jokers[data-count="2"]::after {
   content: "";
-  width: var(--dot);
-  height: var(--dot);
+  width: clamp(4px, .24em, 5px);
+  height: clamp(4px, .24em, 5px);
   border-radius: 50%;
   background: currentColor;
-}
-#history .ledger-jokers {
-  --dot: clamp(3.5px, .21em, 5px);
-  position: absolute;
-  top: 50%;
-  right: max(1px, calc(50% - .65em));
-  transform: translateY(-50%);
 }
 #history .cut-score {
   position: relative;
@@ -300,9 +294,29 @@
   border-top: 1px solid var(--rule);
   font: 600 .95rem/1.25 var(--ui);
 }
-#history tfoot td { position: relative; height: 54px; vertical-align: bottom; padding-bottom: 5px; }
-#history tfoot td b { font: italic 500 1.6rem/1 var(--display); }
-.ledger-crown { display: block; color: #967336; font: 1rem/1 var(--display); }
+#history tfoot tr:first-child th {
+  padding-block: 4px 8px;
+  border-bottom: 0;
+  border-top: 1px solid var(--rule);
+}
+#history tfoot .ledger-places > * {
+  border: 0;
+  padding: 0 0 6px;
+  background: transparent;
+}
+#history .ledger-rank {
+  display: block;
+  width: 65%;
+  max-width: 103px;
+  height: auto;
+  margin: 0 auto;
+  fill: currentColor;
+  fill-rule: evenodd;
+  stroke: currentColor;
+  stroke-linejoin: round;
+  stroke-width: .8;
+}
+#history .ledger-rank .ledger-crown { stroke-width: .55; }
 .sheet-notes { padding: 12px 15px 19px; color: #4a5870; font: .77rem/1.4 var(--ui); }
 .sheet-notes summary { cursor: pointer; min-height: 32px; padding-block: 7px; font-weight: 600; }
 .sheet-notes .lottery-log { margin-top: 0; }

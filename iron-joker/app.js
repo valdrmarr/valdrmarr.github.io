@@ -1192,7 +1192,6 @@ function scoreSheet() {
   const p = view.players;
   const premium = view.history.at(-1)?.round === view.round ? view.history.at(-1).premium : null;
   $("sheet-round").textContent = "Пулька " + view.set + " из 5 · сдача " + (view.round % 4 + 1) + " из 4";
-  $("sheet-joker-key").hidden = !view.history.length;
   const contenders = GameScoreSheet.columnOrder(view).filter(seat => !seatViews[seat].premium.hidden);
   $("sheet-contenders").hidden = !contenders.length;
   $("sheet-contenders").textContent = "✦ На премию · " + contenders.map(seat => names[seat]).join(", ");

@@ -33,7 +33,8 @@ window.ScoreExport = (() => {
     const center = i => start + (i+.5)*column;
     const teamName = i => names[order[i]] + " + " + names[order[i+2]];
     const groupHeight = 62 + 4*54 + 2*44 + (pairs ? 44 : 0) + 10;
-    const H = 306 + 5*groupHeight + 238 + (pairs ? 84 : 0);
+    const rankHeight = view.history.length ? 172 : 0;
+    const H = 306 + 5*groupHeight + 238 + rankHeight + (pairs ? 84 : 0);
     const canvas = document.createElement("canvas");
     canvas.width=W; canvas.height=H;
     const ctx = canvas.getContext("2d",{alpha:false});
@@ -53,10 +54,10 @@ window.ScoreExport = (() => {
       ctx.fillStyle=fill; ctx.fillRect(L,y,R-L,h);
     }
     function jokerDots(x,y,count) {
-      ctx.fillStyle="#964628";
+      ctx.fillStyle=blue;
       for(let i=0;i<count;i++) {
         ctx.beginPath();
-        ctx.arc(x,y+(i-(count-1)/2)*13,4.6,0,Math.PI*2);
+        ctx.arc(x,y+(i-(count-1)/2)*15,5,0,Math.PI*2);
         ctx.fill();
       }
     }
@@ -156,7 +157,6 @@ window.ScoreExport = (() => {
           if(!p) return;
           const x=start+i*column, seed=round*4+i;
           if(p.bid!=null) number(p.bid || "—",x+43,y+27,38,70,blue,seed);
-          if(row?.jokerCounts[seat]) jokerDots(x+68,y+27,row.jokerCounts[seat]);
           if(row || p.bid!=null) number(p.won,x+128,y+27,36,70,muted,seed+1);
           if(!row) return;
           const cut=premium?.cuts.some(item=>item.seat===seat && item.round===round);
@@ -169,7 +169,12 @@ window.ScoreExport = (() => {
       }
       for(let i=0;i<4;i++){
         const x=start+i*column;
-        for(const z of [x+85,x+170]) rule(z,body,z,y,"#6e82a347",1.3);
+        rule(x+85,body,x+85,y,"#35478489",1.7);
+        rule(x+170,body,x+170,y,"#6e82a347",1.3);
+        for(const deal of rows) {
+          const count=deal.jokerCounts[order[i]];
+          if(count) jokerDots(x+85,body+54*(deal.round%4)+27,count);
+        }
       }
       const totals=last?.players.map(p=>p.points);
       const subtotal=totals?.map((t,i)=>t-previousTotals[i]);
@@ -196,18 +201,30 @@ window.ScoreExport = (() => {
       rule(L,y,R,y);
       y+=10;
     }
-    const first=view.firstDealer??view.hostSeat??0;
-    const ranking=Array.from({length:4},(_,i)=>(first+i)%4).sort((a,b)=>view.players[b].points-view.players[a].points);
-    band(y,124,navy);
-    label(final?"Место":"Сейчас",L+64,y+38,22,600,"#efcf97");
-    label("Очки",L+64,y+91,22,600,"#efcf97");
+    const ranking=GameScoreSheet.placeOrder(view);
+    label("Игрок",L+64,y+35,22,600,muted);
+    label("Очки",L+64,y+84,22,600,muted);
     order.forEach((seat,i)=>{
       const x=center(i),place=ranking.indexOf(seat)+1;
-      rule(x-column/2,y+12,x-column/2,y+112,"#ffffff47");
-      name(names[seat],x,y+37,26,column-20,"#fff8e4");
-      label((view.history.length?["I","II","III","IV"][place-1]+"   ·   ":"")+view.players[seat].points,x,y+91,32,700,place===1&&view.history.length?"#ffdb85":"#fff8e4");
+      rule(x-column/2,y-10,x-column/2,y+106,"#35478489",1.7);
+      name(names[seat],x,y+35,27,column-20,navy);
+      label(view.players[seat].points,x,y+84,32,700,blue);
+      if(!rankHeight) return;
+      if(!window.Path2D) {
+        label(["I","II","III","IV"][place-1],x,y+208,112,600,blue,"center",218,serif);
+        return;
+      }
+      const mark=GameScoreSheet.rankMark(place);
+      const box=mark.viewBox.baseVal;
+      const scale=rankHeight/box.height;
+      ctx.save();
+      ctx.translate(x-box.width*scale/2,y+107);
+      ctx.scale(scale,scale);
+      ctx.fillStyle=blue;
+      for(const path of mark.children) ctx.fill(new Path2D(path.getAttribute("d")),"evenodd");
+      ctx.restore();
     });
-    y+=124;
+    y+=124+rankHeight;
     if(pairs) {
       band(y,84,"#34674d19");
       const scores=[0,1].map(i=>view.players[order[i]].points+view.players[order[i+2]].points);
@@ -218,12 +235,7 @@ window.ScoreExport = (() => {
       });
       y+=84;
     }
-    label("—   Пас      ·      БК   Без козыря",L+28,y+48,22,550,muted,"left",335);
-    jokerDots(L+409,y+48,1);
-    label("1 джокер",L+426,y+48,22,550,muted,"left",124);
-    jokerDots(L+576,y+48,2);
-    label("2 джокера",L+593,y+48,22,550,muted,"left",138);
-    label("Зачёркнутые очки вычтены    ·    Все суммы в очках",R-28,y+48,22,550,muted,"right",540);
+    label("—   Пас      ·      БК   Без козыря      ·      Зачёркнутые очки вычтены      ·      Все суммы в очках",W/2,y+48,22,550,muted,"center",R-L-20);
     return canvas;
   }
 

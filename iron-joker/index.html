@@ -21,27 +21,27 @@ try {
   }
 } catch { /* Playback also works without storage or preload. */ }
 </script>
-<script src="motion-settings.js?v=0.5.13"></script>
+<script src="motion-settings.js?v=0.5.14"></script>
 <title>Ирон Джокер · Стол взяток</title>
-<link rel="stylesheet" href="fonts.css?v=0.5.13">
-<link rel="stylesheet" href="table.css?v=0.5.13">
-<link rel="stylesheet" href="cards.css?v=0.5.13">
-<link rel="stylesheet" href="mode.css?v=0.5.13">
-<link rel="stylesheet" href="score-sheet.css?v=0.5.13">
-<link rel="stylesheet" href="motion.css?v=0.5.13">
-<link rel="stylesheet" href="rooms.css?v=0.5.13">
-<link rel="stylesheet" href="trump.css?v=0.5.13">
-<link rel="stylesheet" href="declarations.css?v=0.5.13">
-<link rel="stylesheet" href="table-options.css?v=0.5.13">
-<link rel="stylesheet" href="avatars.css?v=0.5.13">
-<link rel="stylesheet" href="reactions.css?v=0.5.13">
-<link rel="stylesheet" href="responsive.css?v=0.5.13">
-<link rel="stylesheet" href="orders.css?v=0.5.13">
-<link rel="stylesheet" href="hold.css?v=0.5.13">
-<link rel="stylesheet" href="turns.css?v=0.5.13">
-<link rel="stylesheet" href="rematch.css?v=0.5.13">
-<link rel="stylesheet" href="score-export.css?v=0.5.13">
-<script src="viewport.js?v=0.5.13"></script>
+<link rel="stylesheet" href="fonts.css?v=0.5.14">
+<link rel="stylesheet" href="table.css?v=0.5.14">
+<link rel="stylesheet" href="cards.css?v=0.5.14">
+<link rel="stylesheet" href="mode.css?v=0.5.14">
+<link rel="stylesheet" href="score-sheet.css?v=0.5.14">
+<link rel="stylesheet" href="motion.css?v=0.5.14">
+<link rel="stylesheet" href="rooms.css?v=0.5.14">
+<link rel="stylesheet" href="trump.css?v=0.5.14">
+<link rel="stylesheet" href="declarations.css?v=0.5.14">
+<link rel="stylesheet" href="table-options.css?v=0.5.14">
+<link rel="stylesheet" href="avatars.css?v=0.5.14">
+<link rel="stylesheet" href="reactions.css?v=0.5.14">
+<link rel="stylesheet" href="responsive.css?v=0.5.14">
+<link rel="stylesheet" href="orders.css?v=0.5.14">
+<link rel="stylesheet" href="hold.css?v=0.5.14">
+<link rel="stylesheet" href="turns.css?v=0.5.14">
+<link rel="stylesheet" href="rematch.css?v=0.5.14">
+<link rel="stylesheet" href="score-export.css?v=0.5.14">
+<script src="viewport.js?v=0.5.14"></script>
 </head>
 <body>
 <template id="turn-light">
@@ -129,7 +129,7 @@ try {
       </div></div>
     </details>
     <div class="lobby-cta"><button type="button" id="start" class="gold-button">Новая игра <svg><use href="#i-arrow"/></svg></button><button type="button" id="continue" class="continue" hidden>Продолжить игру</button>
-      <a id="friends-open" href="https://valdrmarr.github.io/iron-joker/?v=0.5.13&amp;friends=1"><svg aria-hidden="true"><use href="#i-friends"/></svg><span id="friends-label">Играть с друзьями</span></a>
+      <a id="friends-open" href="https://valdrmarr.github.io/iron-joker/?v=0.5.14&amp;friends=1"><svg aria-hidden="true"><use href="#i-friends"/></svg><span id="friends-label">Играть с друзьями</span></a>
     </div>
   </div>
 </section>
@@ -268,7 +268,7 @@ try {
 <p><b>Досрочный ход.</b> Если в руке остался один джокер, нажмите «Сверху», не дожидаясь очереди. Если остались два джокера, кнопка «Сверху оба» выкладывает их вместе и сразу отдаёт вам обе взятки. Чтобы сыграть только одного, нажмите на него в руке. При быстром ходе с первой карты автоматически запрашивается старший козырь, в бескозырке — старшая пика. Если второй джокер у соперника, он сохраняет право хода. Победитель определяется в обычном порядке.</p>
 <h3>Боты и время на ход</h3><p id="rules-bots"></p><p>«Профи» видит карты всех игроков с начала сдачи. «Новичок» и «Любитель» видят только свою руку и открытые карты.</p><p>Нажмите на свой аватар, чтобы послать эмоцию или короткую реплику. Боты иногда реагируют на сыгранные взятки.</p><p>Светящееся кольцо вокруг аватара показывает, чей сейчас ход. В игре с друзьями кольцо убывает по мере отсчёта времени. В последние три секунды оно становится красным.</p><p>За столом с друзьями на выбор козыря, заказ и розыгрыш карты даётся по 10 секунд. Когда время истекает, «Новичок» делает один ход за игрока. При следующем ходе игрок снова выбирает сам.</p>
 <h3>Очки и штанга</h3><p>Точный заказ приносит 50 очков плюс 50 за взятку, точный заказ всех девяти — 900. При промахе начисляется по 10 очков за взятку, в «Параде слонов» — по 20. Если игрок заказал хотя бы одну взятку и не взял ни одной, он получает штангу. <span id="rules-penalty"></span></p>
-<h3>Результаты и новая партия</h3><p>После подсчёта очков точки рядом с заказом показывают, сколько джокеров было у игрока в этой раздаче. Чтобы сохранить все пять пулек одним изображением, откройте «Счёт» и нажмите на стрелку вниз. После завершения партии ведущий может нажать «Сыграть ещё раз». Оставайтесь за столом, чтобы сохранить место. В новой партии можно скачать и предыдущий лист счёта.</p>
+<h3>Результаты и новая партия</h3><p>Чтобы сохранить все пять пулек одним изображением, откройте «Счёт» и нажмите на стрелку вниз. После завершения партии ведущий может нажать «Сыграть ещё раз». Оставайтесь за столом, чтобы сохранить место. В новой партии можно скачать и предыдущий лист счёта.</p>
 <h3>Премия за пульку</h3><p>Звезда рядом с аватаром отмечает тех, кто с первой сдачи пульки точно выполняет заказы. Нажмите на звезду, чтобы проверить результат в листе счёта.</p>
 <p>На премию выходит игрок, который точно выполнил все четыре заказа. Точный пас тоже считается. К очкам за четвёртую сдачу прибавляют лучший результат этого игрока за любую из четырёх сдач. Например, при результатах 150, 200, 100 и 100 в последнюю строку записывают 300.</p>
 <p>Если премиант один, он получает прибавку и вычёркивает у каждого соперника по одной записи. Из первых трёх сдач выбирают самый дорогой точно выполненный заказ хотя бы на одну взятку. При равенстве вычёркивают более раннюю запись. Пас, неточный заказ и четвёртая сдача сохраняются.</p>
@@ -295,17 +295,7 @@ try {
 </dialog>
 <dialog id="sheet" class="notebook" aria-labelledby="sheet-title">
   <div class="modal-head">
-    <div>
-      <h2 id="sheet-title">Лист счёта</h2>
-      <div class="sheet-caption">
-        <p id="sheet-round"></p>
-        <span id="sheet-joker-key" hidden>
-          <span><i class="ledger-jokers" data-count="1" aria-hidden="true"></i>1 джокер</span>
-          <span><i class="ledger-jokers" data-count="2" aria-hidden="true"></i>2 джокера</span>
-        </span>
-      </div>
-      <p id="sheet-contenders" hidden></p>
-    </div>
+    <div><h2 id="sheet-title">Лист счёта</h2><p id="sheet-round"></p><p id="sheet-contenders" hidden></p></div>
     <button class="close" type="button" data-close aria-label="Закрыть лист счёта" autofocus><svg><use href="#i-close"/></svg></button>
   </div>
   <section id="sheet-team-result" aria-labelledby="sheet-pairs-title" hidden>
@@ -325,22 +315,22 @@ try {
   </div>
 </dialog>
 <dialog id="last-dialog" aria-labelledby="last-title"><div class="modal-head"><h2 id="last-title">Последняя взятка</h2><button class="close" type="button" data-close aria-label="Закрыть последнюю взятку"><svg><use href="#i-close"/></svg></button></div><div id="last-cards"></div><p id="last-winner"></p></dialog>
-<script src="card-suits.js?v=0.5.13"></script>
-<script src="engine.js?v=0.5.13"></script>
-<script src="net-game.js?v=0.5.13"></script>
-<script data-relay="https://iron-joker-playtest.vesternblack.workers.dev" src="rooms.js?v=0.5.13"></script>
-<script src="back-art.js?v=0.5.13"></script>
-<script src="cards.js?v=0.5.13"></script>
-<script src="foley.js?v=0.5.13"></script>
-<script src="feedback.js?v=0.5.13"></script>
-<script src="motion.js?v=0.5.13"></script>
-<script src="mode.js?v=0.5.13"></script>
-<script src="score-sheet.js?v=0.5.13"></script>
-<script src="table-options.js?v=0.5.13"></script>
-<script src="avatars.js?v=0.5.13"></script>
-<script src="app.js?v=0.5.13"></script>
-<script src="score-export.js?v=0.5.13"></script>
-<script src="rooms-ui.js?v=0.5.13"></script>
-<script src="reactions.js?v=0.5.13"></script>
+<script src="card-suits.js?v=0.5.14"></script>
+<script src="engine.js?v=0.5.14"></script>
+<script src="net-game.js?v=0.5.14"></script>
+<script data-relay="https://iron-joker-playtest.vesternblack.workers.dev" src="rooms.js?v=0.5.14"></script>
+<script src="back-art.js?v=0.5.14"></script>
+<script src="cards.js?v=0.5.14"></script>
+<script src="foley.js?v=0.5.14"></script>
+<script src="feedback.js?v=0.5.14"></script>
+<script src="motion.js?v=0.5.14"></script>
+<script src="mode.js?v=0.5.14"></script>
+<script src="score-sheet.js?v=0.5.14"></script>
+<script src="table-options.js?v=0.5.14"></script>
+<script src="avatars.js?v=0.5.14"></script>
+<script src="app.js?v=0.5.14"></script>
+<script src="score-export.js?v=0.5.14"></script>
+<script src="rooms-ui.js?v=0.5.14"></script>
+<script src="reactions.js?v=0.5.14"></script>
 </body>
 </html>

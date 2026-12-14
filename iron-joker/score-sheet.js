@@ -305,6 +305,61 @@ const GameScoreSheet = (() => {
       cell.append(stats);
     });
   }
+  // Shared pen outlines for the sheet and its PNG. The common baseline
+  // keeps all four numerals level, with the space above I reserved for the crown.
+  const placeInk = [
+    "M160 78Q173 77 177 79C182 82 180 87 176 87Q146 85 123 91Q128 93 125 100" +
+    "C113 140 95 212 91 245Q115 244 145 236C155 232 158 242 149 243L64 257" +
+    "C47 260 40 256 36 247Q35 241 40 241C45 243 41 249 52 249L85 246" +
+    "C81 240 102 161 119 92C99 95 73 103 52 99Q46 96 53 91C92 91 126 80 160 78Z",
+    "M176 65Q185 65 178 68L153 74C150 101 127 171 118 232Q119 234 124 232L170 226" +
+    "Q175 227 171 229L119 241C118 254 110 256 107 244L78 250Q71 254 65 253L44 259" +
+    "C37 260 35 252 45 249L67 242C74 206 95 135 110 83Q104 80 86 91Q75 105 68 95" +
+    "C63 84 78 79 105 76Q118 71 176 65ZM142 76Q146 74 144 81C139 117 120 186 109 234" +
+    "L77 240C81 205 105 124 119 82Q121 79 142 76Z",
+    "M182 70L208 69Q213 71 206 73L176 77C172 94 122 199 128 236L190 231Q196 232 191 234" +
+    "L92 248Q46 257 14 259Q5 255 14 249L38 245C42 190 70 132 86 89L59 94Q52 93 56 87" +
+    "C68 79 148 72 182 70ZM164 78Q167 79 163 84C139 147 125 195 118 237L85 241" +
+    "C86 206 113 144 134 96Q137 89 131 87Q127 87 125 95C110 143 84 187 75 242L48 244" +
+    "C50 210 68 145 97 88Q103 84 164 78Z",
+    "M159 67L196 68Q203 70 195 72Q148 72 119 77C128 109 118 146 118 190" +
+    "C141 142 148 125 173 99Q176 98 172 104C148 137 129 191 115 218Q107 222 108 213" +
+    "C110 169 123 114 108 79L83 84C83 113 61 164 47 242Q49 244 57 243L142 233" +
+    "Q152 233 145 235C105 245 67 246 33 257C21 261 18 246 27 243L37 243" +
+    "C46 203 81 114 73 85L45 92Q36 94 37 85C41 76 112 67 159 67Z"
+  ];
+  const crownInk =
+    "M120 20C116 21 112 39 109 44C101 40 94 28 90 27Q86 26 88 39L96 68" +
+    "Q97 73 110 72C121 71 123 66 136 66L146 37Q150 24 145 26L128 43" +
+    "C125 38 124 28 123 22Q122 19 120 20ZM120 29L125 49Q126 52 129 49L141 37" +
+    "L133 61C120 63 119 68 101 67Q94 52 92 36L104 47Q111 60 112 50Z" +
+    "M116.6 9.5a5.1 5 0 1 0 10.2 0a5.1 5 0 1 0 -10.2 0ZM120 9.5a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0Z" +
+    "M81.6 19.5a4.9 5.4 0 1 0 9.8 0a4.9 5.4 0 1 0 -9.8 0ZM84.8 19.5a1.7 1.8 0 1 0 3.4 0a1.7 1.8 0 1 0 -3.4 0Z" +
+    "M143.4 20.6a5.3 4.7 0 1 0 10.6 0a5.3 4.7 0 1 0 -10.6 0ZM146.9 20.6a1.8 1.6 0 1 0 3.6 0a1.8 1.6 0 1 0 -3.6 0Z";
+
+  function rankMark(place) {
+    const svg = document.createElementNS(svgNS, "svg");
+    svg.setAttribute("class", "ledger-rank");
+    svg.setAttribute("viewBox", "0 0 220 266");
+    svg.setAttribute("aria-hidden", "true");
+    svg.dataset.place = String(place);
+    const glyph = document.createElementNS(svgNS, "path");
+    glyph.setAttribute("d", placeInk[place - 1]);
+    svg.append(glyph);
+    if (place === 1) {
+      const crown = document.createElementNS(svgNS, "path");
+      crown.setAttribute("class", "ledger-crown");
+      crown.setAttribute("d", crownInk);
+      svg.append(crown);
+    }
+    return svg;
+  }
+  function placeOrder(view) {
+    // Both seat indices rotate in a guest's view; their order from the first dealer stays fixed.
+    const first = view.firstDealer ?? view.hostSeat ?? 0;
+    return view.players.map((_, offset) => (first + offset) % view.players.length)
+      .sort((a, b) => view.players[b].points - view.players[a].points);
+  }
   function ranks(table, view, columns) {
     const footer = table.createTFoot();
     const labels = footer.insertRow();
@@ -316,24 +371,15 @@ const GameScoreSheet = (() => {
     });
     const places = footer.insertRow();
     const final = view.phase === "end";
-    heading(places, final ? "Место" : "Сейчас", 1, "row").title = final ? "Личное место по итогам партии" : "Текущее личное место";
-    // Both seat indices rotate in a guest's view; their order from the first dealer stays fixed.
-    const first = view.firstDealer ?? view.hostSeat ?? 0;
-    const order = view.players.map((_, offset) => (first + offset) % view.players.length);
-    order.sort((a, b) => view.players[b].points - view.players[a].points);
+    places.className = "ledger-places";
+    heading(places, "", 1, "row").append(node("span", "sr", final ? "Место" : "Сейчас"));
+    const order = placeOrder(view);
     columns.forEach(({name, seat}) => {
       const points = view.players[seat].points;
       const place = order.indexOf(seat) + 1;
       const td = places.insertCell();
       td.colSpan = 2;
-      if (final && place === 1) {
-        const crown = node("span", "ledger-crown", "♛");
-        crown.setAttribute("aria-hidden", "true");
-        td.append(crown);
-      }
-      const numeral = node("b");
-      ink(numeral, romans[place - 1], seat);
-      td.append(numeral);
+      td.append(node("span", "sr", romans[place - 1]), rankMark(place));
       const label = name + ", личное место " + place + ", " + points + " очков";
       td.setAttribute("aria-label", label);
       td.title = label;
@@ -403,5 +449,5 @@ const GameScoreSheet = (() => {
     const offset = target.getBoundingClientRect().top - table.getBoundingClientRect().top;
     scroller.scrollTop = Math.max(0, offset - table.tHead.getBoundingClientRect().height);
   }
-  return {render, scrollToSet, writeScore, columnOrder, ink};
+  return {render, scrollToSet, writeScore, columnOrder, placeOrder, rankMark, ink};
 })();
