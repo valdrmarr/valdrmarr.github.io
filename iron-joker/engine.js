@@ -860,6 +860,17 @@ const JokerGame = (() => {
     return won === count ? won * 100 : (won + 1) * 50;
   }
 
+  // Only scored deals have a history row. Count the seat that played
+  // each joker, including both plays of a double, never the trick winner.
+  function jokerCounts(deal) {
+    if (deal.jokerCounts) return deal.jokerCounts;
+    const counts = Array(seats).fill(0);
+    for (const trick of deal.tricks || []) {
+      for (const {seat, card} of trick.cards) if (card?.suit === -1) counts[seat]++;
+    }
+    return counts;
+  }
+
   function finishDeal(state) {
     delete state.sweep;
     for (const player of state.players) {
@@ -946,7 +957,7 @@ const JokerGame = (() => {
   }
 
   return {
-    create, restore, takeTimeline, legalBids, legalCards, rotatingTrumps, elephantReward, seatOrder, difficulties,
+    create, restore, takeTimeline, legalBids, legalCards, rotatingTrumps, elephantReward, seatOrder, difficulties, jokerCounts,
     penalties, penaltyForSet, deckIds, normalizeDeck, slamSize, slam: command(slam),
     chooseTrump: command(chooseTrump), bid: command(bid), play: command(play), next: command(next),
     replaceWithBot: command(replaceWithBot), autoTurn: command(autoTurn)

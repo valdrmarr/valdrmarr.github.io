@@ -16,11 +16,14 @@ window.ScoreExport = (() => {
     return {
       phase, format, count, round, set, hostSeat, firstDealer,
       players:players.map(({name,bid,won,points}) => ({name,bid,won,points})),
-      history:history.map(({round,set,trump,players,premium})=>({round,set,trump,
-        players:players.map(({bid,won,delta,points})=>({bid,won,delta,points})),
-        premium:premium && {winner:premium.winner,cutter:premium.cutter,bonus:premium.bonus,
-          cuts:premium.cuts.map(({seat,round})=>({seat,round}))}
-      }))
+      history:history.map(deal=>{
+        const {round,set,trump,players,premium}=deal;
+        return {round,set,trump,jokerCounts:JokerGame.jokerCounts(deal).slice(),
+          players:players.map(({bid,won,delta,points})=>({bid,won,delta,points})),
+          premium:premium && {winner:premium.winner,cutter:premium.cutter,bonus:premium.bonus,
+            cuts:premium.cuts.map(({seat,round})=>({seat,round}))}
+        };
+      })
     };
   }
   function draw(view, date) {
@@ -48,6 +51,14 @@ window.ScoreExport = (() => {
     }
     function band(y,h,fill) {
       ctx.fillStyle=fill; ctx.fillRect(L,y,R-L,h);
+    }
+    function jokerDots(x,y,count) {
+      ctx.fillStyle="#964628";
+      for(let i=0;i<count;i++) {
+        ctx.beginPath();
+        ctx.arc(x,y+(i-(count-1)/2)*13,4.6,0,Math.PI*2);
+        ctx.fill();
+      }
     }
     function name(value,x,y,size,max,color=navy) {
       ctx.font="650 "+size+"px "+sans;
@@ -145,6 +156,7 @@ window.ScoreExport = (() => {
           if(!p) return;
           const x=start+i*column, seed=round*4+i;
           if(p.bid!=null) number(p.bid || "—",x+43,y+27,38,70,blue,seed);
+          if(row?.jokerCounts[seat]) jokerDots(x+68,y+27,row.jokerCounts[seat]);
           if(row || p.bid!=null) number(p.won,x+128,y+27,36,70,muted,seed+1);
           if(!row) return;
           const cut=premium?.cuts.some(item=>item.seat===seat && item.round===round);
@@ -206,7 +218,12 @@ window.ScoreExport = (() => {
       });
       y+=84;
     }
-    label("—   Пас      ·      БК   Без козыря      ·      Зачёркнутые очки вычтены      ·      Все суммы в очках",W/2,y+48,22,550,muted,"center",R-L-20);
+    label("—   Пас      ·      БК   Без козыря",L+28,y+48,22,550,muted,"left",335);
+    jokerDots(L+409,y+48,1);
+    label("1 джокер",L+426,y+48,22,550,muted,"left",124);
+    jokerDots(L+576,y+48,2);
+    label("2 джокера",L+593,y+48,22,550,muted,"left",138);
+    label("Зачёркнутые очки вычтены    ·    Все суммы в очках",R-28,y+48,22,550,muted,"right",540);
     return canvas;
   }
 

@@ -79,7 +79,10 @@
 }
 #sheet .close { border-color: #40507a70; color: var(--ink); }
 #sheet .close:focus-visible { outline-color: var(--ink); }
-#sheet-round { margin-top: 6px; color: #505978; font: .75rem/1.25 var(--ui); }
+#sheet-round { margin: 0; color: #505978; font: .75rem/1.25 var(--ui); }
+.sheet-caption { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-top: 7px; }
+#sheet-joker-key { display: inline-flex; gap: 12px; color: #674333; font: 550 .69rem/1.25 var(--ui); }
+#sheet-joker-key > span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 #sheet-team-result {
   flex: none;
   padding: 7px clamp(13px, 2.7vw, 29px) 9px;
@@ -119,7 +122,7 @@
   color: var(--ink);
 }
 #history .round-column { width: 9%; }
-#history .bid-column { width: 5.2%; }
+#history .bid-column { width: clamp(22px, 6%, 42px); }
 #history th, #history td {
   padding: 2px 3px;
   border: 0;
@@ -221,7 +224,30 @@
 }
 #history .current-deal > * { background: #f0cd5640; }
 #history .current-deal th { box-shadow: inset 3px 0 #a57725; }
-#history .ledger-bid { color: #253573; }
+#history .ledger-bid { position: relative; color: #253573; }
+/* The mark sits in the margin so a bid and a pass keep their centre line. */
+.ledger-jokers {
+  --dot: 4px;
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+  color: #964628;
+  pointer-events: none;
+}
+.ledger-jokers::before, .ledger-jokers[data-count="2"]::after {
+  content: "";
+  width: var(--dot);
+  height: var(--dot);
+  border-radius: 50%;
+  background: currentColor;
+}
+#history .ledger-jokers {
+  --dot: clamp(3.5px, .21em, 5px);
+  position: absolute;
+  top: 50%;
+  right: max(1px, calc(50% - .65em));
+  transform: translateY(-50%);
+}
 #history .cut-score {
   position: relative;
   display: inline-block;

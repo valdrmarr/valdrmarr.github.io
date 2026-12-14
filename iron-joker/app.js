@@ -855,20 +855,13 @@ function paintOrders(view) {
   balance.hidden = view.phase === "end" || view.players.some(p => p.bid === null);
   if (balance.hidden) return;
   const ordered = view.players.reduce((sum, p) => sum + p.bid, 0);
-  const difference = view.count - ordered;
-  const amount = Math.abs(difference);
-  const form = trickForms.select(amount);
-  let label = "Поровну · заказано " + ordered + " из " + view.count;
-  if (difference > 0) {
-    const extra = form === "one" ? "лишняя взятка" : form === "few" ? "лишние взятки" : "лишних взяток";
-    label = amount + " " + extra;
-  } else if (difference < 0) {
-    label = "Не хватает " + amount + (form === "one" ? " взятки" : " взяток");
-  }
+  const difference = ordered - view.count;
+  const label = difference > 0 ? "Отнимается " + difference
+    : difference < 0 ? "Пихается " + (-difference)
+    : "Поровну · заказано " + ordered + " из " + view.count;
   balance.title = "Заказано " + ordered + " · в сдаче " + view.count;
   if (balance.textContent !== label) balance.textContent = label;
 }
-const trickForms = new Intl.PluralRules("ru");
 function seatOrderStats(stat, bid, won) {
   const result = won < bid ? "under" : won === bid ? "exact" : "over";
   if (!stat.classList.contains("order-stats")) {
@@ -1199,6 +1192,7 @@ function scoreSheet() {
   const p = view.players;
   const premium = view.history.at(-1)?.round === view.round ? view.history.at(-1).premium : null;
   $("sheet-round").textContent = "Пулька " + view.set + " из 5 · сдача " + (view.round % 4 + 1) + " из 4";
+  $("sheet-joker-key").hidden = !view.history.length;
   const contenders = GameScoreSheet.columnOrder(view).filter(seat => !seatViews[seat].premium.hidden);
   $("sheet-contenders").hidden = !contenders.length;
   $("sheet-contenders").textContent = "✦ На премию · " + contenders.map(seat => names[seat]).join(", ");

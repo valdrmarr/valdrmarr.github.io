@@ -241,6 +241,16 @@ const GameScoreSheet = (() => {
       if (player && player.bid !== null) {
         ink(bid, player.bid === 0 ? "—" : player.bid, round + seat);
         bid.title = name + " · заказ " + player.bid;
+        const count = record?.jokerCounts[seat];
+        if (count) {
+          const label = count === 2 ? "2 джокера" : "1 джокер";
+          const dots = node("span", "ledger-jokers");
+          dots.dataset.count = String(count);
+          dots.setAttribute("role", "img");
+          dots.setAttribute("aria-label", label);
+          bid.title += " · " + label;
+          bid.append(dots);
+        }
       }
       const cell = row.insertCell();
       if (!record) return;
@@ -333,10 +343,11 @@ const GameScoreSheet = (() => {
   function render(table, view, names, setNames) {
     // Paint runs on every animation frame. Don't rebuild the handwriting when
     // only a played card or a timer changes. Ignore decks and hidden hands.
+    const history = view.history.map(d => ({...d, jokerCounts:JokerGame.jokerCounts(d)}));
     const entries = JSON.stringify([view.set, view.round, view.count, view.format,
       view.dealer, view.hostSeat, view.firstDealer, view.phase === "lottery", view.phase === "end",
       names, setNames, view.players.map(p => [p.bid, p.points]),
-      view.history.map(d => [d.set, d.round, d.players, d.premium])]);
+      history.map(d => [d.set, d.round, d.players, d.premium, d.jokerCounts])]);
     if (lastEntries.get(table) === entries && table.tHead) return;
     const sheetTitle = document.getElementById("sheet-title");
     if (sheetTitle && !sheetTitle.querySelector("svg")) ink(sheetTitle, sheetTitle.textContent);
@@ -346,7 +357,7 @@ const GameScoreSheet = (() => {
     let cumulative = names.map(() => 0);
     const teams = view.format === "pairs" ? TableFormat.teamResults(view) : null;
     for (let set = 1; set <= setNames.length; set++) {
-      const records = view.history.filter(deal => deal.set === set);
+      const records = history.filter(deal => deal.set === set);
       const body = table.createTBody();
       body.id = "sheet-set-" + set;
       if (set > view.set) body.classList.add("future-set");

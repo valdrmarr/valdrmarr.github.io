@@ -100,7 +100,10 @@ const TableNetGame = (() => {
       phase:"end", format:state.format, count:state.count, round:state.round, set:state.set,
       penalty:state.penalty, hostSeat:relative(0,viewer), firstDealer:relative(state.firstDealer,viewer),
       players:rotate(state.players,viewer).map(({name,bid,won,points})=>({name,bid,won,points})),
-      history:state.history.map(deal=>result({...deal,tricks:[],indicator:null},viewer))
+      history:state.history.map(deal=>({
+        ...result({...deal,tricks:[],indicator:null},viewer),
+        jokerCounts:rotate(JokerGame.jokerCounts(deal),viewer)
+      }))
     };
   }
 
