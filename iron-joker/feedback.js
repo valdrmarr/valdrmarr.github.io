@@ -1,12 +1,15 @@
-// Card foley and piano have separate tone paths into one master.
+// All sounds share a single context and mute control. The lobby and table
+// also share a single music transport, so changing screens never restarts it.
 const TableFeedback = (() => {
   "use strict";
   const preference = "iron-joker.muted";
   let muted = false;
-  let musicEnabled = false;
+  let musicEnabled = true;
   try { muted = localStorage.getItem(preference) === "1"; } catch {}
-  try { musicEnabled = localStorage.getItem("iron-joker.music") === "1"; } catch {}
-  let context, output, felt, resumeSince;
+  try { musicEnabled = localStorage.getItem("iron-joker.music") !== "0"; } catch {}
+  let context, output, felt, musicBus, resumeSince;
+  let pageActive = true, wasRunning = false;
+  let trackURL, track, trackNode, trackPosition = 0;
   let replacedAfterInterruption = false;
   // Fallback if the small inline sample bank is unavailable.
   // Kenney, Casino Audio and Impact Sounds, CC0 1.0.
@@ -25,26 +28,51 @@ const TableFeedback = (() => {
   const voices = new Map();
   let variation = 0;
   let nextDeal = 0, nextPlacement = 0, recording, loading, decoding, pending;
-  let musicBuffer, renderingMusic, musicSource, musicGain, musicStarted = 0, musicPosition = 0;
-  // Original nocturne in 6/8. Bass, two inner voices, then pairs of
-  // (eighth-note offset, MIDI key). Negative keys are muted plucked answers.
-  const score = [
-    [38,53,57,  .48,69, 2,72, 3.1,74], [34,50,57,  1,72, 2,69, 4.5,-65],
-    [33,48,53,  .05,67, 1,69, 3,65],   [40,55,60,  3.4,-62, 4.4,-64],
-    [43,53,58,  .1,65, 1.5,69, 3,67],  [41,50,57,  1,65, 2,64, 3,62],
-    [40,50,55,  .3,-58, 2,-62, 4,67],  [33,52,55,  .1,64, 2.92,61, 5,64],
-
-    [34,53,57,  .1,65, 1,69, 3,72],    [33,52,60,  .3,76, 2,74, 3,72],
-    [31,50,58,  1,69, 3.1,67, 5,-62],  [41,50,57,  2,-65, 3,-69, 4,-74],
-    [39,51,58,  .04,74, 3,70],         [38,53,58,  1.45,69, 3,65],
-    [36,55,58,  .04,62, 1,65, 3.1,67], [36,52,55,  2.8,-60, 4.3,-64],
-
-    [41,53,57,  .4,69, 2,72, 3.1,76],  [34,50,57,  .1,74, 2,72, 4,69],
-    [43,53,58,  .1,67, 1,69, 3,65],    [33,52,55,  .1,64, 2.9,61],
-    [38,53,57,  .05,62, 2,-64, 3,-69], [34,50,57,  1,-65, 2.1,-62],
-    [31,52,58,  .18,62, 3,65, 4,64],   [33,52,55,  .08,62, 2.1,61]
+  const effects = [
+    {url:"audio/card-play.mp3", level:.075, peak:.54},
+    {url:"audio/joker-hit.mp3", level:.15, peak:.89}
   ];
-  const pulse = .425, cycle = 6 * pulse * score.length;
+  const menuBuffers = new Map();
+  let pendingMenu;
+
+  // Older WebKit supports only the callback form of decodeAudioData.
+  function decode(bytes) {
+    return new Promise((resolve, reject) => {
+      context.decodeAudioData(bytes, resolve, reject)?.catch(reject);
+    });
+  }
+
+  // Compensate for MP3 padding and decoder-dependent gain once at load.
+  // Leave the source waveforms intact; start the contact at its first attack.
+  function measure(clip, buffer) {
+    const data = buffer.getChannelData(0);
+    let peak = 0;
+    for (const v of data) peak = Math.max(peak, Math.abs(v));
+    if (!(peak > .0001)) throw new Error("Missing card audio");
+    const rate = buffer.sampleRate;
+    const onset = data.findIndex(v => Math.abs(v) > peak * .015);
+    const start = Math.max(0, onset / rate - .002);
+    const end = Math.min(data.length, onset + Math.round(.09 * rate));
+    let energy = 0;
+    for (let i = onset; i < end; i++) energy += data[i] * data[i];
+    clip.levelScale = Math.min(clip.peak / peak, clip.level / Math.sqrt(energy / (end - onset)));
+    clip.offset = start;
+    clip.buffer = buffer;
+  }
+  async function loadEffect(clip) {
+    if (clip.buffer || clip.busy || performance.now() < clip.retryAt) return;
+    clip.busy = true;
+    try {
+      const response = await fetch(clip.url);
+      if (!response.ok) throw new Error("Missing card clip");
+      measure(clip, await decode(await response.arrayBuffer()));
+      flushPending();
+    } catch {
+      // The packed foley remains available even offline. Avoid a fetch on
+      // every tap if the browser lacks a codec or the connection is down.
+      clip.retryAt = performance.now() + 15000;
+    } finally { clip.busy = false; }
+  }
 
   function preload() {
     if (!loading) loading = fetch("audio/card-foley.wav")
@@ -75,186 +103,156 @@ const TableFeedback = (() => {
     decoding = true;
     try {
       const bytes = await preload();
-      // Older WebKit only supports the callback form on an activated context.
-      if (bytes) recording = await new Promise((resolve, reject) => {
-        context.decodeAudioData(bytes, resolve, reject)?.catch(reject);
-      });
+      if (bytes) recording = await decode(bytes);
     } catch { /* Retry a failed load or decode on the next gesture. */ }
     finally { loading = null; decoding = false; }
     flushPending();
   }
 
-  function canPlayMusic() {
-    return musicEnabled && audible() && document.body.dataset.screen === "game";
-  }
-  // Synthesize the instruments only when enabled. The finished 61-second
-  // loop needs one mono buffer (~4.9 MB) and one source during play.
-  async function renderMusic() {
-    const hz = 20000;
-    const buffer = context.createBuffer(1, Math.round(hz * cycle), hz);
-    const track = buffer.getChannelData(0), keys = new Map();
-    let sliceStart = performance.now();
-    async function yieldToTable() {
-      if (performance.now() - sliceStart > 3) {
-        await new Promise(resolve => setTimeout(resolve, 0));
-        sliceStart = performance.now();
-      }
-    }
-    async function keySound(key) {
-      if (keys.has(key)) return keys.get(key);
-      const pitch = Math.abs(key), pluck = key < 0, bass = pitch < 48;
-      const angular = 2 * Math.PI * 440 * 2 ** ((pitch - 69) / 12) / hz;
-      const samples = new Float32Array(hz * (pluck ? 1.6 : bass ? 3.4 : 2.9));
-      // Damped resonators. Higher partials are slightly sharp and decay first.
-      // A paired string beats slowly against the fundamental on the upper keys.
-      const partials = pluck ? [.7,.43,.09,.19,.085,.04,.055] :
-        bass ? [.7,.74,.43,.27,.15,.11,.08] : [.50,.43,.25,.14,.094,.069,.04,.39];
-      for (let j = 0; j < partials.length; j++) {
-        const n = j === 7 ? 1.00195 : j + 1;
-        const w = angular * n * (1 + .00014 * (n * n - 1));
-        const decay = Math.exp(-((pluck ? 3.8 : bass ? .93 : 1.25) + n * n * .5) / hz);
-        const a = 2 * Math.cos(w) * decay, b = decay * decay;
-        const phase = n * n * .31 + pitch * .21;
-        let last = partials[j] * Math.sin(phase), prior = partials[j] * Math.sin(phase - w) / decay;
-        for (let i = 0; i < samples.length; i++) {
-          samples[i] += last;
-          const next = a * last - b * prior;
-          prior = last;
-          last = next;
-        }
-        await yieldToTable();
-      }
-      // A quiet hammer/finger transient. Keep this noise independent of
-      // the shuffle and game decisions, even on deterministic replay.
-      let seed = 907 * pitch, hammer = 0, board = 0;
-      const attack = hz * (pluck ? .0018 : .005);
-      for (let j = 0; j < hz * .062; j++) {
-        seed = (Math.imul(seed,1664525) + 1013904223) >>> 0;
-        hammer += (seed / 2147483648 - 1 - hammer) * (pluck ? .43 : .23);
-        board += (hammer - board) * .096;
-        const t = j / hz;
-        samples[j] += (pluck ? .23 * hammer : .4 * board) * Math.exp(-86 * t);
-        samples[j] *= Math.min(1, j / attack);
-      }
-      keys.set(key, samples);
-      return samples;
-    }
-    async function note(key, start, length, level) {
-      const sound = await keySound(key);
-      const offset = Math.round(start * hz);
-      const limit = Math.min(sound.length, Math.round(length * pulse * hz));
-      const release = Math.min(.32 * hz, limit * .35);
-      // Each note rings across the splice, including the last bar's pedal.
-      for (let i = 0; i < limit; i++) {
-        const envelope = Math.min(1, (limit - i) / release);
-        track[(offset + i) % track.length] += sound[i] * level * envelope;
-      }
-      await yieldToTable();
-    }
-    for (let i = 0; i < score.length; i++) {
-      const [bass, inner, upper, ...phrase] = score[i];
-      const t = i * 6 * pulse;
-      const dynamics = i > 19 ? .75 : i >= 8 && i < 13 ? 1.08 : .92;
-      await note(bass, t, 6.35, .092 * dynamics);
-      await note(inner, t + (i % 3 ? 1.04 : 1.91) * pulse, 4.8, .060 * dynamics);
-      if (i % 4 !== 3) await note(upper, t + (i % 2 ? 1.15 : 3.09) * pulse, 3.4, .048 * dynamics);
-      for (let j = 0; j < phrase.length; j += 2) {
-        const key = phrase[j + 1], hold = (phrase[j + 2] ?? 6.3) - phrase[j];
-        const touch = .94 + .12 * ((i * 3 + j * 7) % 11) / 10;
-        await note(key, t + phrase[j] * pulse, hold + .92, dynamics * touch * (key < 0 ? .072 : j ? .106 : .12));
-      }
-    }
-    keys.clear();
-    // Three short, damped reflections. Prime from the end of the piece to
-    // keep the room continuous across the loop without an extra audio node.
-    const lines = [733,1091,1613].map(n => new Float32Array(n));
-    const damped = [0,0,0];
-    for (let i = -hz; i < track.length; i++) {
-      const dry = track[(i + track.length) % track.length];
-      let echo = 0;
-      for (let j = 0; j < lines.length; j++) {
-        const line = lines[j], k = (i + hz) % line.length;
-        damped[j] += .4 * (line[k] - damped[j]);
-        line[k] = dry + damped[j] * .53;
-        echo += damped[j];
-      }
-      if (i >= 0) track[i] += echo * .144;
-      if ((i & 8191) === 0) await yieldToTable();
-    }
-    return buffer;
+  // Stream the full track instead of decoding several minutes of PCM into
+  // memory. The media source shares the master gain with the card sounds;
+  // setting HTMLMediaElement.volume alone doesn't work on older iPhones.
+  function disposeMusic() {
+    if (!track) return;
+    track.pause();
+    trackPosition = track.currentTime || trackPosition;
+    trackNode.disconnect();
+    track.removeAttribute("src");
+    track.load();
+    track.remove();
+    track = trackNode = null;
   }
   function stopMusic() {
-    if (!musicSource) return;
-    const t = context.currentTime;
-    musicPosition = (musicPosition + t - musicStarted) % cycle;
-    musicGain.gain.cancelScheduledValues(t);
-    musicGain.gain.setTargetAtTime(0, t, .015);
-    musicSource.stop(context.state === "running" ? t + .08 : t);
-    musicSource = musicGain = null;
+    if (track && !track.paused) track.pause();
   }
-  function syncMusic() {
-    if (!canPlayMusic()) { stopMusic(); return; }
-    if (musicSource) return;
-    if (!musicBuffer) {
-      if (!renderingMusic) {
-        renderingMusic = renderMusic().then(buffer => { musicBuffer = buffer; syncMusic(); })
-          .catch(() => { /* An audio interruption can cancel an offline render. */ })
-          .finally(() => { renderingMusic = null; });
-      }
+  function syncMusic(gesture = false) {
+    if (!musicEnabled || !trackURL || muted || !pageActive || document.hidden || !context) {
+      stopMusic();
       return;
     }
-    const source = context.createBufferSource(), gain = context.createGain();
-    source.buffer = musicBuffer;
-    source.loop = true;
-    source.loopStart = 0;
-    source.loopEnd = musicBuffer.duration;
-    musicStarted = context.currentTime;
-    gain.gain.setValueAtTime(0, musicStarted);
-    gain.gain.setTargetAtTime(.53, musicStarted, .24);
-    source.connect(gain).connect(output);
-    source.onended = () => { source.disconnect(); gain.disconnect(); };
-    source.start(musicStarted, musicPosition);
-    musicSource = source;
-    musicGain = gain;
+    if (!track) {
+      const audio = document.createElement("audio");
+      audio.id = "table-music";
+      audio.hidden = true;
+      audio.loop = true;
+      audio.preload = "auto";
+      audio.setAttribute("playsinline","");
+      try {
+        trackNode = context.createMediaElementSource(audio);
+        trackNode.connect(musicBus);
+      } catch { return; }
+      if (trackPosition) audio.addEventListener("loadedmetadata", () => {
+        if (audio === track && trackPosition < audio.duration) audio.currentTime = trackPosition;
+      }, {once:true});
+      audio.src = trackURL;
+      document.body.append(audio);
+      track = audio;
+    }
+    // Both resume() and play() must happen within the same user gesture on
+    // restrictive browsers. Never wait for one promise before calling the other.
+    if (!gesture && context.state !== "running") {
+      if (wasRunning) stopMusic();
+      return;
+    }
+    if (track.paused) {
+      try { track.play()?.catch(() => {}); } catch { /* Retry on the next tap. */ }
+    }
+  }
+
+  // Short, original two-note UI cues. A rounded attack, pitch drop and
+  // lightly saturated overtones keep the sound soft on small speakers.
+  function menuBuffer(kind) {
+    if (menuBuffers.has(kind)) return menuBuffers.get(kind);
+    const rate = 22050;
+    const confirm = kind === "confirm", back = kind === "back";
+    const hz = confirm || back ? 392 : 523.25;
+    const length = confirm ? .16 : back ? .112 : .085;
+    const buffer = context.createBuffer(1, Math.round(length * rate), rate);
+    const data = buffer.getChannelData(0);
+    const tau = 2 * Math.PI;
+    function pulse(t, f, decay) {
+      if (t <= 0) return 0;
+      const phi = tau * (f * t + .92 * (1 - Math.exp(-t * 210)));
+      const env = Math.min(1, t * 850) * Math.exp(-t * decay);
+      return env * Math.tanh(1.46 * Math.sin(phi) + .28 * Math.sin(2.01 * phi) + .16 * Math.sin(3 * phi));
+    }
+    for (let i=0; i<data.length; i++) {
+      const t = i / rate;
+      const note = pulse(t, hz, 53) + .52 * pulse(t, hz / 2, 45);
+      const echo = confirm ? pulse(t - .046, 587.33, 35) : back ? pulse(t - .022, 261.63, 47) : 0;
+      data[i] = .125 * (note + .93 * echo) * Math.min(1, (length - t) * 70);
+    }
+    menuBuffers.set(kind, buffer);
+    return buffer;
+  }
+  function menuCue(kind) {
+    if (!context || muted || document.hidden || !pageActive) return;
+    if (!audible()) { pendingMenu = {kind, at:performance.now()}; return; }
+    const source = context.createBufferSource();
+    source.buffer = menuBuffer(kind);
+    source.connect(output);
+    source.onended = () => source.disconnect();
+    source.start();
+  }
+  function menuEvent(event) {
+    if (!event.isTrusted || muted || document.body.dataset.screen === "game") return;
+    const target = event.target;
+    // Buttons emit a click, while radio labels and selects use only change.
+    // In particular a label's forwarded click must not sound twice.
+    if (event.type === "change") {
+      if (target.matches?.('input[type="radio"], input[type="checkbox"], select')) menuCue("nav");
+      return;
+    }
+    const button = target.closest?.("button, summary, #friends-open");
+    if (!button || button.disabled || button.id === "sound-toggle") return;
+    const back = button.matches("[data-close], #room-back, #room-leave-confirm") ||
+      (button.matches("summary") && button.parentElement.open);
+    const confirm = button.matches("#start, #continue, #room-start, #confirm, #room-submit, #room-resume, [data-avatar-id], [data-deck-id]");
+    menuCue(back ? "back" : confirm ? "confirm" : "nav");
   }
 
   function resumeOutput() {
     const active = context;
-    resumeSince ??= performance.now();
+    if (resumeSince === undefined) resumeSince = performance.now();
     active.resume().then(() => {
       if (context !== active || active.state !== "running") return;
+      wasRunning = true;
       resumeSince = undefined;
       replacedAfterInterruption = false;
       syncMusic();
       flushPending();
     }).catch(() => {});
   }
-  function unlock(event) {
-    if (!event.isTrusted || muted || document.hidden) return;
-    // On iOS create and prime the context synchronously in the touchend gesture.
-    if (event.type !== "click" && event.pointerType === "touch" && "ontouchstart" in window) return;
+  function activate(gesture = false) {
+    if (muted || document.hidden || !pageActive) return;
     const Audio = window.AudioContext || window.webkitAudioContext;
     if (!Audio) return;
     try {
-      // Some mobile audio sessions keep resume() pending after an interruption.
-      // Re-create once, and only inside the next trusted user gesture.
-      if (context && context.state !== "running" && !replacedAfterInterruption &&
-          resumeSince !== undefined && performance.now()-resumeSince > 1500) {
-        stopMusic();
-        context.close().catch(()=>{});
+      // Re-create a stuck audio session only in a genuine gesture. A context
+      // suspended at page load by autoplay policy is reused on the first tap.
+      if (gesture && context && context.state !== "running" && !replacedAfterInterruption &&
+          resumeSince !== undefined && performance.now() - resumeSince > 1500) {
+        disposeMusic();
+        context.close()?.catch(() => {});
         context = output = null;
         resumeSince = undefined;
         replacedAfterInterruption = true;
       }
       const fresh = !context || context.state === "closed";
       if (fresh) {
+        disposeMusic();
         try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch {}
-        context = new Audio({latencyHint:"interactive"});
+        try { context = new Audio({latencyHint:"interactive"}); }
+        catch { context = new Audio(); }
+        wasRunning = context.state === "running";
         output = context.createGain();
         output.gain.value = .62;
         output.connect(context.destination);
+        musicBus = context.createGain();
+        musicBus.gain.value = .12;
+        musicBus.connect(output);
         // Keep the edge of a flick but soften the abrasive top of the deck.
-        // This bus is shared by the whole deal, never by the piano.
+        // This filter is only for the existing foley, not the two new clips.
         felt = context.createBiquadFilter();
         felt.type = "lowpass";
         felt.frequency.value = Math.min(5200, context.sampleRate * .43);
@@ -270,6 +268,7 @@ const TableFeedback = (() => {
           const previous = lastState;
           lastState = context.state;
           if (lastState === "running") {
+            wasRunning = true;
             resumeSince = undefined;
             replacedAfterInterruption = false;
           }
@@ -278,20 +277,29 @@ const TableFeedback = (() => {
           flushPending();
         });
       }
-      if (context.state !== "running") resumeOutput();
-      if (fresh || context.state !== "running") {
+      if (gesture && context.state !== "running") resumeOutput();
+      if (gesture && (fresh || context.state !== "running")) {
         const prime = context.createBufferSource();
         prime.buffer = context.createBuffer(1, 1, context.sampleRate);
         prime.connect(output);
         prime.start();
       }
       prepareRecordings();
-      syncMusic();
+      for (const clip of effects) loadEffect(clip);
+      syncMusic(gesture);
     } catch { /* Playback is optional on devices without an audio output. */ }
+  }
+  function unlock(event) {
+    if (!event.isTrusted) return;
+    // On iOS create or prime the context synchronously in the touchend gesture.
+    if (event.type !== "click" && event.pointerType === "touch" && "ontouchstart" in window) return;
+    activate(true);
   }
   for (const type of ["touchend", "pointerdown", "pointerup", "keydown", "click"]) {
     window.addEventListener(type, unlock, {capture:true, passive:true});
   }
+  window.addEventListener("click", menuEvent, true);
+  window.addEventListener("change", menuEvent, true);
 
   function syncButton(button) {
     button.dataset.muted = String(muted);
@@ -305,15 +313,19 @@ const TableFeedback = (() => {
     syncButton(button);
     button.addEventListener("click", event => {
       muted = !muted;
-      pending = null;
+      pending = pendingMenu = null;
       try { localStorage.setItem(preference, muted ? "1" : "0"); } catch {}
       if (output) output.gain.setTargetAtTime(muted ? 0 : .62, context.currentTime, .005);
-      if (!muted) unlock(event);
+      if (!muted) {
+        unlock(event);
+        if (document.body.dataset.screen !== "game") menuCue("nav");
+      }
       syncButton(button);
       syncMusic();
     });
     const music = document.getElementById("music-enabled");
     if (music) {
+      trackURL = music.dataset.track;
       music.checked = musicEnabled;
       music.addEventListener("change", event => {
         musicEnabled = music.checked;
@@ -322,54 +334,75 @@ const TableFeedback = (() => {
         syncMusic();
       });
     }
-    new MutationObserver(syncMusic).observe(document.body, {attributes:true, attributeFilter:["data-screen"]});
+    // Running on entry where media policy permits it. Else the first
+    // trusted touch, key or click above resumes the same context.
+    if (musicEnabled) activate();
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bindToggle, {once:true});
   else bindToggle();
   function restoreAudio() {
-    if (document.hidden || muted) pending = null;
-    if (!document.hidden && !muted && context && ["suspended","interrupted"].includes(context.state)) {
+    if (!pageActive || document.hidden || muted) {
+      pending = pendingMenu = null;
+      stopMusic();
+      return;
+    }
+    if (!context && musicEnabled) activate();
+    else if (wasRunning && (context?.state === "interrupted" || context?.state === "suspended")) {
       resumeOutput();
     } else syncMusic();
   }
   document.addEventListener("visibilitychange", restoreAudio);
   navigator.audioSession?.addEventListener?.("statechange", restoreAudio);
-  window.addEventListener("pagehide", stopMusic);
-  window.addEventListener("pageshow", restoreAudio);
+  window.addEventListener("pagehide", () => { pageActive = false; restoreAudio(); });
+  window.addEventListener("pageshow", () => { pageActive = true; restoreAudio(); });
   window.addEventListener("focus", restoreAudio);
 
-  function audible() { return !muted && context?.state === "running" && !document.hidden; }
+  function audible() { return pageActive && !muted && context?.state === "running" && !document.hidden; }
   function flushPending() {
-    if (!pending || !audible() || (!voices.size && !recording)) return;
+    if (!audible()) return;
+    if (pendingMenu) {
+      const cue = pendingMenu;
+      pendingMenu = null;
+      if (performance.now() - cue.at < 280) menuCue(cue.kind);
+    }
+    if (!pending || (!voices.size && !recording && !pending.effect?.buffer)) return;
     const sound = pending;
     pending = null;
-    if (performance.now() - sound.at < 280) playRecording(sound.clip, sound.level, sound.rate);
+    if (performance.now() - sound.at < 280) playRecording(sound.clip, sound.level, sound.rate, sound.effect);
   }
-  function playRecording(clip, level, rate = 1) {
-    if (!context || muted || document.hidden) return;
-    if (!audible() || (!voices.size && !recording)) {
-      pending = {clip, level, rate, at:performance.now()};
+  function playRecording(clip, level, rate = 1, effect) {
+    if (!context || muted || document.hidden || !pageActive) return;
+    const voice = effect?.buffer || voices.get(clip) || recording;
+    if (!audible() || !voice) {
+      pending = {clip, level, rate, effect, at:performance.now()};
       return;
     }
-    const source = context.createBufferSource(), voice = voices.get(clip) || recording;
-    const duration = voice === recording ? clip[1] / 1000 : voice.duration;
+    const source = context.createBufferSource();
+    const sampled = !!effect?.buffer;
+    const offset = sampled ? effect.offset : voice === recording ? clip[0] / 1000 : 0;
+    const duration = voice === recording ? clip[1] / 1000 : voice.duration - offset;
     source.buffer = voice;
-    // Small independent changes in pressure and pitch, with no game RNG use.
-    variation = (variation + .618034) % 1;
-    rate *= .959 + .082 * variation;
-    level *= .95 + .10 * ((variation * 7) % 1);
+    if (sampled) {
+      rate = 1;
+      level = effect.levelScale;
+    } else {
+      // Subtle variations for the old foley, without consuming the game's RNG.
+      variation = (variation + .618034) % 1;
+      rate *= .959 + .082 * variation;
+      level *= .95 + .10 * ((variation * 7) % 1);
+    }
     source.playbackRate.value = rate;
     const gain = context.createGain();
     const now = context.currentTime;
     const end = now + duration / rate;
     const glide = clip === clips.travel;
     gain.gain.setValueAtTime(0, now);
-    gain.gain.linearRampToValueAtTime(level, now + (glide ? .048 : .002));
-    gain.gain.setValueAtTime(level, end - (glide ? .044 : .018));
+    gain.gain.linearRampToValueAtTime(level, now + Math.min(glide ? .048 : .002, (end-now)*.25));
+    gain.gain.setValueAtTime(level, end - Math.min(glide ? .044 : .018, (end-now)*.25));
     gain.gain.linearRampToValueAtTime(0, end);
-    source.connect(gain).connect(felt);
+    source.connect(gain).connect(sampled ? output : felt);
     source.onended = () => { source.disconnect(); gain.disconnect(); };
-    source.start(now, voice === recording ? clip[0] / 1000 : 0, duration);
+    source.start(now, offset, duration);
   }
   function shuffle() {
     playRecording(clips.shuffle, .66, 1.06);
@@ -388,7 +421,7 @@ const TableFeedback = (() => {
   function tap() { playRecording(clips.place2, .54, 1.03); }
   function reveal() { playRecording(clips.reveal, .49, 1.1); }
   function declare(mode) {
-    if (mode === "high") playRecording(clips.lift, .40);
+    if (mode === "high" && !effects[1].buffer) playRecording(clips.lift, .40);
     if (mode === "low") playRecording(clips.under, .53, .89);
   }
   function impact(slam, haptics, mode) {
@@ -396,9 +429,9 @@ const TableFeedback = (() => {
       try { navigator.vibrate?.(42); } catch {}
     }
     if (slam) {
-      playRecording(clips.slap, .94, 1.01);
+      playRecording(clips.slap, .94, 1.01, effects[1]);
     } else if (mode !== "low") {
-      playRecording(placements[nextPlacement], .74, .96);
+      playRecording(placements[nextPlacement], .74, .96, effects[0]);
       nextPlacement = (nextPlacement + 1) % placements.length;
     }
   }

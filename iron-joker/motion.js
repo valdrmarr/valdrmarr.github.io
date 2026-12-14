@@ -721,7 +721,6 @@ const TableMotion = (() => {
     const holdScale = landingHoldScale(event);
     if (lottery) TableFeedback.draw();
     else if (slam) TableFeedback.declare(mode);
-    else if (!mode) TableFeedback.move();
     const show = temporaryHide(face);
     let shake;
     function contact() {

@@ -909,11 +909,11 @@ const JokerGame = (() => {
         state.round < 0 || state.round >= 20) {
       throw new RangeError("Invalid saved game");
     }
-    state.format ??= "solo";
+    if (state.format == null) state.format = "solo";
     state.deckId = normalizeDeck(state.deckId);
-    state.difficulty ??= "amateur";
+    if (state.difficulty == null) state.difficulty = "amateur";
     if (!difficulties.includes(state.difficulty)) throw new RangeError("Invalid bot difficulty");
-    state.humanSeats ??= [0];
+    if (state.humanSeats == null) state.humanSeats = [0];
     if (!Array.isArray(state.humanSeats) || !state.humanSeats.includes(0) ||
         new Set(state.humanSeats).size !== state.humanSeats.length ||
         !state.humanSeats.every(seat => Number.isInteger(seat) && seat >= 0 && seat < seats)) {
@@ -926,7 +926,7 @@ const JokerGame = (() => {
       throw new RangeError("Invalid seating order");
     }
     state.players.forEach((player, seat) => {
-      player.name ??= legacyNames[seat];
+      if (player.name == null) player.name = legacyNames[seat];
       if (!state.humanSeats.includes(seat) && !player.takenOver && player.name === "Пыцык") player.name = "Пцык";
     });
     restorePremiumCuts(state);

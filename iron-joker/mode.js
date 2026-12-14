@@ -9,28 +9,30 @@ const TableFormat = (() => {
 
   // Begin fetching while the lobby or the previous set is still on screen.
   // Keep the actual image node so showing it never starts a second request.
-  function prepareIntro(set) {
+  function prepareIntro(set, priority = "low") {
     if (!introImages.has(set)) {
       const image = new Image();
       image.alt = "";
       image.decoding = "async";
-      image.fetchPriority = "low";
+      image.fetchPriority = priority;
       introImages.set(set, image);
       image.onerror = () => {
         if (introImages.get(set) === image) introImages.delete(set);
       };
-      image.src = "art/pulka-" + set + ".webp";
+      image.src = "art/round-" + set + ".webp";
     }
     return introImages.get(set);
   }
 
   async function decodedIntro(set) {
-    const image = prepareIntro(set);
+    const image = prepareIntro(set, "high");
     image.fetchPriority = "high";
-    // Mobile browsers can discard decoded pixels during a long set.
+    // Safari can reject decode() on an otherwise valid image. Accept a
+    // successful load as well, but never present a broken image.
     if (image.decode) {
-      try { await image.decode(); } catch { return null; }
-    } else if (!image.complete) {
+      try { await image.decode(); } catch { /* Check the actual load below. */ }
+    }
+    if (!image.complete) {
       await new Promise(resolve => {
         image.addEventListener("load", resolve, {once:true});
         image.addEventListener("error", resolve, {once:true});
@@ -39,7 +41,7 @@ const TableFormat = (() => {
     return image.naturalWidth ? image : null;
   }
 
-  prepareIntro(1);
+  prepareIntro(1, "high");
   for (const file of ["bot-portraits", "seat-0", "seat-1", "seat-2", "seat-3"]) {
     const portrait = new Image();
     portrait.fetchPriority = "low";
@@ -184,7 +186,7 @@ const TableFormat = (() => {
         clearTimeout(timer);
         priorFocus = document.activeElement || document.body;
         const art = cover.querySelector(".intro-art");
-        art.replaceChildren();
+        art.textContent = "";
         if (image) art.append(image);
         cover.hidden = false;
         if (!document.querySelector("dialog[open]")) cover.focus({preventScroll:true});
@@ -195,6 +197,11 @@ const TableFormat = (() => {
         // Change the underlying table only once the old layout is in shadow.
         sceneTimer = setTimeout(revealTable, reduced ? 0 : base * .36);
         timer = setTimeout(() => finish(true), base + extraReadingTime);
+        // Avoid retaining five decoded scenes on small phones. A cancelled
+        // scene must not evict a replacement while it is being prepared.
+        for (const n of introImages.keys()) {
+          if (n !== set && n !== set + 1) introImages.delete(n);
+        }
         if (set < 5) prepareIntro(set + 1);
       }
       // A stalled connection gets the engraved fallback for the full duration.
@@ -223,7 +230,7 @@ const TableFormat = (() => {
   }
 
   function showPlayers(view) {
-    if (view.phase === "lottery") prepareIntro(1);
+    if (view.phase === "lottery") prepareIntro(1, "high");
     else if (view.set < 5) prepareIntro(view.set + 1);
     const results = teamResults(view);
     $("game").dataset.format = view.format;
