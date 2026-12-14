@@ -392,5 +392,5 @@ const GameScoreSheet = (() => {
     const offset = target.getBoundingClientRect().top - table.getBoundingClientRect().top;
     scroller.scrollTop = Math.max(0, offset - table.tHead.getBoundingClientRect().height);
   }
-  return {render, scrollToSet, writeScore, columnOrder};
+  return {render, scrollToSet, writeScore, columnOrder, ink};
 })();

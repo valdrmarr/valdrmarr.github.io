@@ -1,0 +1,17 @@
+/* Keep the fan touchable while the table is moving. Only a legal card
+   on the player's turn activates the target on the felt. */
+#hand button.preparable,
+#hand button.dragging {
+  touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+#hand button.preparable { cursor: grab; }
+#hand button.card.dragging {
+  cursor: grabbing;
+  z-index: 15;
+  transition: translate 120ms cubic-bezier(.33,1,.67,1), rotate 120ms ease-out;
+}
+html[data-motion="reduced"] #hand button.card.dragging { transition: none; }

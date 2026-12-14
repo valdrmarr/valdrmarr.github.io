@@ -7,11 +7,15 @@ const TableFeedback = (() => {
   let musicEnabled = true;
   try { muted = localStorage.getItem(preference) === "1"; } catch {}
   try { musicEnabled = localStorage.getItem("iron-joker.music") !== "0"; } catch {}
+  const appleTouch = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  let session;
+  try { session = navigator.audioSession; } catch {}
   let context, output, felt, musicBus, resumeSince;
+  let clockCheck, stalledAt;
   let pageActive = true, wasRunning = false;
   let trackURL, track, musicBuffer, trackStarted, trackPosition = 0;
   let musicLoading = false, retryMusicAt = 0;
-  let replacedAfterInterruption = false;
   // Fallback if the small inline sample bank is unavailable.
   // Kenney, Casino Audio and Impact Sounds, CC0 1.0.
   // https://kenney.nl/assets/casino-audio and https://kenney.nl/assets/impact-sounds
@@ -39,7 +43,7 @@ const TableFeedback = (() => {
   // Older WebKit supports only the callback form of decodeAudioData.
   function decode(bytes, decoder = context) {
     return new Promise((resolve, reject) => {
-      decoder.decodeAudioData(bytes, resolve, reject)?.catch(reject);
+      decoder.decodeAudioData(bytes, resolve, reject)?.then(resolve, reject);
     });
   }
 
@@ -121,11 +125,16 @@ const TableFeedback = (() => {
       const bytes = await response.arrayBuffer();
       if (!musicEnabled || muted) return;
       const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-      let decoder = context;
+      let buffer;
       if (Offline) {
-        try { decoder = new Offline(2, 1, 24000); } catch { /* Use the live context on legacy WebKit. */ }
+        // decodeAudioData detaches its input, even on failure. Keep the
+        // compressed original for a single live-decoder retry, no refetch.
+        try { buffer = await decode(bytes.slice(0), new Offline(2, 1, 24000)); } catch {}
       }
-      const buffer = await decode(bytes, decoder);
+      if (!buffer?.duration) {
+        if (!context || !musicEnabled || muted) return;
+        buffer = await decode(bytes);
+      }
       if (!buffer.duration) throw new Error("Empty music");
       musicBuffer = buffer;
     } catch {
@@ -154,7 +163,7 @@ const TableFeedback = (() => {
       loadMusic();
       return;
     }
-    if (context.state !== "running") {
+    if (!audible()) {
       stopMusic();
       return;
     }
@@ -224,37 +233,89 @@ const TableFeedback = (() => {
     menuCue(back ? "back" : confirm ? "confirm" : "nav");
   }
 
+  function canPlay() { return pageActive && !muted && !document.hidden; }
+  function stalled() { return stalledAt !== undefined && context.currentTime <= stalledAt; }
+  function audible() { return canPlay() && context?.state === "running" && !stalled(); }
+
+  // WebKit #323104: even an advancing clock can coexist with a lost
+  // playback category. Release it on mute/background, then select it
+  // again on unmute/return. Reassigning the same type can be a no-op.
+  function setSession(playing) {
+    const type = playing ? "playback" : "ambient";
+    try { if (session && session.type !== type) session.type = type; } catch {}
+  }
+  function cancelClockCheck() {
+    clearTimeout(clockCheck);
+    clockCheck = undefined;
+  }
+  function retireOutput() {
+    cancelClockCheck();
+    stopMusic();
+    const previous = context;
+    try { output?.disconnect(); } catch {}
+    context = output = musicBus = felt = null;
+    resumeSince = stalledAt = undefined;
+    wasRunning = false;
+    try { previous?.close()?.catch(() => {}); } catch {}
+  }
+  // WebKit #263627: after a call or app switch the state may read
+  // "running" while the renderer is frozen. Probe once after activation,
+  // never poll in the background. Try one soft restart. If even suspend()
+  // hangs, the next real gesture can replace the disconnected renderer.
+  function checkClock() {
+    if (clockCheck !== undefined || !canPlay() || context?.state !== "running") return;
+    const active = context, start = active.currentTime;
+    clockCheck = setTimeout(() => {
+      clockCheck = undefined;
+      if (context !== active || !canPlay() || active.state !== "running") return;
+      if (active.currentTime > start) {
+        if (stalledAt !== undefined) {
+          stalledAt = undefined;
+          syncMusic();
+          flushPending();
+        }
+        return;
+      }
+      // A quick second interruption can cancel the first recovery probe.
+      // Only a second failure at the very same position is a hard stall.
+      if (stalled()) return;
+      stalledAt = start;
+      stopMusic();
+      try {
+        active.suspend().then(() => {
+          if (context === active && canPlay()) resumeOutput();
+        }).catch(() => {});
+      } catch {}
+    }, 650);
+  }
   function resumeOutput() {
     const active = context;
     if (resumeSince === undefined) resumeSince = performance.now();
-    active.resume().then(() => {
-      if (context !== active || active.state !== "running") return;
-      wasRunning = true;
-      resumeSince = undefined;
-      replacedAfterInterruption = false;
-      syncMusic();
-      flushPending();
-    }).catch(() => {});
+    try {
+      active.resume().then(() => {
+        if (context !== active || active.state !== "running") return;
+        wasRunning = true;
+        resumeSince = undefined;
+        syncMusic();
+        flushPending();
+        checkClock();
+      }).catch(() => {});
+    } catch {}
   }
   function activate(gesture = false) {
-    if (muted || document.hidden || !pageActive) return;
+    if (!canPlay()) return;
     const Audio = window.AudioContext || window.webkitAudioContext;
     if (!Audio) return;
+    // On iPhone/iPad create the renderer inside the first actual user
+    // gesture, including when a page is restored before the first tap.
+    if (appleTouch && !gesture && (!context || context.state === "closed")) return;
     try {
-      // Re-create a stuck audio session only in a genuine gesture. A context
-      // suspended at page load by autoplay policy is reused on the first tap.
-      if (gesture && context && context.state !== "running" && !replacedAfterInterruption &&
-          resumeSince !== undefined && performance.now() - resumeSince > 1500) {
-        stopMusic();
-        context.close()?.catch(() => {});
-        context = output = null;
-        resumeSince = undefined;
-        replacedAfterInterruption = true;
-      }
+      const timedOut = resumeSince !== undefined && performance.now() - resumeSince > 1500;
+      if (context && (context.state === "closed" ||
+          (gesture && (stalled() || (context.state !== "running" && timedOut))))) retireOutput();
       const fresh = !context || context.state === "closed";
       if (fresh) {
-        stopMusic();
-        try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch {}
+        setSession(true);
         try { context = new Audio({latencyHint:"interactive"}); }
         catch { context = new Audio(); }
         wasRunning = context.state === "running";
@@ -283,7 +344,7 @@ const TableFeedback = (() => {
           if (lastState === "running") {
             wasRunning = true;
             resumeSince = undefined;
-            replacedAfterInterruption = false;
+            checkClock();
           }
           if (previous === "interrupted" && lastState === "suspended") restoreAudio();
           else syncMusic();
@@ -300,10 +361,11 @@ const TableFeedback = (() => {
       prepareRecordings();
       for (const clip of effects) loadEffect(clip);
       syncMusic();
-    } catch { /* Playback is optional on devices without an audio output. */ }
+      checkClock();
+    } catch { retireOutput(); }
   }
   function unlock(event) {
-    if (!event.isTrusted) return;
+    if (!event.isTrusted || event.target.closest?.("#sound-toggle")) return;
     // On iOS create or prime the context synchronously in the touchend gesture.
     if (event.type !== "click" && event.pointerType === "touch" && "ontouchstart" in window) return;
     activate(true);
@@ -328,13 +390,20 @@ const TableFeedback = (() => {
       muted = !muted;
       pending = pendingMenu = null;
       try { localStorage.setItem(preference, muted ? "1" : "0"); } catch {}
-      if (output) output.gain.setTargetAtTime(muted ? 0 : .62, context.currentTime, .005);
-      if (!muted) {
-        unlock(event);
-        if (document.body.dataset.screen !== "game") menuCue("nav");
+      if (muted) {
+        if (output) output.gain.setTargetAtTime(0, context.currentTime, .005);
+        restoreAudio();
+      } else {
+        // The speaker doubles as manual recovery if iOS reports success
+        // but the physical output is silent. Keep music preference/position.
+        if (appleTouch && context) retireOutput();
+        if (output) output.gain.setTargetAtTime(.62, context.currentTime, .005);
+        retryMusicAt = 0;
+        setSession(true);
+        activate(event.isTrusted);
+        menuCue("confirm");
       }
       syncButton(button);
-      syncMusic();
     });
     const music = document.getElementById("music-enabled");
     if (music) {
@@ -343,34 +412,42 @@ const TableFeedback = (() => {
       music.addEventListener("change", event => {
         musicEnabled = music.checked;
         try { localStorage.setItem("iron-joker.music", musicEnabled ? "1" : "0"); } catch {}
-        if (musicEnabled) unlock(event);
+        if (musicEnabled) {
+          retryMusicAt = 0;
+          unlock(event);
+        }
         syncMusic();
       });
     }
-    // Running on entry where media policy permits it. Else the first
-    // trusted touch, key or click above resumes the same context.
+    // Keep autoplay where allowed. iOS waits for a trusted gesture.
     if (musicEnabled) activate();
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bindToggle, {once:true});
   else bindToggle();
   function restoreAudio() {
-    if (!pageActive || document.hidden || muted) {
+    if (!canPlay()) {
+      cancelClockCheck();
       pending = pendingMenu = null;
       stopMusic();
+      if (context) setSession(false);
       return;
     }
-    if ((!context || context.state === "closed") && musicEnabled) activate();
-    else if (wasRunning && (context?.state === "interrupted" || context?.state === "suspended")) {
+    if (!context || context.state === "closed") {
+      if (musicEnabled) activate();
+      return;
+    }
+    setSession(true);
+    if (wasRunning && (context.state === "interrupted" || context.state === "suspended")) {
       resumeOutput();
     } else syncMusic();
+    checkClock();
   }
   document.addEventListener("visibilitychange", restoreAudio);
-  navigator.audioSession?.addEventListener?.("statechange", restoreAudio);
+  session?.addEventListener?.("statechange", restoreAudio);
   window.addEventListener("pagehide", () => { pageActive = false; restoreAudio(); });
   window.addEventListener("pageshow", () => { pageActive = true; restoreAudio(); });
   window.addEventListener("focus", restoreAudio);
 
-  function audible() { return pageActive && !muted && context?.state === "running" && !document.hidden; }
   function flushPending() {
     if (!audible()) return;
     if (pendingMenu) {
