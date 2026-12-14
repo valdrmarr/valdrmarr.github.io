@@ -52,6 +52,7 @@
   font: 600 .8rem/1 var(--ui);
 }
 #set-help:hover { border-color: #d3b479; }
+#set-help:focus-visible { outline: 2px solid #fff1b7; outline-offset: -1px; }
 #suit-track { display: flex; gap: 4px; list-style: none; padding: 0; margin: 5px 0 0; }
 .rotation-suit {
   display: grid;
@@ -312,6 +313,7 @@
 }
 .intro-copy { display: grid; justify-items: center; min-width: 0; padding: 15px 6px 0; }
 .intro-number {
+  white-space: nowrap;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -376,8 +378,6 @@
   .intro-copy { padding: 3px; }
   .intro-title { font-size: clamp(1.35rem, 3.5vw, 2rem); }
   .intro-number { letter-spacing: .1em; }
-  #set-intro[data-set="1"] .intro-number::before,
-  #set-intro[data-set="1"] .intro-number::after { display: none; }
   .intro-rule { font-size: .79rem; }
   .intro-skip { margin-top: 8px; }
 }

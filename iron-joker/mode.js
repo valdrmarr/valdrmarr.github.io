@@ -135,7 +135,7 @@ const TableFormat = (() => {
     const title = sets[set - 1];
     cover.dataset.set = set;
     const number = "Пулька " + set + " / 5";
-    cover.querySelector(".intro-number").textContent = set === 1 ? "Партия началась · " + number : number;
+    cover.querySelector(".intro-number").textContent = number;
     cover.querySelector(".intro-title").textContent = title;
     cover.querySelector(".intro-rule").textContent = introRule(view);
     const opening = set === 1 ? "Партия началась. " + dealerLine(view) + ". " : "";
