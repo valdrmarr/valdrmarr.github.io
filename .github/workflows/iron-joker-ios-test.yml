@@ -13,10 +13,11 @@ permissions:
 jobs:
   verify:
     name: iPhone • compile, rotate, restore, connect
-    runs-on: macos-26
-    timeout-minutes: 25
+    runs-on: macos-15
+    timeout-minutes: 30
     env:
       COCOAPODS_DISABLE_STATS: 'true'
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
     defaults:
       run:
         working-directory: mobile/ios-beta
@@ -36,7 +37,7 @@ jobs:
         timeout-minutes: 10
         run: bash simulator.sh build
       - name: Install, rotate and recover on a disposable iPhone
-        timeout-minutes: 12
+        timeout-minutes: 18
         run: bash simulator.sh check
       - name: Save simulator build and test screenshots
         if: always()
