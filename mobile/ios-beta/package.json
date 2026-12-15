@@ -1,0 +1,17 @@
+{
+  "name": "iron-joker-ios",
+  "version": "0.6.4",
+  "private": true,
+  "scripts": {
+    "ios:prepare": "node prepare.mjs",
+    "ios:simulator": "bash simulator.sh",
+    "ios:archive": "bash archive.sh"
+  },
+  "dependencies": {
+    "@capacitor/core": "8.6.1",
+    "@capacitor/ios": "8.6.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.6.1"
+  }
+}

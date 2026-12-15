@@ -1,0 +1,97 @@
+name: Ирон Джокер · iPhone Simulator
+on:
+  push:
+    branches:
+      - mobile/ios-0.6.4
+      - 'qa/ios-064-*'
+    paths:
+      - mobile/ios-beta/**
+      - iron-joker/**
+      - .github/workflows/iron-joker-ios-test.yml
+permissions:
+  contents: read
+jobs:
+  verify:
+    name: iPhone • compile, rotate, restore, connect
+    runs-on: macos-26
+    timeout-minutes: 40
+    env:
+      COCOAPODS_DISABLE_STATS: 'true'
+    defaults:
+      run:
+        working-directory: mobile/ios-beta
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Prepare offline game and native project
+        run: |
+          pod --version
+          npm install --ignore-scripts --no-audit --no-fund
+          npm run ios:prepare
+      - name: Compile the simulator build and verify bundled files
+        timeout-minutes: 10
+        run: bash simulator.sh build
+      - name: Install, rotate and recover on a disposable iPhone
+        timeout-minutes: 25
+        run: bash simulator.sh check
+      - name: Save simulator build and test screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: iron-joker-iphone-simulator
+          path: mobile/ios-beta/out/
+          if-no-files-found: warn
+          retention-days: 14
+  release:
+    name: Simulator prerelease only
+    needs: verify
+    if: github.ref == 'refs/heads/mobile/ios-0.6.4'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    timeout-minutes: 8
+    steps:
+      - name: Publish only verified simulator files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --repo "$GH_REPO" -n iron-joker-iphone-simulator -D app
+          cd app
+          sha256sum -c SHA256SUMS.txt
+          zip=Iron-Joker-0.6.4-iPhone-Simulator.zip
+          test -s "$zip"
+          unzip -tq "$zip"
+          cat > notes.md <<'END'
+          ## Ирон Джокер 0.6.4 для Simulator
+
+          Архив для Mac с Apple Silicon и iPhone Simulator в Xcode. На физический iPhone этот файл установить нельзя.
+
+          1. Установите Xcode с симулятором iOS.
+          2. Запустите iPhone в Simulator, распакуйте архив и перетащите App.app в окно симулятора.
+          3. Откройте «Ирон Джокер». Для игры с ботами сеть не требуется. Профиль и столы с друзьями работают через интернет.
+
+          Проверены форма входа по ключу, сохранение партии, обе ориентации, меню, громкость и подключение к серверу. Проект отдельно скомпилирован под iPhone без подписи. Для распространения через TestFlight нужны команда Apple Developer и подпись владельца.
+          END
+          printf '\n[Проект и подготовка TestFlight](https://github.com/%s/blob/%s/mobile/ios-beta/README.md) · [Прогон на Mac](https://github.com/%s/actions/runs/%s)\n' "$GH_REPO" "$GITHUB_SHA" "$GH_REPO" "$GITHUB_RUN_ID" >> notes.md
+          tag=ios-v0.6.4-simulator.1
+          if ! gh release view "$tag" --repo "$GH_REPO" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$GH_REPO" --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "Ирон Джокер 0.6.4 · iPhone Simulator для Mac" --notes-file notes.md \
+              "$zip" SHA256SUMS.txt landscape.png portrait.png profile.png lobby.png
+          fi
+          gh release view "$tag" --repo "$GH_REPO" --json url,isPrerelease,targetCommitish
+          test "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
+          for delay in 1 4 12; do
+            if gh release download "$tag" --repo "$GH_REPO" --dir verified --clobber; then break; fi
+            sleep "$delay"
+          done
+          cd verified
+          sha256sum -c SHA256SUMS.txt
+          unzip -tq "$zip"
