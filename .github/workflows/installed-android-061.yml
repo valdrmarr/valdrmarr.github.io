@@ -1,0 +1,61 @@
+name: Check Android 16 with Mesa and a second display
+on:
+  push:
+    branches: ['qa/installed-061-*']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  smoke:
+    name: Install, rotate display, play offline, restore and rejoin
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: iron-joker-beta
+          github-token: ${{ github.token }}
+          run-id: '49445227769'
+          path: dist
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: android-test-harness
+          github-token: ${{ github.token }}
+          run-id: '49445227769'
+          path: tests
+      - name: Verify checksum and enable KVM on the disposable runner
+        run: |
+          (cd dist && sha256sum --check *.sha256)
+          echo "90a6a5ff342c58b158a6fd95c3a05d8b193fbb631948b7ce743b49b0c95fce2c  dist/Iron-Joker-0.6.1-beta.apk" | sha256sum --check
+          test -c /dev/kvm
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+      - name: Test on Android 16 with Mesa
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          cores: 2
+          disable-animations: true
+          ram-size: 2048M
+          heap-size: 256M
+          emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu lavapipe -camera-back none -camera-front none
+          script: |
+            adb shell wm size 600x1280
+            adb shell wm density 240
+            bash mobile/test-installed.sh
+      - name: Save synthetic offline screenshots only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: iron-joker-offline-screens
+          path: |
+            offline-screens/landscape-bid.png
+            offline-screens/landscape-table.png
+            offline-screens/portrait-table.png
+          if-no-files-found: error
+          retention-days: 30
+
