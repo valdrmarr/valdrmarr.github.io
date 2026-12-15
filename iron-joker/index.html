@@ -21,27 +21,29 @@ try {
   }
 } catch { /* Playback also works without storage or preload. */ }
 </script>
-<script src="motion-settings.js?v=0.5.15"></script>
-<title>Ирон Джокер · Стол взяток</title>
-<link rel="stylesheet" href="fonts.css?v=0.5.15">
-<link rel="stylesheet" href="table.css?v=0.5.15">
-<link rel="stylesheet" href="cards.css?v=0.5.15">
-<link rel="stylesheet" href="mode.css?v=0.5.15">
-<link rel="stylesheet" href="score-sheet.css?v=0.5.15">
-<link rel="stylesheet" href="motion.css?v=0.5.15">
-<link rel="stylesheet" href="rooms.css?v=0.5.15">
-<link rel="stylesheet" href="trump.css?v=0.5.15">
-<link rel="stylesheet" href="declarations.css?v=0.5.15">
-<link rel="stylesheet" href="table-options.css?v=0.5.15">
-<link rel="stylesheet" href="avatars.css?v=0.5.15">
-<link rel="stylesheet" href="reactions.css?v=0.5.15">
-<link rel="stylesheet" href="responsive.css?v=0.5.15">
-<link rel="stylesheet" href="orders.css?v=0.5.15">
-<link rel="stylesheet" href="hold.css?v=0.5.15">
-<link rel="stylesheet" href="turns.css?v=0.5.15">
-<link rel="stylesheet" href="rematch.css?v=0.5.15">
-<link rel="stylesheet" href="score-export.css?v=0.5.15">
-<script src="viewport.js?v=0.5.15"></script>
+<script src="motion-settings.js?v=0.6.0"></script>
+<meta name="robots" content="noindex,nofollow">
+<title>Ирон Джокер · Тест 0.6.0</title>
+<link rel="stylesheet" href="fonts.css?v=0.6.0">
+<link rel="stylesheet" href="table.css?v=0.6.0">
+<link rel="stylesheet" href="cards.css?v=0.6.0">
+<link rel="stylesheet" href="mode.css?v=0.6.0">
+<link rel="stylesheet" href="score-sheet.css?v=0.6.0">
+<link rel="stylesheet" href="motion.css?v=0.6.0">
+<link rel="stylesheet" href="rooms.css?v=0.6.0">
+<link rel="stylesheet" href="trump.css?v=0.6.0">
+<link rel="stylesheet" href="declarations.css?v=0.6.0">
+<link rel="stylesheet" href="table-options.css?v=0.6.0">
+<link rel="stylesheet" href="avatars.css?v=0.6.0">
+<link rel="stylesheet" href="reactions.css?v=0.6.0">
+<link rel="stylesheet" href="responsive.css?v=0.6.0">
+<link rel="stylesheet" href="orders.css?v=0.6.0">
+<link rel="stylesheet" href="hold.css?v=0.6.0">
+<link rel="stylesheet" href="turns.css?v=0.6.0">
+<link rel="stylesheet" href="rematch.css?v=0.6.0">
+<link rel="stylesheet" href="score-export.css?v=0.6.0">
+<link rel="stylesheet" href="watch.css?v=0.6.0">
+<script src="viewport.js?v=0.6.0"></script>
 </head>
 <body>
 <template id="turn-light">
@@ -97,7 +99,7 @@ try {
   <div class="lobby-content">
     <div class="eyebrow"><span class="lit-dot"></span> Игра с ботами</div>
     <h1 id="setup-title">Ирон Джокер</h1>
-    <p class="lobby-format">Пять пулек</p>
+    <p class="lobby-format">Тест · 0.6.0</p>
     <div class="match-facts"><span><b>4</b> игрока</span><span><b>20</b> раздач</span><span>по <b>9</b> карт</span></div>
     <div class="room-field solo-name player-profile">
         <button type="button" class="avatar-choice" data-choose-avatar aria-label="Выбрать аватар" aria-haspopup="dialog" aria-controls="avatar-catalog">
@@ -129,7 +131,7 @@ try {
       </div></div>
     </details>
     <div class="lobby-cta"><button type="button" id="start" class="gold-button">Новая игра <svg><use href="#i-arrow"/></svg></button><button type="button" id="continue" class="continue" hidden>Продолжить игру</button>
-      <a id="friends-open" href="https://valdrmarr.github.io/iron-joker/?v=0.5.15&amp;friends=1"><svg aria-hidden="true"><use href="#i-friends"/></svg><span id="friends-label">Играть с друзьями</span></a>
+      <a id="friends-open" href="./?v=0.6.0&amp;friends=1"><svg aria-hidden="true"><use href="#i-friends"/></svg><span id="friends-label">Играть с друзьями</span></a>
     </div>
   </div>
 </section>
@@ -141,13 +143,13 @@ try {
   </header>
   <div id="room-entry">
     <div id="room-deck" aria-hidden="true"></div>
-    <button id="room-resume" class="room-resume" type="button" hidden>Вернуться к столу <strong id="room-resume-code"></strong><svg aria-hidden="true"><use href="#i-arrow"/></svg></button>
+    <button id="room-resume" class="room-resume" type="button" hidden>Вернуться за стол <strong id="room-resume-code"></strong><svg aria-hidden="true"><use href="#i-arrow"/></svg></button>
     <form id="room-form">
       <fieldset class="room-toggle room-mode"><legend class="sr">Вход в комнату</legend>
         <label><input id="room-mode-create" name="room-mode" type="radio" value="create" checked><span>Создать стол</span></label>
         <label><input id="room-mode-join" name="room-mode" type="radio" value="join"><span>Войти по коду</span></label>
       </fieldset>
-      <div class="room-field player-profile">
+      <div id="room-profile" class="room-field player-profile">
         <button type="button" class="avatar-choice" data-choose-avatar aria-label="Выбрать аватар" aria-haspopup="dialog" aria-controls="avatar-catalog">
           <img alt="" width="42" height="42" src="art/avatars/flag.svg">
           <svg aria-hidden="true" viewBox="0 0 16 16"><path d="m3 10 7-7 3 3-7 7-4 1Z M9 4l3 3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
@@ -155,6 +157,7 @@ try {
         <label for="room-nick"><span class="sr">Ваше имя</span><input id="room-nick" name="nick" autocomplete="nickname" required enterkeyhint="next" placeholder="Как вас называть?"></label>
       </div>
       <label id="room-code-field" class="room-field" for="room-code-input" hidden>Код или ссылка на стол<input id="room-code-input" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Код из приглашения" enterkeyhint="go"></label>
+      <p id="room-entry-note" role="status" hidden></p>
       <div id="room-options">
         <fieldset class="room-toggle"><legend>Формат партии</legend>
           <label><input name="room-format" type="radio" value="solo" checked><span>Каждый за себя</span></label>
@@ -172,6 +175,7 @@ try {
         <button type="button" class="deck-picker" id="room-deck-picker" aria-haspopup="dialog" aria-controls="deck-catalog"></button>
       </div>
       <button id="room-submit" type="submit" class="room-primary"><span>Создать стол</span><svg aria-hidden="true"><use href="#i-arrow"/></svg></button>
+      <a id="room-android" hidden>Открыть в приложении</a>
     </form>
   </div>
   <div id="room-wait" hidden>
@@ -187,10 +191,37 @@ try {
       <ol id="room-seats"></ol>
     </section>
     <div class="room-start-line"><button type="button" id="room-start" class="room-primary">Начать партию <svg aria-hidden="true"><use href="#i-arrow"/></svg></button><p id="room-start-note" aria-live="polite"></p></div>
-    <p class="room-host-note">На ход даётся 10 секунд. Если время вышло, этот ход сделает «Новичок». Стол работает, пока вкладка ведущего открыта.</p>
+    <p id="room-host-note" class="room-host-note"></p>
   </div>
   <p id="room-feedback" role="status" aria-live="polite" hidden></p>
   <button type="button" id="room-retry" class="room-light" hidden>Повторить подключение</button>
+</section>
+<section id="watch" hidden aria-label="Просмотр партии">
+  <header class="watch-head">
+    <button type="button" id="watch-exit" class="room-back"><svg aria-hidden="true"><use href="#i-back"/></svg>В лобби</button>
+    <span id="watch-code"></span>
+    <span id="watch-connection" role="status"></span>
+  </header>
+  <div id="watch-content" hidden>
+    <div class="watch-felt">
+      <div class="watch-info"><span id="watch-round"></span><strong id="watch-trump"></strong></div>
+      <div id="watch-board" aria-label="Карты на столе" role="group"></div>
+      <div class="watch-action" aria-live="polite" aria-atomic="true">
+        <strong id="watch-action"></strong><span id="watch-detail"></span>
+      </div>
+    </div>
+    <div class="watch-summary">
+      <h2>Счёт</h2>
+      <table>
+        <thead><tr><th scope="col">Игрок</th><th scope="col">Заказ</th><th scope="col">Взято</th><th scope="col">Очки</th></tr></thead>
+        <tbody id="watch-players"></tbody>
+      </table>
+      <p id="watch-teams" hidden></p>
+      <p class="watch-note">Вы смотрите партию. Карты на руках скрыты.</p>
+    </div>
+  </div>
+  <p id="watch-feedback" role="status" hidden></p>
+  <button type="button" id="watch-retry" class="room-light" hidden>Подключиться снова</button>
 </section>
 <section id="game" hidden aria-label="Игровой стол">
   <div class="game-shell">
@@ -266,7 +297,8 @@ try {
 <h3>Джокер</h3><p>Две чёрные шестёрки играют роль джокеров. Выберите «Сверху» или «Снизу». Если открываете взятку джокером, укажите масть. При ходе «Сверху» игрок с этой мастью кладёт свою самую сильную карту масти, при ходе «Снизу» — любую карту масти. В обоих случаях можно сыграть вторым джокером.</p>
 <p>Из двух джокеров, сыгранных «Сверху», выигрывает последний. Если первый ход был «Сверху» с заказом некозырной масти, его можно перебить козырем. Джокер, открывший взятку «Снизу», берёт её, если никто не дал заказанную масть, козырь или джокера «Сверху».</p>
 <p><b>Досрочный ход.</b> Если в руке остался один джокер, нажмите «Сверху», не дожидаясь очереди. Если остались два джокера, кнопка «Сверху оба» выкладывает их вместе и сразу отдаёт вам обе взятки. Чтобы сыграть только одного, нажмите на него в руке. При быстром ходе с первой карты автоматически запрашивается старший козырь, в бескозырке — старшая пика. Если второй джокер у соперника, он сохраняет право хода. Победитель определяется в обычном порядке.</p>
-<h3>Боты и время на ход</h3><p id="rules-bots"></p><p>«Профи» видит карты всех игроков с начала сдачи. «Новичок» и «Любитель» видят только свою руку и открытые карты.</p><p>Нажмите на свой аватар, чтобы послать эмоцию или короткую реплику. Боты иногда реагируют на сыгранные взятки.</p><p>Светящееся кольцо вокруг аватара показывает, чей сейчас ход. В игре с друзьями кольцо убывает по мере отсчёта времени. В последние три секунды оно становится красным.</p><p>За столом с друзьями на выбор козыря, заказ и розыгрыш карты даётся по 10 секунд. Когда время истекает, «Новичок» делает один ход за игрока. При следующем ходе игрок снова выбирает сам.</p>
+<h3>Боты и время на ход</h3><p id="rules-bots"></p><p>Боты видят свою руку и открытые карты. «Профи» оценивает возможные расклады по уже сыгранным картам.</p><p>Нажмите на свой аватар, чтобы послать эмоцию или короткую реплику. Боты иногда реагируют на сыгранные взятки.</p><p>Светящееся кольцо вокруг аватара показывает, чей сейчас ход. В игре с друзьями кольцо убывает по мере отсчёта времени. В последние три секунды оно становится красным.</p><p>За столом с друзьями на выбор козыря, заказ и розыгрыш карты даётся по 10 секунд. Когда время истекает, «Новичок» делает один ход за игрока. При следующем ходе игрок снова выбирает сам.</p>
+<h3>Возврат и просмотр</h3><p>Партия за новым столом продолжается, даже если его создатель закрыл вкладку. Если отключатся все игроки, сервер поставит игру на паузу.</p><p>Откройте приглашение в том же браузере или приложении и нажмите «Вернуться за стол». Место привязано к данным на этом устройстве. После очистки данных вернуть место по одному имени нельзя.</p><p>Если игра уже началась, новый гость может смотреть партию по приглашению. Зрители видят счёт и открытые карты. Делитесь ссылкой только с теми, кого хотите пригласить.</p>
 <h3>Очки и штанга</h3><p>Точный заказ приносит 50 очков плюс 50 за взятку, точный заказ всех девяти — 900. При промахе начисляется по 10 очков за взятку, в «Параде слонов» — по 20. Если игрок заказал хотя бы одну взятку и не взял ни одной, он получает штангу. <span id="rules-penalty"></span></p>
 <h3>Результаты и новая партия</h3><p>Чтобы сохранить все пять пулек одним изображением, откройте «Счёт» и нажмите на стрелку вниз. После завершения партии ведущий может нажать «Сыграть ещё раз». Оставайтесь за столом, чтобы сохранить место. В новой партии можно скачать и предыдущий лист счёта.</p>
 <h3>Премия за пульку</h3><p>Звезда рядом с аватаром отмечает тех, кто с первой сдачи пульки точно выполняет заказы. Нажмите на звезду, чтобы проверить результат в листе счёта.</p>
@@ -315,22 +347,24 @@ try {
   </div>
 </dialog>
 <dialog id="last-dialog" aria-labelledby="last-title"><div class="modal-head"><h2 id="last-title">Последняя взятка</h2><button class="close" type="button" data-close aria-label="Закрыть последнюю взятку"><svg><use href="#i-close"/></svg></button></div><div id="last-cards"></div><p id="last-winner"></p></dialog>
-<script src="card-suits.js?v=0.5.15"></script>
-<script src="engine.js?v=0.5.15"></script>
-<script src="net-game.js?v=0.5.15"></script>
-<script data-relay="https://iron-joker-playtest.vesternblack.workers.dev" src="rooms.js?v=0.5.15"></script>
-<script src="back-art.js?v=0.5.15"></script>
-<script src="cards.js?v=0.5.15"></script>
-<script src="foley.js?v=0.5.15"></script>
-<script src="feedback.js?v=0.5.15"></script>
-<script src="motion.js?v=0.5.15"></script>
-<script src="mode.js?v=0.5.15"></script>
-<script src="score-sheet.js?v=0.5.15"></script>
-<script src="table-options.js?v=0.5.15"></script>
-<script src="avatars.js?v=0.5.15"></script>
-<script src="app.js?v=0.5.15"></script>
-<script src="score-export.js?v=0.5.15"></script>
-<script src="rooms-ui.js?v=0.5.15"></script>
-<script src="reactions.js?v=0.5.15"></script>
+<script src="card-suits.js?v=0.6.0"></script>
+<script src="engine.js?v=0.6.0"></script>
+<script src="net-game.js?v=0.6.0"></script>
+<script data-relay="https://iron-joker-playtest.vesternblack.workers.dev" src="rooms.js?v=0.6.0"></script>
+<script src="server-rooms.js?v=0.6.0"></script>
+<script src="back-art.js?v=0.6.0"></script>
+<script src="cards.js?v=0.6.0"></script>
+<script src="foley.js?v=0.6.0"></script>
+<script src="feedback.js?v=0.6.0"></script>
+<script src="motion.js?v=0.6.0"></script>
+<script src="mode.js?v=0.6.0"></script>
+<script src="score-sheet.js?v=0.6.0"></script>
+<script src="table-options.js?v=0.6.0"></script>
+<script src="avatars.js?v=0.6.0"></script>
+<script src="app.js?v=0.6.0"></script>
+<script src="score-export.js?v=0.6.0"></script>
+<script src="watch.js?v=0.6.0"></script>
+<script src="rooms-ui.js?v=0.6.0"></script>
+<script src="reactions.js?v=0.6.0"></script>
 </body>
 </html>

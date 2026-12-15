@@ -15,7 +15,7 @@ const difficultyNames = {novice:"Новичок", amateur:"Любитель", pr
 const difficultyHints = {
   novice:"Играет по простым правилам и иногда берёт лишнюю взятку.",
   amateur:"Оценивает силу руки и старается выполнить свой заказ.",
-  pro:"Видит карты всех игроков и просчитывает последние взятки."
+  pro:"Запоминает сыгранные карты и сравнивает возможные расклады соперников."
 };
 let state = null;
 let displayedState = null;
@@ -200,6 +200,7 @@ function updateContinueButton() {
   const room = window.TableRoomUI?.resumeTarget?.(solo);
   const control = $("continue");
   control.hidden = !solo && !room;
+  control.textContent = room ? "Вернуться за стол" : "Продолжить игру";
   control.title = room ? "Вернуться за стол «" + room.name + "»" : "Продолжить игру с ботами";
   $("setup").classList.toggle("has-save", !control.hidden);
 }
@@ -233,13 +234,13 @@ function scheduleAdvance() {
   window.clearTimeout(advanceTimer);
   if (!state || $("game").hidden || playingFrames) return;
   if (online) {
-    if (!online.room.host || !onlineReady()) return;
+    if (online.room.server || !online.room.host || !onlineReady()) return;
   } else if (document.hidden || document.querySelector("dialog[open]")) return;
   const delay = {lottery:240, reveal:TableMotion.revealPause(state), trick:490}[state.phase];
   if (delay) advanceTimer = window.setTimeout(advance, TableMotion.gameDuration(delay));
 }
 function advance() {
-  if (playingFrames || $("game").hidden || (online && (!online.room.host || !onlineReady()))) return;
+  if (playingFrames || $("game").hidden || (online && (online.room.server || !online.room.host || !onlineReady()))) return;
   takeAction({type:"next"});
 }
 function onlineReady() {
@@ -248,7 +249,7 @@ function onlineReady() {
 // Draw a guest's choice immediately, using only the cards already visible on
 // this device. The host still owns the turn, the opponents and the result.
 function guestFrame(action) {
-  if (online.room.host || state.turn !== 0 || state.phase !== action.type ||
+  if ((!online.room.server && online.room.host) || state.turn !== 0 || state.phase !== action.type ||
       document.hidden || deferredRoomUpdates.length) return null;
   const me = state.players[0];
   const frame = {type:action.type, seat:0, state:{...state}};
@@ -335,7 +336,7 @@ async function animateTable(frames, collectSeat, submission = null, release = nu
   });
   playingFrames = true;
   hideTurnClock();
-  const guest = online && !online.room.host;
+  const guest = online && (online.room.server || !online.room.host);
   menu();
   try {
     if (frames[0]?.type === "lottery" && frames[0].state.lottery.length === 1) {
@@ -686,7 +687,7 @@ function prompts() {
   const actions = $("actions");
   actions.dataset.kind = state.phase;
   const dock = $("dock-actions");
-  const canAdvance = !online || online.room.host;
+  const canAdvance = !online || (!online.room.server && online.room.host);
   if (online && !onlineReady()) {
     if (online.status === "ready") say("Передаём ход");
     else say("Связь со столом прервана", online.error || "Ждём восстановления соединения");
@@ -699,7 +700,7 @@ function prompts() {
     const absoluteSeat = (online.room.seat + state.turn) % 4;
     const absent = online.room.seats[absoluteSeat]?.online === false;
     say(absent ? "Ждём возвращения игрока" : verbs[state.phase], player?.name || "");
-    if (absent && online.room.host) {
+    if (absent && online.room.host && !online.room.server) {
       button(dock, "Заменить ботом", async () => {
         if (!window.confirm("Заменить игрока «" + player.name + "» ботом до конца партии?")) return;
         try { await TableRooms.releaseOffline(absoluteSeat); }
@@ -789,7 +790,7 @@ function prompts() {
       again.disabled = !connected;
     }
     button(actions,"Лист счёта",() => openDialog("sheet"),"option");
-    button(actions,online ? host ? "Закрыть стол" : "Выйти" : "В лобби",leaveTable,online ? "option" : "gold-button");
+    button(actions,online ? host && !online.room.server ? "Закрыть стол" : "Выйти" : "В лобби",leaveTable,online ? "option" : "gold-button");
   }
   offerSlam(state);
 }
@@ -1167,6 +1168,7 @@ function stopTableAnimations(keepIntro = false, discardQueue = true, nextView = 
   playingFrames = false;
 }
 function receiveOnline(update) {
+  if (update.room?.spectator) return;
   if (!update.room?.started) {
     if (online) {
       online = null;
@@ -1232,7 +1234,7 @@ function receiveOnline(update) {
   } else if (rosterChanged) showRoster(state);
   const collectSeat = changed && !rematch && previous?.phase === "trick" ? previous.winner : null;
   if (update.events?.length || Number.isInteger(collectSeat) || TableFormat.activeIntro) {
-    animateTable(update.events || [], collectSeat, null, online.room.host ? onlineRequest?.release : null);
+    animateTable(update.events || [], collectSeat, null, online.room.host && !online.room.server ? onlineRequest?.release : null);
   } else present();
 }
 function scoreSheet() {
@@ -1349,7 +1351,7 @@ function updateTableSettings() {
   $("pair-help").hidden = !pairs;
   const base = JokerGame.penaltyForSet(penalty, 1);
   const amounts = base === penalty ? "−" + base : "−" + base + "/−" + penalty;
-  $("settings-summary").textContent = (pairs ? "Пара на пару" : "Каждый за себя") + " · Штанга " + amounts + " · " + difficultyNames[difficulty] + (difficulty === "pro" ? " видит все карты" : "");
+  $("settings-summary").textContent = (pairs ? "Пара на пару" : "Каждый за себя") + " · Штанга " + amounts + " · " + difficultyNames[difficulty];
 }
 function bindDifficulty() {
   const key = "iron-joker.bot-difficulty";

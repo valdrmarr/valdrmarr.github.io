@@ -195,7 +195,7 @@ const TableMotion = (() => {
     draw(started);
     frameEffects.add(draw);
     if (!frameRequest) frameRequest = requestAnimationFrame(drawEffects);
-    return {finished, effect:{setKeyframes}, finish:() => draw(started+options.duration+1), cancel() {
+    return {finished, effect:{setKeyframes, getComputedTiming:()=>({endTime:options.duration})}, finish:() => draw(started+options.duration+1), cancel() {
       frameEffects.delete(draw); Object.assign(element.style,resting); resolve();
     }};
   }
@@ -209,16 +209,39 @@ const TableMotion = (() => {
   }
 
   async function finishTogether(effects, signal, onLand) {
-    const stop = () => effects.forEach(effect => effect.cancel());
-    signal.addEventListener("abort", stop, {once: true});
+    // A stalled compositor or suspended rAF must not block the next room
+    // revision. Only release this visual group. Never reissue a game action.
+    let timeout, release;
+    const interrupted = new Promise(resolve => { release = resolve; });
+    const abort = () => release(false);
+    const completed = Promise.all(effects.map(effect => effect.finished));
     try {
-      await Promise.all(effects.map(effect => effect.finished));
-      if (!signal.aborted) onLand?.();
+      signal.addEventListener("abort", abort, {once:true});
+      if (signal.aborted) abort();
+      const end = Math.max(0, ...effects.map(animation => {
+        const time = animation.effect?.getComputedTiming?.().endTime;
+        return Number.isFinite(time) ? time : 2500;
+      }));
+      timeout = setTimeout(() => release(true), Math.ceil(end) + 600);
+      const timedOut = await Promise.race([completed.then(() => false), interrupted]);
+      if (signal.aborted) return;
+      if (timedOut) {
+        checkClockAgain = true;
+        for (const effect of effects) {
+          try { effect.finish(); } catch { /* detached target */ }
+        }
+      }
+      onLand?.();
     }
     catch (error) { if (error.name !== "AbortError") throw error; }
     finally {
-      signal.removeEventListener("abort", stop);
-      stop();
+      clearTimeout(timeout);
+      signal.removeEventListener("abort", abort);
+      for (const effect of effects) effect.cancel();
+      if (!frameEffects.size && frameRequest) {
+        cancelAnimationFrame(frameRequest);
+        frameRequest = 0;
+      }
     }
   }
 

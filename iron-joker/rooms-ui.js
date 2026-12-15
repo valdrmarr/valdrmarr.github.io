@@ -9,6 +9,8 @@ window.TableRoomUI = (() => {
   const codeInput = el("room-code-input");
   const lastTableKey = "iron-joker.last-table";
   const codeQuery = "room";
+  const serverCode = /^S[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/;
+  const viewer = window.TableWatch;
   let latest = {room:null, status:"idle", pending:false, error:""};
   let active = false;
   let operation = "";
@@ -18,9 +20,21 @@ window.TableRoomUI = (() => {
   let inviteCode = "";
   let seatSignature = "";
   let release = null;
+  let probe = null;
+  let probeTimer;
+  let taskId = 0;
 
-  function savedRoom() {
-    try { return rooms?.saved() || null; } catch { return null; }
+  function savedRoom(code) {
+    try {
+      const saved = rooms?.saved(code);
+      return saved && (!code || code === saved.code) ? saved : null;
+    } catch { return null; }
+  }
+  function enteredCode() {
+    const raw = codeInput.value.trim();
+    if (!raw.includes("?")) return raw.toUpperCase();
+    try { return new URL(raw, location.href).searchParams.get(codeQuery)?.trim().toUpperCase() || ""; }
+    catch { return ""; }
   }
   function invitation() {
     if (location.protocol === "file:") return "";
@@ -30,7 +44,7 @@ window.TableRoomUI = (() => {
     try { sessionStorage.setItem(lastTableKey, table); } catch {}
   }
   function resumeTarget(hasSolo) {
-    const saved = savedRoom();
+    const saved = savedRoom(invitation() || undefined);
     if (!saved || !hasSolo || invitation() === saved.code) return saved;
     try { return sessionStorage.getItem(lastTableKey) === saved.code ? saved : null; }
     catch { return null; }
@@ -79,6 +93,43 @@ window.TableRoomUI = (() => {
       if (local) form.querySelector('input[name="room-' + name + '"][value="' + local.value + '"]').checked = true;
     }
   }
+  function resetProbe() {
+    clearTimeout(probeTimer);
+    probe = null;
+  }
+  // Inspect only the public status. A slow response for a previous input must
+  // never turn a different table's Join button into Watch or Resume.
+  function inspectEntry(delay = 0) {
+    resetProbe();
+    if (!active || latest.room || entryMode() !== "join") return;
+    const code = enteredCode();
+    if (!serverCode.test(code) || savedRoom(code)) return;
+    const query = probe = {code, checking:true};
+    probeTimer = setTimeout(async () => {
+      if (query !== probe) return;
+      try {
+        if (navigator.onLine === false) throw new Error("Нет подключения к интернету.");
+        query.info = await rooms.inspect(code);
+      } catch (error) {
+        query.error = error?.message || "Не удалось проверить стол.";
+      }
+      if (query === probe && code === enteredCode()) {
+        query.checking = false;
+        draw();
+      }
+    }, delay);
+  }
+  function entryAction() {
+    if (entryMode() !== "join") return "create";
+    const code = enteredCode();
+    if (code && savedRoom(code)) return "resume";
+    if (!serverCode.test(code)) return "join";
+    if (probe?.code !== code) return "inspect";
+    if (probe.checking) return "checking";
+    if (probe.info?.started || probe.info?.ended) return "watch";
+    if (probe.error || probe.info?.full) return "inspect";
+    return "join";
+  }
   function showPanel() {
     const changed = !active;
     if (!el("game").hidden && !latest.room?.started) lobby();
@@ -93,6 +144,8 @@ window.TableRoomUI = (() => {
     }
   }
   function home(keepInvite = false) {
+    resetProbe();
+    viewer.hide();
     if (el("room-leave-dialog").open) el("room-leave-dialog").close();
     release = null;
     active = false;
@@ -162,17 +215,48 @@ window.TableRoomUI = (() => {
   }
   function showEntry(busy) {
     const join = entryMode() === "join";
-    const saved = savedRoom();
+    const code = join ? enteredCode() : "";
+    const saved = savedRoom(code || undefined);
+    const action = entryAction();
+    const server = serverCode.test(code);
+    const needName = action === "create" || action === "join";
+    const watching = action === "watch";
+    const ended = watching && probe.info.ended;
+    const matching = join && code && saved;
+    const returnHere = "Место сохраняется в том браузере или приложении, где вы впервые сели за стол.";
     el("room-entry").hidden = false;
     el("room-wait").hidden = true;
-    el("room-heading").textContent = "Играть с друзьями";
-    el("room-subtitle").textContent = inviteCode && join ? "Вас пригласили за стол. Введите своё имя." : "Создайте стол или присоединитесь по приглашению.";
+    el("room-heading").textContent = matching ? "Ваш стол" : watching ? ended ? "Партия завершена" : "Партия идёт" : "Играть с друзьями";
+    el("room-subtitle").textContent = matching ? "Вернитесь на своё место, чтобы продолжить."
+      : watching ? ended ? "Можно посмотреть итоговый счёт." : "Можно смотреть игру вживую. Карты на руках скрыты."
+      : action === "checking" ? "Проверяем приглашение…"
+      : action === "inspect" && probe?.info?.full ? "За столом четыре игрока. После старта можно смотреть игру."
+      : inviteCode === code && join && needName && code ? "Вас пригласили за стол. Введите своё имя."
+      : "Создайте стол или присоединитесь по приглашению.";
     el("room-connection").hidden = true;
-    el("room-resume").hidden = !saved || !!(inviteCode && inviteCode.toUpperCase() !== saved.code);
+    el("room-profile").hidden = !needName;
+    el("room-resume").hidden = !saved || (join && !!codeInput.value.trim());
     el("room-resume-code").textContent = saved?.code || "";
     el("room-resume").disabled = busy;
-    for (const control of form.elements) control.disabled = busy || (control === codeInput && !join);
-    el("room-submit").firstElementChild.textContent = busy ? "Подключаемся…" : join ? "Присоединиться" : "Создать стол";
+    const note = el("room-entry-note");
+    note.textContent = watching ? "Уже играли здесь? Откройте ссылку в прежнем браузере или приложении, чтобы вернуть своё место."
+      : server && (needName || matching) ? returnHere : "";
+    note.hidden = !note.textContent;
+    const android = el("room-android");
+    android.hidden = busy || !server || !/Android/i.test(navigator.userAgent) || !!window.Capacitor?.isNativePlatform?.();
+    if (android.hidden) android.removeAttribute("href");
+    else android.href = "intent://iron-joker-playtest.vesternblack.workers.dev/?room=" + encodeURIComponent(code) +
+      "#Intent;scheme=https;package=io.github.valdrmarr.ironjoker.beta;end";
+    for (const control of form.elements) {
+      control.disabled = busy || (control === codeInput && !join) || (!needName && el("room-profile").contains(control));
+    }
+    const submit = el("room-submit");
+    submit.dataset.action = action;
+    submit.disabled = busy || action === "checking" || navigator.onLine === false;
+    submit.firstElementChild.textContent = busy ? "Подключаемся…" : ({
+      create:"Создать стол", join:"Присоединиться", resume:"Вернуться за стол",
+      watch:ended ? "Смотреть итоги" : "Смотреть партию", checking:"Проверяем стол…", inspect:"Проверить ещё раз"
+    })[action];
   }
   function showWaiting(room, busy) {
     TableCards.setDeck(room.deckId);
@@ -185,8 +269,10 @@ window.TableRoomUI = (() => {
     el("room-heading").textContent = room.name || "Стол друзей";
     el("room-subtitle").textContent = (room.format === "pairs" ? "Пара на пару" : "Каждый за себя") +
       " · Боты «" + difficultyNames[room.difficulty ?? "amateur"] + "» · " + TableOptions.name(room.deckId) +
-      ". " + TableOptions.penaltyNote(room.penalty) +
-      (room.difficulty === "pro" && empty ? " Боты видят карты всех игроков." : "");
+      ". " + TableOptions.penaltyNote(room.penalty);
+    el("room-host-note").textContent = "На ход даётся 10 секунд. Если время вышло, этот ход сделает «Новичок». " +
+      (room.server ? "После старта игра продолжится, даже если создатель выйдет. По этой ссылке игроки смогут вернуться, а гости — смотреть партию."
+        : "Этот стол работает, пока вкладка ведущего открыта.");
     const connection = el("room-connection");
     connection.hidden = false;
     connection.dataset.ok = String(ready);
@@ -210,18 +296,23 @@ window.TableRoomUI = (() => {
     if (note.textContent !== message) note.textContent = message;
   }
   function draw() {
+    if (latest.room?.spectator) {
+      viewer.render(latest, issue);
+      return;
+    }
     if (!active) return;
     const busy = Boolean(operation || latest.pending || ["connecting", "reconnecting"].includes(latest.status));
     if (latest.room) showWaiting(latest.room, busy);
     else showEntry(busy);
-    const problem = navigator.onLine === false ? "Нет подключения к интернету." : issue || latest.error;
+    const problem = navigator.onLine === false ? "Нет подключения к интернету." : issue || latest.error || probe?.error;
     announce(problem || (busy && !latest.room ? "Устанавливаем соединение…" : ""), !!problem);
     const reconnecting = latest.status === "reconnecting";
-    el("room-retry").hidden = (busy && !reconnecting) || !problem || (!attempt && !latest.room && !savedRoom());
+    el("room-retry").hidden = (busy && !reconnecting) || !problem || (!latest.room && (!attempt || !!probe?.error || entryAction() !== attempt));
     el("room-retry").disabled = !!operation || leaving;
   }
   async function run(kind, task) {
     if (operation || leaving) return;
+    const id = ++taskId;
     operation = kind;
     issue = "";
     draw();
@@ -229,31 +320,41 @@ window.TableRoomUI = (() => {
       if (!rooms) throw new Error("Сетевой модуль не загрузился. Обновите страницу и попробуйте ещё раз.");
       await task();
     } catch (error) {
+      if (id !== taskId) return;
       issue = error?.message || "Подключение не удалось. Попробуйте ещё раз.";
+      if (kind === "join" || kind === "resume" || kind === "watch") inspectEntry();
     } finally {
-      operation = "";
-      draw();
+      if (id === taskId) {
+        operation = "";
+        draw();
+      }
     }
   }
   function submit() {
-    const mode = entryMode();
-    if (mode === "join" && codeInput.value.trim().toUpperCase() === savedRoom()?.code) {
-      resume();
+    if (operation || leaving || latest.room || !active) return;
+    const mode = entryAction();
+    const code = enteredCode();
+    if (mode === "checking") return;
+    if (mode === "inspect") { refreshEntry(); return; }
+    if (mode === "resume") { resume(code); return; }
+    if (mode === "watch") {
+      attempt = mode;
+      run(mode, () => rooms.watch(code));
       return;
     }
     const name = confirmPlayerName(nick);
     if (!name || !form.reportValidity()) return;
     attempt = mode;
     run(mode, () => mode === "join"
-      ? rooms.join({avatar:TableAvatars.selected, code:codeInput.value.trim(), name})
+      ? rooms.join({avatar:TableAvatars.selected, code:code || codeInput.value.trim(), name})
       : rooms.create({avatar:TableAvatars.selected, name, roomName:"Стол " + name, format:form.querySelector('[name="room-format"]:checked').value,
           penalty:Number(form.querySelector('[name="room-penalty"]:checked').value),
           deckId:TableOptions.deckId,
           difficulty:form.querySelector('[name="room-difficulty"]:checked').value}));
   }
-  function resume() {
+  function resume(code) {
     attempt = "resume";
-    run("resume", () => rooms.resume());
+    run("resume", () => rooms.resume(code));
   }
   async function copy(value, isCode) {
     if (!value || latest.status !== "ready") return;
@@ -283,6 +384,8 @@ window.TableRoomUI = (() => {
   async function closeRoom() {
     if (leaving) return;
     leaving = true;
+    taskId++;
+    operation = "";
     try {
       await rooms?.leave();
       if (el("room-leave-dialog").open) el("room-leave-dialog").close();
@@ -302,12 +405,17 @@ window.TableRoomUI = (() => {
       else home();
       return;
     }
+    if (latest.room.spectator) { closeRoom(); return; }
     const host = latest.room.seat === 0;
-    el("room-leave-heading").textContent = host ? "Закрыть стол?" : "Покинуть стол?";
-    el("room-leave-info").textContent = host ? "Все игроки будут отключены от этой комнаты."
+    const keepSeat = latest.room.server && latest.room.started;
+    el("room-leave-heading").textContent = keepSeat ? "Выйти в лобби?" : host ? "Закрыть стол?" : "Покинуть стол?";
+    el("room-leave-info").textContent = keepSeat
+      ? latest.view?.phase === "end" ? "Вернуться к итогам можно по ссылке на стол."
+        : "Место останется за вами. Пока вас нет, «Новичок» будет ходить за вас. Вернуться можно из лобби или по ссылке на этом устройстве."
+      : host ? "Все игроки будут отключены от этой комнаты."
       : latest.view?.phase === "end" ? "В следующей партии ваше место займёт бот."
       : latest.room.started ? "Ваше место займёт бот и продолжит партию." : "Ваше место освободится для другого игрока.";
-    el("room-leave-confirm").textContent = host ? "Закрыть стол" : "Покинуть стол";
+    el("room-leave-confirm").textContent = keepSeat ? "Выйти в лобби" : host ? "Закрыть стол" : "Покинуть стол";
     el("room-leave-dialog").querySelector("[data-close]").textContent = "Остаться";
     if (!el("room-leave-dialog").open) el("room-leave-dialog").showModal();
   }
@@ -336,12 +444,22 @@ window.TableRoomUI = (() => {
   }
   function receive(next) {
     const hadRoom = !!latest.room;
+    const previousCode = latest.room?.code || inviteCode;
+    const wasWatching = !!latest.room?.spectator;
     if (next.status === "ready" && latest.status !== "ready") issue = "";
     latest = next;
     if (leaving) return;
+    if (wasWatching && !next.room?.spectator) viewer.hide();
     if (next.room) {
-      if (!hadRoom) rememberTable(next.room.code);
+      resetProbe();
+      if (!hadRoom && !next.room.spectator) rememberTable(next.room.code);
       setAddress(next.room.code);
+      if (next.room.spectator) {
+        active = false;
+        panel.hidden = true;
+        viewer.render(next);
+        return;
+      }
       if (next.room.started && (next.view || !el("game").hidden)) {
         active = false;
         panel.hidden = true;
@@ -350,10 +468,10 @@ window.TableRoomUI = (() => {
       showPanel();
     } else if (hadRoom) {
       if (!next.error) { home(); return; }
-      const previousCode = inviteCode;
-      setAddress("");
+      setAddress(previousCode);
       prepare(previousCode);
       showPanel();
+      inspectEntry();
     }
     draw();
   }
@@ -363,6 +481,15 @@ window.TableRoomUI = (() => {
       prepare(code);
     }
     showPanel();
+    inspectEntry();
+    draw();
+  }
+  function refreshEntry(delay = 0) {
+    if (!active || latest.room || operation || leaving) return;
+    issue = "";
+    attempt = "";
+    latest = {...latest, error:""};
+    inspectEntry(delay);
     draw();
   }
   el("friends-open").addEventListener("click", event => {
@@ -373,19 +500,26 @@ window.TableRoomUI = (() => {
   el("room-back").addEventListener("click", leave);
   el("room-leave-confirm").addEventListener("click", confirm);
   el("room-leave-dialog").addEventListener("close", () => { release = null; });
-  el("room-resume").addEventListener("click", resume);
+  el("room-resume").addEventListener("click", () => {
+    const code = el("room-resume-code").textContent;
+    if (code && savedRoom(code)) resumeSaved(code);
+    else refreshEntry();
+  });
+  el("watch-exit").addEventListener("click", closeRoom);
+  el("watch-retry").addEventListener("click", () => {
+    const room = latest.room;
+    if (room?.spectator) run("watch", () => rooms.watch(room.code));
+  });
   el("room-retry").addEventListener("click", () => {
-    if (latest.room || attempt === "resume" || (!attempt && savedRoom())) resume();
+    if (latest.room) resume(latest.room.code);
     else submit();
   });
   form.addEventListener("submit", event => { event.preventDefault(); submit(); });
+  codeInput.addEventListener("input", () => refreshEntry(180));
   form.addEventListener("change", event => {
     if (event.target.name === "room-mode") {
-      issue = "";
-      attempt = "";
-      latest = {...latest, error:""};
       markMode(entryMode());
-      draw();
+      refreshEntry();
     }
   });
   el("room-copy-code").addEventListener("click", () => copy(latest.room?.code, true));
@@ -397,22 +531,33 @@ window.TableRoomUI = (() => {
     const held = event.target.closest("button[data-release]");
     if (held) confirmRelease(Number(held.dataset.release));
   });
-  window.addEventListener("online", draw);
+  window.addEventListener("online", () => {
+    if (active && !latest.room && !operation) refreshEntry();
+    else draw();
+  });
   window.addEventListener("offline", draw);
+  window.addEventListener("storage", () => {
+    if (active && !latest.room && entryMode() === "join" && serverCode.test(enteredCode())) {
+      if (Boolean(savedRoom(enteredCode())) !== (el("room-submit").dataset.action === "resume")) refreshEntry();
+    } else if (!active && !latest.room && !el("setup").hidden) updateContinueButton();
+  });
   if (typeof TableCards !== "undefined") el("room-deck").append(TableCards.back(), face({id:"friends-ace",suit:0,rank:14}));
   rooms?.on(receive);
   updateInviteLabel();
-  // Open the invitation form on the first visit. A reload of a saved table
-  // still lands in the lobby with the explicit Continue button.
+  // An invitation points to one specific table, even when other tables are saved.
   const invited = invitation();
-  if (invited && savedRoom()?.code !== invited) open(invited);
+  if (invited && (serverCode.test(invited) || !savedRoom(invited))) open(invited);
   else if (!invited && new URL(location.href).searchParams.get("friends") === "1") open();
   window.addEventListener("pageshow", event => {
-    if (event.persisted && active) home(true);
+    if (!event.persisted) return;
+    if (latest.room?.spectator) viewer.render(latest);
+    else if (active && !latest.room) { showPanel(); refreshEntry(); }
+    else if (active && latest.room?.server) { showPanel(); draw(); }
+    else if (active) home(true);
   });
   function resumeSaved(code) {
     open(code);
-    resume();
+    resume(code);
   }
   return {leave, resumeTarget, resumeSaved, enteredSolo};
 })();
