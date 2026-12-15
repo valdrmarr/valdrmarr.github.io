@@ -56,7 +56,7 @@ window.TableRooms = ((legacy) => {
     const link = new URL(native ? "https://iron-joker-playtest.vesternblack.workers.dev/" : location.href);
     link.search = ""; link.hash = "";
     link.searchParams.set("room", code);
-    link.searchParams.set("v", "0.6.0");
+    link.searchParams.set("v", "0.6.1");
     return link.href;
   }
   function random(bytes) {

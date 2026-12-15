@@ -21,29 +21,32 @@ try {
   }
 } catch { /* Playback also works without storage or preload. */ }
 </script>
-<script src="motion-settings.js?v=0.6.0"></script>
+<script src="motion-settings.js?v=0.6.1"></script>
 <meta name="robots" content="noindex,nofollow">
-<title>Ирон Джокер · Тест 0.6.0</title>
-<link rel="stylesheet" href="fonts.css?v=0.6.0">
-<link rel="stylesheet" href="table.css?v=0.6.0">
-<link rel="stylesheet" href="cards.css?v=0.6.0">
-<link rel="stylesheet" href="mode.css?v=0.6.0">
-<link rel="stylesheet" href="score-sheet.css?v=0.6.0">
-<link rel="stylesheet" href="motion.css?v=0.6.0">
-<link rel="stylesheet" href="rooms.css?v=0.6.0">
-<link rel="stylesheet" href="trump.css?v=0.6.0">
-<link rel="stylesheet" href="declarations.css?v=0.6.0">
-<link rel="stylesheet" href="table-options.css?v=0.6.0">
-<link rel="stylesheet" href="avatars.css?v=0.6.0">
-<link rel="stylesheet" href="reactions.css?v=0.6.0">
-<link rel="stylesheet" href="responsive.css?v=0.6.0">
-<link rel="stylesheet" href="orders.css?v=0.6.0">
-<link rel="stylesheet" href="hold.css?v=0.6.0">
-<link rel="stylesheet" href="turns.css?v=0.6.0">
-<link rel="stylesheet" href="rematch.css?v=0.6.0">
-<link rel="stylesheet" href="score-export.css?v=0.6.0">
-<link rel="stylesheet" href="watch.css?v=0.6.0">
-<script src="viewport.js?v=0.6.0"></script>
+<title>Ирон Джокер · Тест 0.6.1</title>
+<link rel="stylesheet" href="fonts.css?v=0.6.1">
+<link rel="stylesheet" href="table.css?v=0.6.1">
+<link rel="stylesheet" href="cards.css?v=0.6.1">
+<link rel="stylesheet" href="mode.css?v=0.6.1">
+<link rel="stylesheet" href="score-sheet.css?v=0.6.1">
+<link rel="stylesheet" href="motion.css?v=0.6.1">
+<link rel="stylesheet" href="rooms.css?v=0.6.1">
+<link rel="stylesheet" href="trump.css?v=0.6.1">
+<link rel="stylesheet" href="declarations.css?v=0.6.1">
+<link rel="stylesheet" href="table-options.css?v=0.6.1">
+<link rel="stylesheet" href="avatars.css?v=0.6.1">
+<link rel="stylesheet" href="reactions.css?v=0.6.1">
+<link rel="stylesheet" href="responsive.css?v=0.6.1">
+<link rel="stylesheet" href="orders.css?v=0.6.1">
+<link rel="stylesheet" href="hold.css?v=0.6.1">
+<link rel="stylesheet" href="turns.css?v=0.6.1">
+<link rel="stylesheet" href="rematch.css?v=0.6.1">
+<link rel="stylesheet" href="score-export.css?v=0.6.1">
+<link rel="stylesheet" href="watch.css?v=0.6.1">
+<link rel="stylesheet" href="orientation.css?v=0.6.1">
+<link rel="stylesheet" href="landscape-screens.css?v=0.6.1">
+<link rel="stylesheet" href="landscape-table.css?v=0.6.1">
+<script src="viewport.js?v=0.6.1"></script>
 </head>
 <body>
 <template id="turn-light">
@@ -99,7 +102,7 @@ try {
   <div class="lobby-content">
     <div class="eyebrow"><span class="lit-dot"></span> Игра с ботами</div>
     <h1 id="setup-title">Ирон Джокер</h1>
-    <p class="lobby-format">Тест · 0.6.0</p>
+    <p class="lobby-format">Тест · 0.6.1</p>
     <div class="match-facts"><span><b>4</b> игрока</span><span><b>20</b> раздач</span><span>по <b>9</b> карт</span></div>
     <div class="room-field solo-name player-profile">
         <button type="button" class="avatar-choice" data-choose-avatar aria-label="Выбрать аватар" aria-haspopup="dialog" aria-controls="avatar-catalog">
@@ -127,11 +130,21 @@ try {
         <label class="table-preference motion-setting">Анимация карт
           <select data-motion-choice><option value="full">Плавная</option><option value="reduced">Упрощенная</option></select>
         </label>
+        <div class="orientation-setting">
+          <span>Ориентация экрана</span>
+          <div class="orientation-modes" role="group" aria-label="Ориентация экрана">
+            <button type="button" data-orientation-choice="auto" aria-pressed="true" aria-label="Автоповорот"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10a9 9 0 0 1 16-3l1 2m.5-5v5h-5M21 14a9 9 0 0 1-16 3l-1-2m-.5 5v-5h5"/></svg>Авто</button>
+            <button type="button" data-orientation-choice="portrait" aria-pressed="false" aria-label="Портретный, вертикальный"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5.5" y="2" width="13" height="20" rx="3"/><path d="M10 19h4"/></svg>Портретный</button>
+            <button type="button" data-orientation-choice="landscape" aria-pressed="false" aria-label="Ландшафтный, горизонтальный"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="5.5" width="20" height="13" rx="3"/><path d="M19 10v4"/></svg>Ландшафтный</button>
+          </div>
+          <div class="orientation-note" role="status" hidden></div>
+          <button type="button" class="orientation-full" hidden>Открыть на весь экран</button>
+        </div>
         <label class="table-preference"><input type="checkbox" data-card-hints> Подсвечивать доступные карты</label>
       </div></div>
     </details>
     <div class="lobby-cta"><button type="button" id="start" class="gold-button">Новая игра <svg><use href="#i-arrow"/></svg></button><button type="button" id="continue" class="continue" hidden>Продолжить игру</button>
-      <a id="friends-open" href="./?v=0.6.0&amp;friends=1"><svg aria-hidden="true"><use href="#i-friends"/></svg><span id="friends-label">Играть с друзьями</span></a>
+      <a id="friends-open" href="./?v=0.6.1&amp;friends=1"><svg aria-hidden="true"><use href="#i-friends"/></svg><span id="friends-label">Играть с друзьями</span></a>
     </div>
   </div>
 </section>
@@ -280,6 +293,16 @@ try {
 <label class="table-preference motion-setting">Анимация карт
   <select data-motion-choice><option value="full">Плавная</option><option value="reduced">Упрощенная</option></select>
 </label>
+<div class="orientation-setting">
+  <span>Ориентация экрана</span>
+  <div class="orientation-modes" role="group" aria-label="Ориентация экрана">
+    <button type="button" data-orientation-choice="auto" aria-pressed="true" aria-label="Автоповорот"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10a9 9 0 0 1 16-3l1 2m.5-5v5h-5M21 14a9 9 0 0 1-16 3l-1-2m-.5 5v-5h5"/></svg>Авто</button>
+    <button type="button" data-orientation-choice="portrait" aria-pressed="false" aria-label="Портретный, вертикальный"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5.5" y="2" width="13" height="20" rx="3"/><path d="M10 19h4"/></svg>Портретный</button>
+    <button type="button" data-orientation-choice="landscape" aria-pressed="false" aria-label="Ландшафтный, горизонтальный"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="5.5" width="20" height="13" rx="3"/><path d="M19 10v4"/></svg>Ландшафтный</button>
+  </div>
+  <div class="orientation-note" role="status" hidden></div>
+  <button type="button" class="orientation-full" hidden>Открыть на весь экран</button>
+</div>
 <label class="table-preference"><input type="checkbox" data-card-hints> Подсвечивать доступные карты</label>
 <label class="table-preference"><input id="music-enabled" type="checkbox" checked data-track="audio/bistro-swing.mp3"> Джаз в лобби и за столом</label>
 </div>
@@ -347,24 +370,25 @@ try {
   </div>
 </dialog>
 <dialog id="last-dialog" aria-labelledby="last-title"><div class="modal-head"><h2 id="last-title">Последняя взятка</h2><button class="close" type="button" data-close aria-label="Закрыть последнюю взятку"><svg><use href="#i-close"/></svg></button></div><div id="last-cards"></div><p id="last-winner"></p></dialog>
-<script src="card-suits.js?v=0.6.0"></script>
-<script src="engine.js?v=0.6.0"></script>
-<script src="net-game.js?v=0.6.0"></script>
-<script data-relay="https://iron-joker-playtest.vesternblack.workers.dev" src="rooms.js?v=0.6.0"></script>
-<script src="server-rooms.js?v=0.6.0"></script>
-<script src="back-art.js?v=0.6.0"></script>
-<script src="cards.js?v=0.6.0"></script>
-<script src="foley.js?v=0.6.0"></script>
-<script src="feedback.js?v=0.6.0"></script>
-<script src="motion.js?v=0.6.0"></script>
-<script src="mode.js?v=0.6.0"></script>
-<script src="score-sheet.js?v=0.6.0"></script>
-<script src="table-options.js?v=0.6.0"></script>
-<script src="avatars.js?v=0.6.0"></script>
-<script src="app.js?v=0.6.0"></script>
-<script src="score-export.js?v=0.6.0"></script>
-<script src="watch.js?v=0.6.0"></script>
-<script src="rooms-ui.js?v=0.6.0"></script>
-<script src="reactions.js?v=0.6.0"></script>
+<script src="card-suits.js?v=0.6.1"></script>
+<script src="engine.js?v=0.6.1"></script>
+<script src="net-game.js?v=0.6.1"></script>
+<script data-relay="https://iron-joker-playtest.vesternblack.workers.dev" src="rooms.js?v=0.6.1"></script>
+<script src="server-rooms.js?v=0.6.1"></script>
+<script src="back-art.js?v=0.6.1"></script>
+<script src="cards.js?v=0.6.1"></script>
+<script src="foley.js?v=0.6.1"></script>
+<script src="feedback.js?v=0.6.1"></script>
+<script src="motion.js?v=0.6.1"></script>
+<script src="mode.js?v=0.6.1"></script>
+<script src="score-sheet.js?v=0.6.1"></script>
+<script src="table-options.js?v=0.6.1"></script>
+<script src="avatars.js?v=0.6.1"></script>
+<script src="app.js?v=0.6.1"></script>
+<script src="score-export.js?v=0.6.1"></script>
+<script src="watch.js?v=0.6.1"></script>
+<script src="rooms-ui.js?v=0.6.1"></script>
+<script src="reactions.js?v=0.6.1"></script>
+<script src="orientation.js?v=0.6.1"></script>
 </body>
 </html>

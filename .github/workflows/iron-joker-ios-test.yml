@@ -1,0 +1,41 @@
+name: Ирон Джокер · iPhone Simulator
+on:
+  push:
+    branches:
+      - mobile/ios-0.6.1
+      - mobile/android-0.6.1
+    paths:
+      - mobile/ios-beta/**
+      - iron-joker/**
+      - .github/workflows/iron-joker-ios-test.yml
+permissions:
+  contents: read
+jobs:
+  verify:
+    name: iPhone • compile, rotate, restore, connect
+    runs-on: macos-26
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: mobile/ios-beta
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Prepare offline game and native project
+        run: |
+          npm install --ignore-scripts --no-audit --no-fund
+          npm run ios:prepare
+      - name: Build and verify on disposable simulator
+        run: npm run ios:simulator
+      - name: Save simulator build and test screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: iron-joker-iphone-simulator
+          path: mobile/ios-beta/out/
+          if-no-files-found: warn
+          retention-days: 14

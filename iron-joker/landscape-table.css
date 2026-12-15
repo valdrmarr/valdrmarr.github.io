@@ -1,0 +1,184 @@
+/* Horizontal phone and tablet table. The navigation sits on the felt,
+   leaving its full height available for cards. No rotation transforms on
+   the root, so touches and flight paths share the same coordinates. */
+@media (orientation: landscape) and (min-aspect-ratio: 6/5) and (max-height: 900px) {
+  body[data-screen="game"] {
+    --edge: clamp(6px, 1.5vw, 22px);
+    --foot: 0px;
+    --gutter: 0px;
+    --header: 0px;
+    --play-height: var(--usable-height);
+    --nav-target: clamp(36px, 10.4vh, 46px);
+    --rail: clamp(39px, 10vh, 54px);
+    background-color: #0e201b;
+  }
+  body[data-screen="game"] main {
+    position: relative;
+    width: 100%;
+    max-width: 1540px;
+  }
+  body[data-screen="game"] .top {
+    position: absolute;
+    z-index: 18;
+    top: calc(var(--safe-top) + 7px);
+    left: calc(var(--safe-left) + var(--edge));
+    height: auto;
+  }
+  body[data-screen="game"] .top .brand { display: none; }
+  body[data-screen="game"] .top .nav-group {
+    gap: 0; padding: 0; border-radius: 14px;
+    background: #0a1714c4; border-color: #d3b47640;
+  }
+  body[data-screen="game"] .top .nav-button {
+    width: var(--nav-target); min-width: 0; height: var(--nav-target);
+    padding: 0; min-height: 0; justify-content: center;
+  }
+  body[data-screen="game"] .top .nav-button span {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  }
+  body[data-screen="game"] .game-shell {
+    height: var(--play-height); border-radius: 0; border: 0;
+  }
+  #game .status-dock {
+    height: var(--rail); padding: 2px var(--edge);
+    background: linear-gradient(90deg, #0b1816, #12221e 64%, #091612);
+  }
+  #game .felt-body {
+    --u: var(--felt-unit, 1cqh);
+    --face-width: clamp(36px, 8.3vw, 107px);
+    --hand-width: min(calc(var(--usable-width) * .129), 150px);
+    --avatar-width: clamp(36px, 7.3vw, 82px);
+    --hand-pad: 5px;
+    --hand-space: min(calc(var(--usable-width) * .709), 1020px);
+    --hand-bottom: calc(-7 * var(--u));
+    --hand-card: min(var(--hand-width), calc(27 * var(--u)));
+    --face: min(var(--face-width), calc(20 * var(--u)));
+    --avatar: min(var(--avatar-width), calc(16 * var(--u)));
+    --field-center: calc(42 * var(--u));
+    background-image: radial-gradient(ellipse at 50% 45%,#25504447,transparent 58%),var(--felt);
+  }
+  #game .felt-body::before { inset: 5% 3.7% 3%; border-radius: 38% / 49%; }
+  #game .table-info {
+    left: calc(var(--edge) + 3 * var(--nav-target) + 14px);
+    top: 8px; max-width: 21%;
+    grid-template-columns: max-content max-content;
+    align-items: center; gap: 2px 6px;
+  }
+  #game .table-info .round-heading {
+    grid-column: 1 / -1; grid-row: 2; min-width: 0; gap: 2px;
+  }
+  #game #round {
+    font-size: clamp(.93rem, 2.45vw, 1.52rem);
+    line-height: 1.02; max-width: 18vw;
+  }
+  #game .set-number,#game #round-count {
+    font: 520 clamp(.58rem,1.22vw,.74rem)/1.2 var(--ui);
+    color: #cec1a3; letter-spacing: 0; text-transform: none;
+  }
+  #game #round-count { grid-area: 1 / 2; }
+  #game #set-help { flex: none; height: 23px; width: 23px; }
+  #game #suit-track { grid-column: 1/-1; margin: 0; }
+  #game .rotation-suit { min-height: 16px; min-width: 18px; }
+  #game #trump { top: 8px; right: var(--edge); }
+  #game #seats, #game .table-stamp {
+    --trick-y: var(--field-center);
+    --trick-aim: var(--field-center);
+  }
+  #game .seat[data-seat="2"] .identity {
+    top: max(7px, calc(var(--u) * 2.3)); left: 50%; transform: translateX(-50%);
+    flex-direction: row; gap: 8px;
+  }
+  #game .seat[data-seat="2"] .plaque { align-items: flex-start; margin: 0; }
+  #game .seat[data-seat="2"] .dealer-chip { left: calc(var(--avatar) - 9px); top: -4px; }
+  #game .seat[data-seat="1"] { --px: 10.9%; --py: 42%; }
+  #game .seat[data-seat="3"] { --px: 89.1%; --py: 42%; }
+  #game .seat[data-seat="0"] .identity {
+    --avatar: min(calc(var(--avatar-width) * 1.16), calc(var(--u) * 17));
+    top: auto; bottom: max(6px, calc(var(--u) * 2.2)); left: 7.6%;
+    transform: translateX(-50%); flex-direction: column; gap: 3px;
+  }
+  #game .seat[data-seat="0"] .plaque { align-items: center; margin: 0; }
+  #game .seat[data-seat="0"] .dealer-chip { left: calc(50% + var(--avatar)*.3); top: -3px; }
+  #game .plaque strong {
+    max-width: min(13vw, 160px); text-overflow: ellipsis;
+    overflow: hidden; white-space: nowrap;
+    font-size: clamp(.96rem,2.1vw,1.35rem);
+  }
+  #game .plaque small.order-stats { gap: .48em; font-size: clamp(.67rem,1.38vw,.86rem); }
+  #game .seat[data-seat="0"] .order-stats,
+  #game .seat[data-seat="1"] .order-stats,
+  #game .seat[data-seat="3"] .order-stats { display: flex; flex-direction: row; }
+  #game .back-fan { --card-width: clamp(15px,calc(var(--u) * 5.7),30px); }
+  #game .seat[data-seat="2"] .back-fan { top: 14%; margin-left: 9px; }
+  #game .seat[data-seat="1"] .back-fan,
+  #game .seat[data-seat="3"] .back-fan { top: 20%; }
+  #game .seat[data-seat="1"] .back-fan { transform: rotate(81deg); }
+  #game .seat[data-seat="3"] .back-fan { transform: rotate(-81deg); }
+  #game #player-hand { width: var(--hand-space); max-width: none; }
+  #game #hand .card + .card {
+    margin-left: calc(-1 * var(--hand-card) + min(var(--hand-card)*.81,(var(--hand-space) - var(--hand-card) - 14px) / var(--intervals)));
+  }
+  #game .table-tools {
+    right: var(--edge); bottom: max(7px,calc(3 * var(--u)));
+    flex-direction: column; gap: 5px; width: min(11.6%, 96px);
+  }
+  #game .table-tools button {
+    justify-content: center; gap: 4px; width: 100%;
+    height: clamp(35px, 10vh, 48px); min-width: 0; min-height: 0;
+    padding: 3px; border-radius: 10px;
+  }
+  #game .table-tools #last-open span { display: inline; }
+  #game .table-tools #sheet-open span { display: none; }
+  #game #decision[data-panel] {
+    --step: clamp(32px, calc(11.7 * var(--u)), 56px);
+    --rim: clamp(6px,calc(2.2 * var(--u)),14px);
+    top: var(--field-center);
+    max-height: calc(49 * var(--u)); width: min(52%, 430px);
+  }
+  #game #decision[data-panel="bid"] .decision-head {
+    display: flex; align-items: center; justify-content: center;
+    gap: 10px; min-height: 22px;
+  }
+  #game #decision[data-panel="bid"] #decision-title { float: none; width: 19%; flex: none; }
+  #game #decision[data-panel="bid"] #decision-title::before,
+  #game #decision[data-panel="bid"] #decision-title::after { display: none; }
+  #game #decision[data-panel="bid"] .bid-script { height: clamp(22px,6.8vh,38px); max-width: 100%; }
+  #game #decision[data-panel="bid"] #decision-hint {
+    margin: 0; padding: 0; min-height: 0; font-size: clamp(.72rem,1.55vw,.9rem);
+    overflow-wrap: anywhere;
+  }
+  #game #decision[data-panel="bid"] #actions { margin-top: 4px; }
+  #game #indicator { --open-center: var(--field-center); }
+  #game #team-hud { padding-block: 3px; }
+}
+@media (orientation: landscape) and (max-height: 530px) and (min-aspect-ratio:6/5) {
+  #game #decision[data-panel="joker"] #decision-title { display: none; }
+  #game #decision[data-panel="joker"] #actions[data-call="lead"] {
+    display: grid; grid-template-columns: minmax(0, 1fr) 22%; gap: 4px 7px;
+  }
+  #game #decision #actions[data-call="lead"] .suit-row { grid-column: 1; }
+  #game #decision #actions[data-call="lead"] :is(.undo,.option) {
+    grid-area: 1 / 2; align-self: stretch; padding: 2px 3px; font-size: .73rem;
+    line-height: 1.12; white-space: normal;
+  }
+  #game #decision #actions[data-call="lead"] .undo { grid-row: 1 / 3; }
+  #game #decision #actions[data-call="lead"] .option ~ .undo { grid-row: 2; }
+  #game #decision[data-panel="joker"] #actions { margin-top: 2px; }
+  #game #decision[data-panel="joker"] #decision-hint { margin: 0; }
+}
+@media (orientation: landscape) and (max-width: 780px) {
+  #game .table-tools #last-open span { display: none; }
+  #game .plaque small.order-stats { font-size: .625rem; gap: .36em; }
+  #game .seat[data-seat="0"] .order-stats { display: grid; gap: 0; }
+  #game .seat[data-seat="0"] .identity { gap: 2px; bottom: 4px; }
+  #game .seat[data-seat="1"] .back-fan,
+  #game .seat[data-seat="3"] .back-fan { display: none; }
+}
+@media (orientation: landscape) and (max-width: 690px) {
+  #game .table-info { left: var(--edge); top: 51px; gap: 1px 5px; }
+  #game #round { font-size: .82rem; max-width: 16.8vw; }
+  #game .seat[data-seat="1"], #game .seat[data-seat="3"] { --py: 50%; }
+  #game .seat[data-seat="2"] .back-fan { margin-left: 3px; }
+  #game .rotation-suit { font-size: .7rem; min-width: 14px; min-height: 13px; }
+  #game #suit-track { gap: 2px; }
+}
