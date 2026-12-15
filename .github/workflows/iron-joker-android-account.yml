@@ -1,0 +1,44 @@
+name: Ирон Джокер · Android account integration
+on:
+  push:
+    branches:
+      - qa/android-live-064-*
+    paths:
+      - qa/android-profile-live.py
+      - .github/workflows/iron-joker-android-account.yml
+permissions:
+  contents: read
+jobs:
+  account:
+    name: Verify the public APK and one disposable profile on Android 15
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Download the publicly released APK without authentication
+        run: |
+          set -euo pipefail
+          file=Iron-Joker-0.6.4-beta.apk
+          curl --silent --show-error --fail --location --retry 3 --max-time 90 --proto '=https' \
+            -o "$file" "https://github.com/valdrmarr/valdrmarr.github.io/releases/download/android-v0.6.4-beta.1/$file"
+          echo "d2fbf165e08257e1e658d60c6487c4b2449984ab06b8e94a5f236defd772d83e  $file" | sha256sum --check
+          test -c /dev/kvm
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+      - name: Test login, persistence, synchronization, deletion and revocation without screenshots
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          cores: 2
+          disable-animations: true
+          ram-size: 3072M
+          heap-size: 256M
+          emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu lavapipe -camera-back none -camera-front none
+          script: |
+            adb shell wm size 1080x1920
+            adb shell wm density 360
+            python3 -I -B qa/android-profile-live.py
