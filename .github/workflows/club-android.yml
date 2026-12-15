@@ -71,8 +71,18 @@ jobs:
               shell('settings','put','system','user_rotation',value)
               time.sleep(8)
           def keyboard():
-              state=shell('dumpsys','input_method')
-              return any(flag in state for flag in ('mInputShown=true','mIsInputViewShown=true'))
+              # dumpsys input_method includes IME history. Inspect the active display's
+              # InsetsState and confirm the keyboard window is actually on screen.
+              display=shell('dumpsys','window','displays')
+              lines=[line.strip() for line in display.splitlines() if re.search(r'\b(?:mType|type)=ime\b',line) and re.search(r'(?:mVisible|visible)=',line)]
+              if lines:
+                  visible=bool(re.search(r'(?:mVisible|visible)=true',lines[0]))
+                  print('IME visible:',visible,flush=True)
+                  return visible
+              win=shell('dumpsys','window','windows')
+              ime=[block for block in re.split(r'Window #\d+ Window',win) if 'InputMethod}' in block[:150]]
+              if ime: return any('isOnScreen=true' in block for block in ime)
+              raise RuntimeError('No current IME state')
           def screen(name,expected,landscape=False):
               for _ in range(4):
                   view=nodes()
@@ -82,7 +92,7 @@ jobs:
               else:
                   raise RuntimeError('Expected UI missing for '+name)
               healthy(pid)
-              assert not keyboard(), 'Keyboard still visible'
+              is_up=keyboard()
               shell('screencap','-p','/data/local/tmp/screen.png')
               data = adb('exec-out','cat','/data/local/tmp/screen.png')
               assert data.startswith(b'\x89PNG\r\n\x1a\n') and len(data)>4000, 'Invalid screenshot'
@@ -90,6 +100,7 @@ jobs:
               assert size==((1280,720) if landscape else (720,1280)), 'Unexpected display size or rotation'
               Path('screenshots',name+'.png').write_bytes(data)
               print(name, size, len(data), 'bytes', flush=True)
+              assert not is_up, 'Visible keyboard overlays '+name
           def nodes():
               xml = adb('exec-out','uiautomator','dump','/dev/tty',timeout=25).decode('utf-8','replace')
               start,end=xml.find('<hierarchy'),xml.rfind('</hierarchy>')
