@@ -20,13 +20,20 @@ function cap(command) {
 }
 
 if (config.webDir !== 'www' || config.appId !== 'io.github.valdrmarr.ironjoker' ||
-    config.server.hostname !== 'localhost' || config.server.androidScheme !== 'https' || config.server.url) {
+    config.server.hostname !== 'localhost' || config.server.androidScheme !== 'https' || config.server.url ||
+    config.server.cleartext !== false || config.server.allowNavigation?.length ||
+    config.android.allowMixedContent !== false || config.android.webContentsDebuggingEnabled !== false) {
   throw new Error('Unexpected game origin or package name');
 }
+// No child frame may use a legacy WebView bridge. The game is bundled
+// locally. Only the shared rooms / profiles server is needed for online play.
+const policy = "base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'; connect-src 'self' https://iron-joker-playtest.vesternblack.workers.dev wss://iron-joker-playtest.vesternblack.workers.dev";
 const index = readFileSync(join(game, 'index.html'), 'utf8')
+  .replace('<head>', '<head>\n<meta http-equiv="Content-Security-Policy" content="' + policy + '">')
   .replaceAll('data-relay="same-origin"', 'data-relay="https://iron-joker-playtest.vesternblack.workers.dev"');
-if (!/^\d+\.\d+\.\d+$/.test(version) || !index.includes('engine.js?v=' + version) ||
-    !index.includes('https://iron-joker-playtest.vesternblack.workers.dev')) {
+if (!/^\d+\.\d+\.\d+$/.test(version) || !index.includes('engine.js?v=' + version) || !index.includes(policy) ||
+    !index.includes('profile.js?v=' + version) || !index.includes('profile.css?v=' + version) ||
+    !index.includes('data-relay="https://iron-joker-playtest.vesternblack.workers.dev"')) {
   throw new Error('Android and web versions must agree and the relay must use its public HTTPS origin');
 }
 const [major,minor,patch] = version.split('.').map(Number);
@@ -43,6 +50,10 @@ writeFileSync(responsive,readFileSync(responsive,'utf8').replace(
 if (!existsSync(android)) cap('add');
 cap('sync');
 
+const target = process.env.IRON_JOKER_TARGET || 'preview';
+if (!['play','preview'].includes(target)) throw new Error('Invalid application target');
+if (target === 'play' && process.env.BETA_STORE) throw new Error('Refusing to sign Play application with preview credentials');
+const packageId = target === 'play' ? config.appId : config.appId + '.preview';
 const customGradle = 'iron-joker.gradle';
 const build = join(app, 'build.gradle');
 const apply = "apply from: '" + customGradle + "'";
@@ -50,7 +61,7 @@ const original = readFileSync(build, 'utf8');
 if (!original.includes(apply)) writeFileSync(build, original.trimEnd() + '\n' + apply + '\n');
 writeFileSync(join(app, customGradle), `android {
     defaultConfig {
-        applicationId "io.github.valdrmarr.ironjoker.beta"
+        applicationId "${packageId}"
         versionName "${version}"
         versionCode ${versionCode}
     }
@@ -70,7 +81,7 @@ writeFileSync(join(app, customGradle), `android {
         }
         release {
             debuggable false
-            if (System.getenv("BETA_STORE")) signingConfig signingConfigs.preview
+            ${target === 'preview' ? 'if (System.getenv("BETA_STORE")) signingConfig signingConfigs.preview' : '// Play upload signing is isolated from compilation.'}
         }
     }
     testBuildType "release"
@@ -79,10 +90,19 @@ writeFileSync(join(app, customGradle), `android {
 
 const main = join(app, 'src', 'main');
 cpSync(join(root,'android-res'), join(main,'res'), {recursive:true});
+const labels = join(main, 'res', 'values', 'strings.xml');
+const label = config.appName + (target === 'preview' ? ' β' : '');
+const strings = readFileSync(labels, 'utf8').replace(
+  /(<string name="(?:app_name|title_activity_main)">)[^<]*(<\/string>)/g,
+  (_, start, end) => start + label + end
+);
+if (!strings.includes('<string name="app_name">' + label + '</string>')) throw new Error('Missing application label');
+writeFileSync(labels, strings);
 const pkg = config.appId.split('.');
 const java = join(main, 'java', ...pkg);
 if (!existsSync(join(java,'MainActivity.java'))) throw new Error('Unexpected Android namespace');
 cpSync(join(root, 'MainActivity.java'), join(java, 'MainActivity.java'));
+cpSync(join(root, 'TableOrientationPlugin.java'), join(java, 'TableOrientationPlugin.java'));
 const tests = join(app, 'src', 'androidTest', 'java', ...pkg);
 mkdirSync(tests, {recursive:true});
 cpSync(join(root,'GameSmoke.java'), join(tests,'GameSmoke.java'));
@@ -92,6 +112,13 @@ let xml = readFileSync(file, 'utf8')
   .replace('android:allowBackup="true"', 'android:allowBackup="false" android:usesCleartextTraffic="false"')
   .replace('android:icon="@mipmap/ic_launcher"', 'android:icon="@drawable/iron_joker_icon"')
   .replace('android:roundIcon="@mipmap/ic_launcher_round"', 'android:roundIcon="@drawable/iron_joker_icon"');
+if (!xml.includes('android:appCategory=')) {
+  xml = xml.replace('<application', '<application android:appCategory="game"');
+}
+const changes = xml.match(/android:configChanges="([^"]+)"/)?.[1].split('|') ?? [];
+if (!changes.includes('orientation') || !changes.includes('screenSize')) {
+  throw new Error('Activity must keep its WebView alive on rotation');
+}
 if (!xml.includes('android.permission.ACCESS_NETWORK_STATE')) {
   xml = xml.replace('</manifest>','    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />\n</manifest>');
 }
@@ -116,7 +143,7 @@ if (!xml.includes('android:scheme="ironjoker"')) {
             </intent-filter>
         </activity>`);
 }
-for(const token of ['android:allowBackup="false"','android:usesCleartextTraffic="false"','android:icon="@drawable/iron_joker_icon"','android:scheme="ironjoker"']) {
+for(const token of ['android:appCategory="game"','android:allowBackup="false"','android:usesCleartextTraffic="false"','android:icon="@drawable/iron_joker_icon"','android:scheme="ironjoker"']) {
   if(!xml.includes(token)) throw new Error('Unexpected Android manifest, missing ' + token);
 }
 writeFileSync(file, xml);
