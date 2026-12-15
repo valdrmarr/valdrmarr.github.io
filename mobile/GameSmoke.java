@@ -11,7 +11,11 @@ import android.os.SystemClock;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
-import androidx.test.platform.app.InstrumentationRegistry;
+import android.util.Log;
+import android.view.PixelCopy;
+import android.view.View;
+import android.os.Handler;
+import android.os.Looper;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -74,6 +78,7 @@ public class GameSmoke {
         } else {
             assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, config[0]);
         }
+        Log.i("JokerTest", "Ready in " + mode);
         System.out.println("Verified native orientation " + mode + " " + evaluate(app, "[innerWidth,innerHeight]"));
     }
 
@@ -96,8 +101,19 @@ public class GameSmoke {
     private void offlineScreenshot(ActivityScenario<MainActivity> app, String name) throws Exception {
         assertEquals("true", evaluate(app, "document.body.dataset.screen==='game' && !new URL(location).searchParams.has('room')"));
         SystemClock.sleep(850);
-        Bitmap screenshot = InstrumentationRegistry.getInstrumentation().getUiAutomation().takeScreenshot();
-        assertNotNull(screenshot);
+        // Copy the app window only. This avoids starting a separate UI
+        // automation service and excludes Android's system overlays.
+        Log.i("JokerTest", "Capturing " + name);
+        LinkedBlockingQueue<Integer> copied = new LinkedBlockingQueue<>();
+        Bitmap[] shot = new Bitmap[1];
+        app.onActivity(activity -> {
+            View window = activity.getWindow().getDecorView();
+            shot[0] = Bitmap.createBitmap(window.getWidth(), window.getHeight(), Bitmap.Config.ARGB_8888);
+            PixelCopy.request(activity.getWindow(), shot[0], result -> copied.offer(result),
+                new Handler(Looper.getMainLooper()));
+        });
+        assertEquals(Integer.valueOf(PixelCopy.SUCCESS), copied.poll(10, TimeUnit.SECONDS));
+        Bitmap screenshot = shot[0];
         Context context = ApplicationProvider.getApplicationContext();
         File directory = context.getExternalFilesDir(null);
         assertNotNull(directory);
@@ -122,12 +138,14 @@ public class GameSmoke {
             waitFor(app, "localStorage.getItem('iron-joker.nickname')==='Mir'");
             waitFor(app, "document.querySelector('#decision[data-panel=bid] .bid-option:enabled')");
             offlineScreenshot(app, "landscape-bid");
+            Log.i("JokerTest", "Bid ready");
             evaluate(app, "document.querySelector('#decision[data-panel=bid] .bid-option:enabled').click()");
             waitFor(app, PLAYABLE);
             Context context = ApplicationProvider.getApplicationContext();
             assertTrue(context.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit()
                 .putString("offline-hand", evaluate(app, HAND)).commit());
             offlineScreenshot(app, "landscape-table");
+            Log.i("JokerTest", "Offline hand ready");
         }
     }
 

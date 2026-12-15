@@ -88,7 +88,7 @@ jobs:
   smoke:
     name: Install, rotate display, play offline, restore and rejoin
     needs: build
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -108,21 +108,19 @@ jobs:
           test -c /dev/kvm
           sudo chgrp "$(id -gn)" /dev/kvm
           sudo chmod g+rw /dev/kvm
-      - name: Test with Android software rendering
+      - name: Test on Android 15 with SwiftShader
         id: first_vm
         continue-on-error: true
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
-          # Keep the Android 15 image but pin the host emulator. With 37.3.10
-          # the entire VM intermittently exited in the middle of instrumentation.
-          emulator-build: '15004761' # Android Emulator 36.4.10
           api-level: 35
           target: google_apis
           arch: x86_64
+          cores: 2
           disable-animations: true
-          ram-size: 3072M
+          ram-size: 2048M
           heap-size: 256M
-          emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu off -feature -Vulkan -camera-back none -camera-front none
+          emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader -feature -Vulkan -camera-back none -camera-front none
           script: bash mobile/test-installed.sh
       - name: Check whether the Android VM itself disconnected
         if: steps.first_vm.outcome == 'failure'
@@ -137,11 +135,12 @@ jobs:
           # the entire VM intermittently exited in the middle of instrumentation.
           emulator-build: '15004761' # Android Emulator 36.4.10
           avd-name: fallback
-          api-level: 35
+          api-level: 34
           target: google_apis
           arch: x86_64
+          cores: 2
           disable-animations: true
-          ram-size: 3072M
+          ram-size: 2048M
           heap-size: 256M
           emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader -feature -Vulkan -camera-back none -camera-front none
           script: bash mobile/test-installed.sh
@@ -205,7 +204,7 @@ jobs:
 
           **Проверка сборки**
 
-          На эмуляторе Android 15 проверены установка, переключение режимов, восстановление после остановки приложения, раздача без сети и повторный вход за тестовый стол ожидания. На отдельных устройствах в многооконном режиме система может ограничить поворот.
+          На эмуляторе Android проверены установка, переключение режимов, восстановление после остановки приложения, раздача без сети и повторный вход за тестовый стол ожидания. На отдельных устройствах в многооконном режиме система может ограничить поворот.
 
           Тестовая сборка подписана временным ключом. Для следующего обновления также может потребоваться переустановка. Версия для Google Play будет выпущена отдельно.
           END

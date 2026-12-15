@@ -54,7 +54,11 @@ for check in offlineDeal afterRestart invitation stagingCreate stagingResumeAndC
   free -m
   adb shell head -n 5 /proc/meminfo
   adb shell am force-stop "$pkg"
+  adb logcat -v brief -T 1 -s JokerTest:I '*:S' &
+  trace_job=$!
   adb shell am instrument -w -e class "io.github.valdrmarr.ironjoker.GameSmoke#$check" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/$check.out"
+  kill "$trace_job" 2>/dev/null || true
+  wait "$trace_job" || true
   grep -q '^OK (1 test)' "$RUNNER_TEMP/$check.out"
   if [[ "$check" == afterRestart ]]; then
     mkdir -p offline-screens
