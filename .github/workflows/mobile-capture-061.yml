@@ -1,0 +1,26 @@
+name: Check the release table in mobile Chrome
+on:
+  push:
+    branches: ['qa/phone-chrome-061-*']
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          npm install --prefix capture --ignore-scripts --no-save --no-audit --no-fund playwright@1.56.1
+          mkdir shots
+          python3 -m http.server 8080 --bind 127.0.0.1 --directory iron-joker >/dev/null 2>&1 &
+          sleep 1
+          node capture/mobile-table.cjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mobile-table
+          path: shots/
+          if-no-files-found: error
+          retention-days: 7
