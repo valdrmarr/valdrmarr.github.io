@@ -1,6 +1,6 @@
 /* The club owns the lobby. Preserve the old layout for the native fan animation. */
 #setup,body:not([data-screen]) .top,body[data-screen="lobby"] .top {visibility:hidden}
-#room-android{display:none!important}
+#room-direct{display:inline-flex;align-items:center;min-height:44px}
 #avatar-catalog .avatar-grid {grid-template-columns:repeat(5,minmax(0,1fr));gap:clamp(4px,1.3vw,10px)}
 #avatar-catalog .avatar-grid button{padding:5px}
 #avatar-catalog .avatar-grid img{width:100%;height:auto}
