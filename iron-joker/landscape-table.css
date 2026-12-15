@@ -218,6 +218,8 @@
   #game .felt-body { --avatar-width: clamp(32px, 6.3vw, 43px); }
   #game .seat[data-seat="1"], #game .seat[data-seat="3"] { --py: 48.5%; }
   #game .seat[data-seat="0"] .identity { --avatar: var(--avatar-width); }
+  #game #seats .seat[data-seat="1"] .joker-call { left: calc(50% + 9vw); max-width: 15vw; }
+  #game #seats .seat[data-seat="3"] .joker-call { right: calc(50% + 9vw); max-width: 15vw; }
   #game #seats .seat[data-seat="2"] .joker-call { max-width: 15vw; }
   #game #seats .seat[data-seat="0"] .joker-call { left: calc(50% + 12vw); max-width: 15vw; }
 }

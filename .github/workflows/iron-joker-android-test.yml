@@ -145,6 +145,10 @@ jobs:
         with:
           name: iron-joker-beta
           path: dist
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: iron-joker-offline-screens
+          path: screenshots
       - name: Publish only after the installed package passes
         env:
           GH_TOKEN: ${{ github.token }}
@@ -166,6 +170,8 @@ jobs:
           - Изменяйте ориентацию прямо за столом. Выбранный режим сохраняется после перезапуска, в горизонтальном режиме телефон можно повернуть любой стороной.
           - Для широкого экрана адаптированы игровой стол, рука, выбор заказа и экраны игры.
 
+          [Горизонтальный стол](https://github.com/valdrmarr/valdrmarr.github.io/releases/download/android-v0.6.1-beta.1/landscape-table.png) · [Заказ](https://github.com/valdrmarr/valdrmarr.github.io/releases/download/android-v0.6.1-beta.1/landscape-bid.png) · [Вертикальный стол](https://github.com/valdrmarr/valdrmarr.github.io/releases/download/android-v0.6.1-beta.1/portrait-table.png)
+
           **Как играть**
 
           - Для партии с ботами подключение к интернету не требуется.
@@ -182,6 +188,8 @@ jobs:
           printf '\nКонтрольная сумма SHA-256\n\n```text\n' >> notes.md
           cat Iron-Joker-0.6.1-beta.apk.sha256 >> notes.md
           printf '```\n' >> notes.md
+          for image in landscape-table landscape-bid portrait-table; do test -s "../screenshots/$image.png"; done
           gh release create android-v0.6.1-beta.1 --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --prerelease --title "Ирон Джокер 0.6.1 · Android beta" \
-            --notes-file notes.md Iron-Joker-0.6.1-beta.apk Iron-Joker-0.6.1-beta.apk.sha256
+            --notes-file notes.md Iron-Joker-0.6.1-beta.apk Iron-Joker-0.6.1-beta.apk.sha256 \
+            ../screenshots/landscape-table.png ../screenshots/landscape-bid.png ../screenshots/portrait-table.png
