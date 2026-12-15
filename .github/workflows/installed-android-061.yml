@@ -1,4 +1,4 @@
-name: Check Android 15 with Mesa and a second display
+name: Check the released APK against a real invitation on Android 15
 on:
   push:
     branches: ['qa/installed-061-*']
@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   smoke:
-    name: Install, rotate display, play offline, restore and rejoin
+    name: Fresh install, create one live table, force-stop, rejoin and close
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -47,15 +47,4 @@ jobs:
           script: |
             adb shell wm size 600x1280
             adb shell wm density 240
-            bash mobile/test-installed.sh
-      - name: Save synthetic offline screenshots only
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: iron-joker-offline-screens
-          path: |
-            offline-screens/landscape-bid.png
-            offline-screens/landscape-table.png
-            offline-screens/portrait-table.png
-          if-no-files-found: error
-          retention-days: 30
-
+            bash mobile/verify-live-room.sh
