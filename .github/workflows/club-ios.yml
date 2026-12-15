@@ -1,4 +1,4 @@
-name: Ирон Джокер 0.7.0 · iOS
+name: Ирон Джокер 0.7.0 · iOS device archive
 on:
   push:
     branches: ['qa/iron-joker-ios-070-421ea19']
@@ -6,8 +6,8 @@ permissions:
   contents: read
 jobs:
   ios:
-    runs-on: macos-26
-    timeout-minutes: 18
+    runs-on: macos-15
+    timeout-minutes: 26
     defaults:
       run:
         working-directory: mobile/club-ios
@@ -16,16 +16,20 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: mobile/club-ios
-      - name: Validate the project and choose an iPhone
+      - name: Validate the Xcode project
         run: |
           set -euo pipefail
           mkdir -p out
           xcodebuild -version
           python3 verify.py
-          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; devices=[d for group in json.load(sys.stdin)["devices"].values() for d in group if d["name"].startswith("iPhone")];d=max(devices,key=lambda d: ("Pro Max" in d["name"], d["name"]));print(d["udid"]);print(d["name"],file=sys.stderr)')
-          echo "DEVICE=$device" >> "$GITHUB_ENV"
-          xcrun simctl boot "$device"
+      - name: Archive the unsigned device build
+        run: |
+          set -euo pipefail
+          xcodebuild -quiet -project IronJoker.xcodeproj -scheme IronJoker -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build -archivePath "$PWD/IronJoker.xcarchive" CODE_SIGNING_ALLOWED=NO archive
+          diff -qr IronJoker/www IronJoker.xcarchive/Products/Applications/IronJoker.app/www
+          ditto -c -k --sequesterRsrc --keepParent IronJoker.xcarchive out/Iron-Joker-0.7.0-unsigned.xcarchive.zip
       - name: Build the release version for Simulator
+        if: always() && !cancelled()
         run: |
           set -euo pipefail
           xcodebuild -quiet -project IronJoker.xcodeproj -scheme IronJoker -configuration Release -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
@@ -34,6 +38,19 @@ jobs:
           codesign --force --deep --sign - "$app"
           codesign --verify --deep "$app"
           ditto -c -k --sequesterRsrc --keepParent "$app" out/Iron-Joker-0.7.0-Simulator.zip
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always() && !cancelled()
+        with:
+          name: ios-release
+          path: mobile/club-ios/out/
+          compression-level: 0
+          retention-days: 3
+      - name: Start an iPhone only after both archives have been saved
+        run: |
+          set -euo pipefail
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; devices=[d for group in json.load(sys.stdin)["devices"].values() for d in group if d["name"].startswith("iPhone")];d=max(devices,key=lambda d: ("Pro Max" in d["name"], d["name"]));print(d["udid"]);print(d["name"],file=sys.stderr)')
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
+          xcrun simctl boot "$device"
       - name: Install and reopen on iPhone
         run: |
           set -euo pipefail
@@ -42,21 +59,14 @@ jobs:
           id=io.github.valdrmarr.ironjoker
           for shot in launch restart; do
             pid=$(xcrun simctl launch "$DEVICE" "$id" | awk '{print $NF}')
-            sleep 10
+            sleep 18
             xcrun simctl io "$DEVICE" screenshot "out/iphone-$shot.png"
             ps -p "$pid" -o comm=
             xcrun simctl terminate "$DEVICE" "$id"
           done
-      - name: Archive the unsigned device build
-        if: always() && !cancelled()
-        run: |
-          set -euo pipefail
-          xcodebuild -quiet -project IronJoker.xcodeproj -scheme IronJoker -configuration Release -destination 'generic/platform=iOS' -archivePath "$PWD/IronJoker.xcarchive" CODE_SIGNING_ALLOWED=NO archive
-          diff -qr IronJoker/www IronJoker.xcarchive/Products/Applications/IronJoker.app/www
-          ditto -c -k --sequesterRsrc --keepParent IronJoker.xcarchive out/Iron-Joker-0.7.0-unsigned.xcarchive.zip
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always() && !cancelled()
         with:
-          name: club-ios
-          path: mobile/club-ios/out/
+          name: ios-screens
+          path: mobile/club-ios/out/*.png
           retention-days: 3
