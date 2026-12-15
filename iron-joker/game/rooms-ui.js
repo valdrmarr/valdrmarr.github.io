@@ -9,7 +9,10 @@ window.TableRoomUI = (() => {
   const codeInput = el("room-code-input");
   const lastTableKey = "iron-joker.last-table";
   const codeQuery = "room";
-  const serverCode = /^S[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/;
+  const serverCode = rooms?.supportsReserve ? /^[SR][ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/ : /^S[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/;
+  const reserve = el("room-reserve");
+  el("room-reserve-option").hidden = !rooms?.supportsReserve;
+  reserve.checked = !!rooms?.supportsReserve && new URL(location.href).searchParams.get("server") === "reserve";
   const viewer = window.TableWatch;
   let latest = {room:null, status:"idle", pending:false, error:""};
   let active = false;
@@ -111,7 +114,11 @@ window.TableRoomUI = (() => {
         if (navigator.onLine === false) throw new Error("Нет подключения к интернету.");
         query.info = await rooms.inspect(code);
       } catch (error) {
-        query.error = error?.message || "Не удалось проверить стол.";
+        query.network = !!error?.network;
+        query.error = query.network
+          ? "Не удалось проверить стол. Введите имя и попробуйте войти." +
+            (rooms.supportsReserve && code.startsWith("S") ? " Если снова не получится, попросите ведущего создать стол на резервном сервере." : "")
+          : error?.message || "Не удалось проверить стол.";
       }
       if (query === probe && code === enteredCode()) {
         query.checking = false;
@@ -127,6 +134,9 @@ window.TableRoomUI = (() => {
     if (probe?.code !== code) return "inspect";
     if (probe.checking) return "checking";
     if (probe.info?.started || probe.info?.ended) return "watch";
+    // Transport failure is not a verdict on this invitation. Admission
+    // still requires an explicit submit and the server's own checks.
+    if (probe.network) return "join";
     if (probe.error || probe.info?.full) return "inspect";
     return "join";
   }
@@ -242,8 +252,11 @@ window.TableRoomUI = (() => {
     note.textContent = watching ? "Уже играли здесь? Откройте ссылку в прежнем браузере или приложении, чтобы вернуть своё место."
       : server && (needName || matching) ? returnHere : "";
     note.hidden = !note.textContent;
-    const android = el("room-android");
-    android.hidden = true; android.removeAttribute("href");
+    const direct = el("room-direct");
+    const link = join && !busy && !saved && probe?.code===code && probe.network && rooms?.directLink?.(code);
+    el("room-android").hidden = direct.hidden = !link;
+    if (link) direct.href = link;
+    else direct.removeAttribute("href");
     for (const control of form.elements) {
       control.disabled = busy || (control === codeInput && !join) || (!needName && el("room-profile").contains(control));
     }
@@ -251,7 +264,7 @@ window.TableRoomUI = (() => {
     submit.dataset.action = action;
     submit.disabled = busy || action === "checking" || navigator.onLine === false;
     submit.firstElementChild.textContent = busy ? "Подключаемся…" : ({
-      create:"Создать стол", join:"Присоединиться", resume:"Вернуться за стол",
+      create:reserve.checked ? "Создать резервный стол" : "Создать стол", join:"Присоединиться", resume:"Вернуться за стол",
       watch:ended ? "Смотреть итоги" : "Смотреть партию", checking:"Проверяем стол…", inspect:"Проверить ещё раз"
     })[action];
   }
@@ -273,7 +286,7 @@ window.TableRoomUI = (() => {
     const connection = el("room-connection");
     connection.hidden = false;
     connection.dataset.ok = String(ready);
-    connection.textContent = ready ? "На связи" : latest.status === "reconnecting" ? "Восстанавливаем связь…" : "Связь потеряна";
+    connection.textContent = ready ? (room.code.startsWith("R") ? "Резервный сервер" : "На связи") : latest.status === "reconnecting" ? "Восстанавливаем связь…" : "Связь потеряна";
     el("room-copy-code").disabled = el("room-copy-link").disabled = !ready;
     if (!ready || el("room-code").textContent !== room.code) {
       el("room-copy-status").textContent = "";
@@ -301,7 +314,7 @@ window.TableRoomUI = (() => {
     const busy = Boolean(operation || latest.pending || ["connecting", "reconnecting"].includes(latest.status));
     if (latest.room) showWaiting(latest.room, busy);
     else showEntry(busy);
-    const problem = navigator.onLine === false ? "Нет подключения к интернету." : issue || latest.error || probe?.error;
+    const problem = navigator.onLine === false ? "Нет подключения к интернету." : issue || latest.error || (!busy && !latest.room ? probe?.error : "");
     announce(problem || (busy && !latest.room ? "Устанавливаем соединение…" : ""), !!problem);
     const reconnecting = latest.status === "reconnecting";
     el("room-retry").hidden = (busy && !reconnecting) || !problem || (!latest.room && (!attempt || !!probe?.error || entryAction() !== attempt));
@@ -344,7 +357,7 @@ window.TableRoomUI = (() => {
     attempt = mode;
     run(mode, () => mode === "join"
       ? rooms.join({avatar:TableAvatars.selected, code:code || codeInput.value.trim(), name})
-      : rooms.create({avatar:TableAvatars.selected, name, roomName:"Стол " + name, format:form.querySelector('[name="room-format"]:checked').value,
+      : rooms.create({reserve:reserve.checked, avatar:TableAvatars.selected, name, roomName:"Стол " + name, format:form.querySelector('[name="room-format"]:checked').value,
           penalty:Number(form.querySelector('[name="room-penalty"]:checked').value),
           deckId:TableOptions.deckId,
           difficulty:form.querySelector('[name="room-difficulty"]:checked').value}));
@@ -514,6 +527,7 @@ window.TableRoomUI = (() => {
   form.addEventListener("submit", event => { event.preventDefault(); submit(); });
   codeInput.addEventListener("input", () => refreshEntry(180));
   form.addEventListener("change", event => {
+    if (event.target === reserve) refreshEntry();
     if (event.target.name === "room-mode") {
       markMode(entryMode());
       refreshEntry();

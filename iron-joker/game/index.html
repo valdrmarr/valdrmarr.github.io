@@ -166,6 +166,10 @@
       <label id="room-code-field" class="room-field" for="room-code-input" hidden>Код или ссылка на стол<input id="room-code-input" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Код из приглашения" enterkeyhint="go"></label>
       <p id="room-entry-note" role="status" hidden></p>
       <div id="room-options">
+        <label id="room-reserve-option" class="room-label" hidden style="cursor:pointer;display:flex;align-items:center;gap:12px;min-height:44px;padding:9px 12px;border:1px solid #c8a45d55;border-radius:8px;background:#1a2821">
+          <input id="room-reserve" type="checkbox" style="accent-color:#e6c27b;width:19px;height:19px;flex:none">
+          <span><strong style="color:var(--gold-light)">Резервный сервер</strong><br>Если друзья не могут войти на основной. Для новых столов, с классическими аватарами.</span>
+        </label>
         <fieldset class="room-toggle"><legend>Формат партии</legend>
           <label><input name="room-format" type="radio" value="solo" checked><span>Каждый за себя</span></label>
           <label><input name="room-format" type="radio" value="pairs"><span>Пара на пару</span></label>
@@ -182,7 +186,7 @@
         <button type="button" class="deck-picker" id="room-deck-picker" aria-haspopup="dialog" aria-controls="deck-catalog"></button>
       </div>
       <button id="room-submit" type="submit" class="room-primary"><span>Создать стол</span><svg aria-hidden="true"><use href="#i-arrow"/></svg></button>
-      <a id="room-android" hidden>Открыть в приложении</a>
+      <div id="room-android" hidden><a id="room-direct" style="color:inherit;text-underline-offset:.25em" rel="noreferrer" hidden>Открыть этот стол напрямую</a></div>
     </form>
   </div>
   <div id="room-wait" hidden>
@@ -404,8 +408,8 @@
 <script src="card-suits.js?v=0.7.0"></script>
 <script src="engine.js?v=0.7.0"></script>
 <script src="net-game.js?v=0.7.0"></script>
-<script data-relay="https://iron-joker.youngcarp32.chatgpt.site" src="rooms.js?v=0.7.0"></script>
-<script src="server-rooms.js?v=0.7.0"></script>
+<script data-relay="https://iron-joker.youngcarp32.chatgpt.site" data-reserve="https://iron-joker-playtest.vesternblack.workers.dev" src="rooms.js?v=0.7.0"></script>
+<script src="server-rooms.js?v=0.7.0-join1"></script>
 <script src="back-art.js?v=0.7.0"></script>
 <script src="cards.js?v=0.7.0"></script>
 <script src="foley.js?v=0.7.0"></script>
@@ -421,7 +425,7 @@
 <script src="app.js?v=0.7.0"></script>
 <script src="score-export.js?v=0.7.0"></script>
 <script src="watch.js?v=0.7.0"></script>
-<script src="rooms-ui.js?v=0.7.0"></script>
+<script src="rooms-ui.js?v=0.7.0-join1"></script>
 <script src="reactions.js?v=0.7.0"></script>
 <script src="orientation.js?v=0.7.0"></script>
 

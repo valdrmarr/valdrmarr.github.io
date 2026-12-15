@@ -6,8 +6,13 @@ window.TableRooms = ((legacy) => {
   const script = document.querySelector('script[data-relay][src*="rooms.js"]');
   const relay = script?.dataset.relay;
   const endpoint = relay === "same-origin" ? location.origin : relay;
+  // Only the Pages build has a second, fixed endpoint. A code selects a
+  // namespace, never an arbitrary URL or a destination for an existing seat.
+  const backup = script?.dataset.reserve;
+  const isReserve = code => code.startsWith("R");
+  const wireCode = code => isReserve(code) ? "S" + code.slice(1) : code;
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  const pattern = /^S[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/;
+  const pattern = backup ? /^[SR][ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/ : /^S[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/;
   const prefix = "iron-joker.server-seat.v1.";
   const ttl = 86400000;
   const listeners = new Set(), reactions = new Set();
@@ -49,7 +54,14 @@ window.TableRooms = ((legacy) => {
   function address(code) {
     if (!pattern.test(code)) throw new Error("Проверьте код стола.");
     if (!endpoint) throw new Error("Не задан сервер игры. Обновите страницу.");
-    return new URL("/api/table/" + code, endpoint);
+    return new URL("/api/table/" + wireCode(code), isReserve(code) ? backup : endpoint);
+  }
+  function directLink(code) {
+    if (!pattern.test(code) || isReserve(code) || !endpoint || endpoint === location.origin || readSeat(code)) return "";
+    const url = new URL("game/", endpoint);
+    url.searchParams.set("room", code);
+    url.searchParams.set("v", "0.7.0");
+    return url.href;
   }
   function invite(code) {
     const link = new URL("https://valdrmarr.github.io/iron-joker/game/");
@@ -120,26 +132,52 @@ window.TableRooms = ((legacy) => {
     return !code || old?.code === code ? old : null;
   }
 
-  function networkError() { return new Error("Не удалось связаться с сервером игры. Проверьте интернет."); }
+  function networkError() {
+    return Object.assign(new Error("Сервер стола не ответил. Попробуйте подключиться ещё раз."), {network:true});
+  }
   function serverError(packet, status) {
     return Object.assign(new Error(packet?.error || "Сервер игры временно недоступен."), {status, confirmed:!!packet?.error});
   }
-  async function post(code, payload) {
+  // For cross-origin club requests a UTF-8 string avoids an extra preflight.
+  // The original server only accepts application/json.
+  const jsonType = "application/json";
+  const simpleType = "text/plain;charset=UTF-8";
+  let clubType = endpoint === location.origin ? jsonType : simpleType;
+  const contentType = code => isReserve(code) ? jsonType : clubType;
+  async function exchange(code, payload, type, timeout) {
     const url = address(code);
     const controller = new AbortController();
-    const deadline = setTimeout(() => controller.abort(), 7500);
+    const deadline = setTimeout(() => controller.abort(), timeout);
     try {
       const response = await fetch(url, {
-        method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload),
+        method:"POST", headers:{"Content-Type":type}, body:JSON.stringify(payload),
         signal:controller.signal, credentials:"omit", mode:"cors", cache:"no-store", redirect:"error", referrerPolicy:"strict-origin"
       });
       const packet = await response.json().catch(() => null);
+      if (!packet || typeof packet!=="object" || (packet.rid && packet.rid !== payload.rid)) throw networkError();
       if (!response.ok || packet?.error) throw serverError(packet, packet?.status || response.status);
-      if (!packet || (packet.rid && packet.rid !== payload.rid)) throw networkError();
+      if (packet.rid !== payload.rid) throw networkError();
+      if (isReserve(code) && packet.room?.code === wireCode(code)) packet.room.code = code;
       return packet;
     } catch (error) {
       throw error.status ? error : networkError();
     } finally { clearTimeout(deadline); }
+  }
+  async function post(code, payload) {
+    const first = contentType(code);
+    // Admission on both servers is idempotent with the same token and rid.
+    // Never replay moves, seat changes, reactions, or start/leave commands.
+    const safe = ["inspect","watch","join","resume","create"].includes(payload.op);
+    try {
+      return await exchange(code, payload, first, payload.op==="inspect" ? 3800 : 7500);
+    } catch (error) {
+      if (!safe || navigator.onLine === false || (!error.network && error.status!==415)) throw error;
+      const alternate = !isReserve(code) && endpoint!==location.origin;
+      const next = alternate ? (first===simpleType ? jsonType : simpleType) : first;
+      const result = await exchange(code,payload,next,payload.op==="inspect" ? 4000 : 7500);
+      if (alternate) clubType = next;
+      return result;
+    }
   }
   async function inspect(value) {
     return post(codeFrom(value), {op:"inspect", rid:hex(16)});
@@ -294,9 +332,14 @@ window.TableRooms = ((legacy) => {
       const data = request(s, op, params);
       // A room secret is separate from the optional account session. Never
       // include either in an invite, a spectator request or an event frame.
-      if (reserve) {
+      if (reserve && !isReserve(code)) {
         const session = window.IronProfile?.session();
         if (session) data.session = session;
+      }
+      if (reserve && isReserve(code) && /^face\d+$/.test(data.avatar)) {
+        // The original service only stores the six classic portrait IDs.
+        const classic = ["helmet","mountains","historic","modern","tears","flag"];
+        data.avatar = classic[Number(data.avatar.slice(4)) % classic.length];
       }
       const result = await post(code, data);
       if (active !== s) throw new Error("Подключение отменено.");
@@ -311,9 +354,10 @@ window.TableRooms = ((legacy) => {
       throw error;
     }
   }
-  async function create({name,avatar,roomName,format="solo",penalty=500,difficulty="amateur",deckId="default"}={}) {
+  async function create({name,avatar,roomName,format="solo",penalty=500,difficulty="amateur",deckId="default",reserve=false}={}) {
+    if (reserve && !backup) throw new Error("Резервный сервер недоступен.");
     let code;
-    do { code = "S" + Array.from(random(8), byte => alphabet[byte % 32]).join(""); } while (readSeat(code));
+    do { code = (reserve ? "R" : "S") + Array.from(random(8), byte => alphabet[byte % 32]).join(""); } while (readSeat(code));
     return open(code,"create",{name,avatar,roomName,format,penalty,difficulty,deckId},hex(32));
   }
   async function join({code:value,name,avatar}={}) {
@@ -387,7 +431,7 @@ window.TableRooms = ((legacy) => {
       try { s.ws.send(body); return; } catch {}
     }
     try {
-      fetch(address(s.code), {method:"POST", headers:{"Content-Type":"application/json"},
+      fetch(address(s.code), {method:"POST", headers:{"Content-Type":contentType(s.code)},
         body, keepalive:true, credentials:"omit", mode:"cors", cache:"no-store", redirect:"error",
         referrerPolicy:"strict-origin"}).catch(()=>{});
     } catch {}
@@ -435,6 +479,7 @@ window.TableRooms = ((legacy) => {
   document.addEventListener("visibilitychange", () => { if (!document.hidden) wake(); });
 
   return Object.freeze({...legacy, on, onReaction, react, inspect, saved, create, join, watch, resume, leave,
+    directLink, supportsReserve:!!backup,
     start:() => active ? command("start") : legacy.start(),
     setSeat:seat => active ? command("seat",{seat}) : legacy.setSeat(seat),
     releaseOffline:seat => active ? command("release",{seat}) : legacy.releaseOffline(seat),
