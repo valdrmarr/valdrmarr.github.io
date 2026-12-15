@@ -7,7 +7,9 @@ report_failure() {
   if (( status != 0 )); then
     free -m
     df -h "$RUNNER_TEMP"
-    adb get-state || true
+    if ! adb get-state 2>/dev/null | grep -q '^device$'; then
+      echo "lost" > "$RUNNER_TEMP/emulator-disconnected"
+    fi
     # No room IDs or application output. Only host kernel VM crash diagnostics.
     sudo -n journalctl -k --since "20 minutes ago" --no-pager 2>/dev/null |
       grep -Ei 'qemu-system|oom-kill|out of memory|emulator.*segfault' | tail -n 8 || true
@@ -31,6 +33,7 @@ adb shell pm path android | grep -q '^package:'
 df -h "$RUNNER_TEMP"
 free -m
 pkg=io.github.valdrmarr.ironjoker.beta
+adb shell settings put global window_animation_scale 0.0
 adb install -r dist/Iron-Joker-*.apk
 adb install -r -t tests/smoke.apk
 adb shell cmd connectivity airplane-mode enable
