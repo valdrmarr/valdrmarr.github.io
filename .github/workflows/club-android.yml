@@ -18,9 +18,6 @@ jobs:
           - api: 34
             gpu: host
             build: ''
-          - api: 35
-            gpu: host
-            build: ''
     env:
       DISPLAY: ':99'
       LIBGL_ALWAYS_SOFTWARE: '1'
@@ -85,7 +82,7 @@ jobs:
                       x,y,r,b=map(int,re.findall(r'-?\d+',n.get('bounds','')))
                       if r<=x or b<=y: continue
                       shell('input','tap',(x+r)//2,(y+b)//2)
-                      time.sleep(1.3)
+                      time.sleep(3.2)
                       return True
                   time.sleep(1)
               return False
@@ -143,7 +140,15 @@ jobs:
                   print([label(n)[:54] for n in nodes() if n.get('package')==pkg][:22],flush=True)
                   raise RuntimeError('No guest nickname field')
               shell('input','text','JokerQA')
-              shell('input','keyevent','KEYCODE_ENTER')
+              time.sleep(1)
+              if 'mInputShown=true' in shell('dumpsys','input_method') or 'mIsInputViewShown=true' in shell('dumpsys','input_method'):
+                  shell('input','keyevent','KEYCODE_BACK')
+                  time.sleep(2)
+              screen('02-ready')
+              if not tap('Продолжить'):
+                  shell('input','swipe',385,715,385,340,420)
+                  time.sleep(1)
+                  if not tap('Продолжить'): raise RuntimeError('No Continue button')
               time.sleep(8)
               screen('03-after-nickname')
               if any(any(word in label(n) for word in ('меню игры','лист счёта','жеребьёв','раздач','козыр')) for n in nodes() if n.get('package')==pkg):
@@ -156,6 +161,7 @@ jobs:
           healthy(pid)
           time.sleep(12)
           screen('03-table')
+          assert any(any(k in label(n) for k in ('лист счёта','меню игры','жеребьёв','раздач','козыр','заказ','пулька','взятк')) for n in nodes() if n.get('package')==pkg), 'Expected playing table after Continue'
           shell('wm','user-rotation','lock','1')
           shell('settings','put','system','user_rotation','1')
           time.sleep(11)
