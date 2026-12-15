@@ -108,7 +108,7 @@ jobs:
           test -c /dev/kvm
           sudo chgrp "$(id -gn)" /dev/kvm
           sudo chmod g+rw /dev/kvm
-      - name: Test on Android 15 with SwiftShader
+      - name: Test on Android 15 with Mesa
         id: first_vm
         continue-on-error: true
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
@@ -120,19 +120,20 @@ jobs:
           disable-animations: true
           ram-size: 2048M
           heap-size: 256M
-          emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader -feature -Vulkan -camera-back none -camera-front none
-          script: bash mobile/test-installed.sh
+          emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu lavapipe -camera-back none -camera-front none
+          script: |
+            adb shell wm size 480x960
+            adb shell wm density 200
+            bash mobile/test-installed.sh
       - name: Check whether the Android VM itself disconnected
         if: steps.first_vm.outcome == 'failure'
         run: |
           test -s "$RUNNER_TEMP/emulator-disconnected"
           echo "The VM disconnected. Run all five tests again on an independent AVD."
-      - name: Recheck all tests on a fresh SwiftShader emulator after VM loss
+      - name: Recheck all tests on a fresh Android 14 emulator after VM loss
         if: steps.first_vm.outcome == 'failure'
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
-          # Keep the Android 15 image but pin the host emulator. With 37.3.10
-          # the entire VM intermittently exited in the middle of instrumentation.
           emulator-build: '15004761' # Android Emulator 36.4.10
           avd-name: fallback
           api-level: 34
@@ -142,8 +143,11 @@ jobs:
           disable-animations: true
           ram-size: 2048M
           heap-size: 256M
-          emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader -feature -Vulkan -camera-back none -camera-front none
-          script: bash mobile/test-installed.sh
+          emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu lavapipe -camera-back none -camera-front none
+          script: |
+            adb shell wm size 480x960
+            adb shell wm density 200
+            bash mobile/test-installed.sh
       - name: Save synthetic offline screenshots only
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

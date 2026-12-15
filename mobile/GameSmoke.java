@@ -27,7 +27,9 @@ import org.junit.runner.RunWith;
 public class GameSmoke {
     private static final String ROOM = "SABCDEFGH";
     private static final String LINK = "https://iron-joker-playtest.vesternblack.workers.dev/?room=" + ROOM;
-    private static final String NATIVE = "location.origin === 'https://localhost' && window.Capacitor?.isNativePlatform?.()";
+    // The body and its buttons are parsed before the trailing script registers
+    // orientation listeners. Wait for the complete embedded document on cold starts.
+    private static final String NATIVE = "document.readyState==='complete' && location.origin === 'https://localhost' && window.Capacitor?.isNativePlatform?.()";
     private static final String DISPLAY = "iron-joker.orientation.v1";
     private static final String PLAYABLE = "document.body?.dataset.screen==='game' && " +
         "document.querySelectorAll('#hand .card').length===9 && document.querySelector('#hand .card.available')";
@@ -83,6 +85,8 @@ public class GameSmoke {
     }
 
     private void chooseOrientation(ActivityScenario<MainActivity> app, String mode) throws Exception {
+        waitFor(app, NATIVE + " && !!window.TableRooms");
+        Log.i("JokerTest", "Loaded offline client, selecting " + mode);
         boolean atTable = "true".equals(evaluate(app, "document.body.dataset.screen==='game'"));
         String scope = atTable ? "#rules" : "#table-settings";
         if (atTable) evaluate(app, "document.getElementById('rules-open').click()");
@@ -90,6 +94,7 @@ public class GameSmoke {
         String button = "document.querySelector('" + scope + "[open] [data-orientation-choice=" + mode + "]:not(:disabled)')";
         waitFor(app, button + "?.getBoundingClientRect().width>0");
         evaluate(app, "window.testDocumentKept=true;" + button + ".click()");
+        Log.i("JokerTest", "Choice stored: " + evaluate(app, "localStorage.getItem('"+DISPLAY+"')"));
         verifyOrientation(app, mode);
         assertEquals("true", evaluate(app, "window.testDocumentKept===true"));
         if (atTable) evaluate(app, "document.querySelector('#rules [data-close]').click()");
