@@ -1,0 +1,96 @@
+name: Ирон Джокер · Android 0.6.4 · offline listing screenshots
+on:
+  push:
+    branches:
+      - qa/android-shots-064-*
+    paths:
+      - .github/workflows/iron-joker-android-gallery.yml
+
+permissions:
+  contents: read
+  actions: read
+jobs:
+  gallery:
+    name: Capture the verified APK in both orientations without system bars
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Reuse the same signed APK and instrumentation tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download 49527402267 --repo "$GITHUB_REPOSITORY" --name iron-joker-beta --dir dist
+          gh run download 49527402267 --repo "$GITHUB_REPOSITORY" --name android-test-harness --dir tests
+          echo 'd2fbf165e08257e1e658d60c6487c4b2449984ab06b8e94a5f236defd772d83e  dist/Iron-Joker-0.6.4-beta.apk' | sha256sum -c
+          # Only play in airplane mode. The test captures the WebView, so add
+          # both insets to the height of the display in each orientation.
+          sed -e 's/for check in offlineDeal afterRestart invitation stagingCreate stagingResumeAndClose; do/for check in offlineDeal afterRestart; do/' \
+              -e '/adb shell am force-stop "$pkg"/a\  if [[ "$check" == afterRestart ]]; then adb shell wm size 1080x2040; sleep 2; fi' \
+              mobile/test-installed.sh > "$RUNNER_TEMP/capture.sh"
+          grep -F 'for check in offlineDeal afterRestart; do' "$RUNNER_TEMP/capture.sh"
+      - name: Verify checksum and enable KVM on the disposable runner
+        run: |
+          (cd dist && sha256sum --check *.sha256)
+          test -c /dev/kvm
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+      - name: Test on Android 15 with Mesa
+        id: first_vm
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          cores: 2
+          disable-animations: true
+          ram-size: 3072M
+          heap-size: 256M
+          emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu lavapipe -camera-back none -camera-front none
+          script: |
+            adb shell wm size 1200x1920
+            adb shell wm density 400
+            bash "$RUNNER_TEMP/capture.sh"
+      - name: Encode opaque screenshots as 24-bit RGB PNG and verify pixel identity
+        run: |
+          set -euo pipefail
+          mkdir play
+          cat > "$RUNNER_TEMP/StorePng.java" <<'JAVA'
+          import java.io.*;
+          import java.awt.image.*;
+          import java.util.*;
+          import javax.imageio.ImageIO;
+          class StorePng {
+            public static void main(String[] args) throws Exception {
+              for (String path : args) {
+                File source = new File(path);
+                BufferedImage input = ImageIO.read(source);
+                int width = input.getWidth(), height = input.getHeight();
+                int[] all = input.getRGB(0,0,width,height,null,0,width);
+                for (int p : all) if ((p >>> 24) != 255) throw new IOException("Transparent input");
+                BufferedImage rgb = new BufferedImage(width,height,BufferedImage.TYPE_INT_RGB);
+                rgb.setRGB(0,0,width,height,all,0,width);
+                File file = new File("play", source.getName());
+                if (!ImageIO.write(rgb,"PNG",file)) throw new IOException("PNG writer required");
+                BufferedImage output = ImageIO.read(file);
+                if (output.getColorModel().hasAlpha() || output.getColorModel().getPixelSize() != 24 ||
+                    !Arrays.equals(all,output.getRGB(0,0,width,height,null,0,width)))
+                    throw new IOException("Unexpected RGB metadata or pixel change");
+                System.out.println(file + " " + width + "x" + height + ", 24-bit RGB, identical pixels");
+              }
+            }
+          }
+          JAVA
+          java -Djava.awt.headless=true "$RUNNER_TEMP/StorePng.java" offline-screens/*.png
+          (cd play && sha256sum *.png > SHA256SUMS)
+      - name: Store only offline game screens
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: iron-joker-play-gallery
+          path: play/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
