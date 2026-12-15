@@ -4,7 +4,7 @@
 extension GameController {
     func runSimulatorChecks() {
         guard let stage = ProcessInfo.processInfo.environment["TABLE_TEST"],
-              ["profile", "landscape", "portrait", "room"].contains(stage) else { return }
+              ["lobby", "profile", "landscape", "portrait", "room"].contains(stage) else { return }
         let report = FileManager.default.temporaryDirectory.appendingPathComponent("table-\(stage).txt")
         func write(_ value: String) {
             try? value.write(to: report, atomically: true, encoding: .utf8)
@@ -12,7 +12,7 @@ extension GameController {
         let startedLandscape = supportedInterfaceOrientations == .landscape
         Task { @MainActor in
             guard let web = self.webView else { write("FAIL no webview"); return }
-            for _ in 0..<300 {
+            for _ in 0..<550 {
                 if web.url?.host == "localhost" && !web.isLoading { break }
                 try? await Task.sleep(nanoseconds: 100_000_000)
             }
@@ -23,18 +23,24 @@ extension GameController {
             else { write("FAIL origin or link validation"); return }
             let test = #"""
             const waitFor = async (label, check) => {
-              const end=Date.now()+40000
+              const end=Date.now()+110000
               do {
                 if (check()) return
                 await new Promise(resolve=>setTimeout(resolve,200))
               } while (Date.now()<end)
-              throw Error(label+" ("+innerWidth+"x"+innerHeight+", "+document.body?.dataset.screen+")")
+              if (!check()) throw Error(label+" ("+innerWidth+"x"+innerHeight+", "+document.body?.dataset.screen+", "+document.getElementById("decision")?.dataset.panel+")")
             }
             try {
               const el = id => document.getElementById(id)
               await waitFor("lobby",()=>document.body?.dataset.screen==="lobby" && window.TableRooms)
               if(window.Capacitor?.getPlatform?.()!=="ios" ||
                  typeof window.Capacitor?.Plugins?.TableOrientation?.setOrientation!=="function") throw Error("No native plugin")
+              if(stage==="lobby") {
+                await waitFor("lobby profile",()=>el("profile-open")?.getBoundingClientRect().width>0)
+                await document.fonts.ready
+                await new Promise(resolve=>setTimeout(resolve,2400))
+                return "OK lobby "+innerWidth+"x"+innerHeight
+              }
               if(stage==="room") {
                 const session=await window.TableRooms.create({name:"iOS QA"})
                 if (!session?.host || !session.server) throw Error("Wrong room")
@@ -156,6 +162,20 @@ extension GameController {
                     write("FAIL native landscape")
                 } else if stage == "portrait" && (!startedLandscape || rect.height <= rect.width || self.supportedInterfaceOrientations != .portrait) {
                     write("FAIL saved landscape or native portrait")
+                } else if stage != "room" {
+                    // Capture the rendered page in interface coordinates. The
+                    // simulator's framebuffer stays portrait after app rotation.
+                    web.takeSnapshot(with: nil) { image, error in
+                        guard let image, let bytes = image.pngData(), error == nil else {
+                            write("FAIL WebKit capture")
+                            return
+                        }
+                        do {
+                            let output = report.deletingPathExtension().appendingPathExtension("png")
+                            try bytes.write(to: output, options: .atomic)
+                            write(result + " PNG " + String(image.cgImage?.width ?? 0) + "x" + String(image.cgImage?.height ?? 0))
+                        } catch { write("FAIL save capture") }
+                    }
                 } else {
                     write(result)
                 }

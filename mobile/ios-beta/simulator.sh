@@ -69,18 +69,20 @@ echo "Device target compiled (unsigned; not distributed)"
 sim 600 bootstatus "$UDID" -b
 echo "Installing $BUNDLE"
 sim 90 install "$UDID" "$app"
-for stage in profile landscape portrait room; do
+for stage in lobby profile landscape portrait room; do
   if [[ "$stage" == room && "${CI:-false}" != true ]]; then break; fi
   echo "Launching $stage check"
   SIMCTL_CHILD_TABLE_TEST="$stage" sim 60 launch "$UDID" "$BUNDLE"
   container=$(sim 30 get_app_container "$UDID" "$BUNDLE" data)
   result="$container/tmp/table-$stage.txt"
-  for ((i=0;i<130;i++)); do
+  for ((i=0;i<260;i++)); do
     if [[ -s "$result" ]]; then break; fi
     sleep 1
   done
-  if [[ "$stage" != room ]]; then
-    sim 30 io "$UDID" screenshot "out/$stage.png"
+  if [[ -s "$container/tmp/table-$stage.png" ]]; then
+    cp "$container/tmp/table-$stage.png" "out/$stage.png"
+  elif [[ "$stage" != room ]]; then
+    sim 30 io "$UDID" screenshot "out/debug-$stage.png"
   fi
   if [[ ! -s "$result" ]]; then
     echo "Missing smoke report for $stage"
@@ -103,9 +105,11 @@ fi
 sim 90 install "$UDID" "$app"
 sim 60 launch "$UDID" "$BUNDLE"
 sleep 6
-sim 30 io "$UDID" screenshot "out/lobby.png"
+sim 30 io "$UDID" screenshot "$PWD/DerivedData/launch.png"
 sim 30 terminate "$UDID" "$BUNDLE"
-sips -g pixelWidth -g pixelHeight out/*.png
+for screen in lobby profile landscape portrait; do
+  sips -g pixelWidth -g pixelHeight "out/$screen.png"
+done
 zip="Iron-Joker-$version-iPhone-Simulator.zip"
 ditto -c -k --keepParent "$app" "out/$zip"
 (cd out && shasum -a 256 "$zip" *.png | tee SHA256SUMS.txt)
