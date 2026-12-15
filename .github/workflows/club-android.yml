@@ -18,6 +18,9 @@ jobs:
           - api: 34
             gpu: swiftshader_indirect
             build: 13025442
+          - api: 35
+            gpu: lavapipe
+            build: ''
     env:
       SDK: ${{ matrix.api }}
       APK: mobile/club-android/Iron-Joker-0.7.0-direct.apk
@@ -32,7 +35,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo "acb0a6c0dd488100c47c1e391d8dc9936240ff4adfe8348a28b2c3125af2c2f6  $APK" | sha256sum --check
+          echo "d4fd7f0e36feeb93934a9ff7e9dd768d075db3679e4bd3282049445a903429f1  $APK" | sha256sum --check
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           "$tools/apksigner" verify --verbose "$APK"
           "$tools/aapt2" dump badging "$APK" > "$RUNNER_TEMP/ij-package.txt"
@@ -99,6 +102,8 @@ jobs:
           shell('wm','dismiss-keyguard')
           shell('settings','put','secure','immersive_mode_confirmations','confirmed')
           shell('svc','power','stayon','true')
+          shell('wm','size','720x1280')
+          shell('wm','density','280')
           print(shell('wm','size'),shell('wm','density'),flush=True)
           shell('setprop','debug.hwui.renderer','skiagl')
           shell('setprop','debug.hwui.use_buffer_age','false')
