@@ -17,10 +17,7 @@ jobs:
         include:
           - api: 34
             gpu: swiftshader_indirect
-            build: 12352674
-          - api: 35
-            gpu: lavapipe
-            build: ''
+            build: 13025442
     env:
       SDK: ${{ matrix.api }}
       APK: mobile/club-android/Iron-Joker-0.7.0-direct.apk
