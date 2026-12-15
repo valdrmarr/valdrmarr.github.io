@@ -28,6 +28,35 @@
   box-shadow: 0 0 0 3px #0c211d, 0 0 8px 3px var(--turn-glow), 0 0 19px 2px var(--turn-glow);
 }
 .seat.active .turn-ring { display: block; }
+/* The offline tag stays on the portrait so names, bids and card origins
+   keep their exact positions when the connection changes. */
+.seat.is-offline .portrait-crop { opacity: .44; }
+.seat.is-offline .turn-ring { display: none; }
+.offline-label {
+  position: absolute;
+  z-index: 4;
+  left: 50%; top: 50%;
+  transform: translate(-50%, -50%);
+  background: #2f1e19;
+  color: #ffd1b6;
+  border: 1px solid #eb9a7280;
+  border-radius: 6px;
+  font: 650 clamp(.6rem, calc(var(--avatar) * .2), .78rem)/1.1 var(--ui);
+  padding: 2px 4px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+@media (max-height: 430px), (max-width: 430px) {
+  .offline-label { padding: 1px 3px; }
+}
+@media (orientation: portrait) and (max-width: 380px) {
+  /* Reserve the badge width even before a player disconnects, so the
+     card fan doesn't jump when presence changes. */
+  #game .seat[data-seat="1"] .back-fan { margin-left: 7px; }
+  #game .seat[data-seat="2"] .back-fan { margin-left: 12px; }
+  #game .seat[data-seat="3"] .back-fan { margin-right: 7px; }
+  .offline-label { padding-inline: 2px; }
+}
 /* Keep the dash, offset and stroke in the same SVG coordinates. Scaling
    only the path would change the fraction displayed on small avatars. */
 .turn-base { stroke: #081a18; stroke-width: 10; }

@@ -56,7 +56,7 @@ window.TableRooms = ((legacy) => {
     const link = new URL(native ? "https://iron-joker-playtest.vesternblack.workers.dev/" : location.href);
     link.search = ""; link.hash = "";
     link.searchParams.set("room", code);
-    link.searchParams.set("v", "0.6.2");
+    link.searchParams.set("v", "0.6.3");
     return link.href;
   }
   function random(bytes) {
@@ -147,7 +147,11 @@ window.TableRooms = ((legacy) => {
   }
   function request(s, op, extra, full = false) {
     const data = {...extra, op, rid:hex(16)};
-    if (s.token) data.token = s.token;
+    if (s.token) {
+      data.token = s.token;
+      data.tab = s.tab;
+      data.live = 1;
+    }
     if (latest.room && !full) {
       data.known = latest.room.revision;
       data.history = latest.view?.history.length || 0;
@@ -229,7 +233,9 @@ window.TableRooms = ((legacy) => {
   function schedule(s, delay) {
     if (active !== s || s.paused) return;
     clearTimeout(s.timer);
-    const quiet = latest.room?.started ? 20000 : 8000;
+    // Incoming game traffic must not postpone our own heartbeat indefinitely.
+    // Spectators don't keep the game alive.
+    const quiet = s.token ? Math.max(100, s.pulseAt - Date.now()) : latest.room?.started ? 20000 : 8000;
     const interval = s.ws?.readyState === 1 ? quiet : document.hidden ? 6000 : 1600;
     s.timer = setTimeout(() => sync(s), delay ?? interval);
   }
@@ -296,6 +302,7 @@ window.TableRooms = ((legacy) => {
     };
   }
   async function send(s, payload) {
+    s.pulseAt = Date.now()+5000;
     const socket = s.ws;
     if (socket?.readyState === 1) {
       try {
@@ -359,7 +366,7 @@ window.TableRooms = ((legacy) => {
   async function open(code, op, params, token) {
     if (active || oldActive) throw new Error("Сначала выйдите из текущей комнаты.");
     address(code);
-    const s = {code, token, host:op === "create", savedAt:0, storageError:"", waiters:new Map(),
+    const s = {code, token, tab:hex(16), pulseAt:Date.now()+5000, host:op === "create", savedAt:0, storageError:"", waiters:new Map(),
       syncRound:0, wsFailures:0, retryAt:0, failures:0, reactionAfter:0};
     active = s;
     emit({...idle, status:"connecting", pending:true});
@@ -449,10 +456,24 @@ window.TableRooms = ((legacy) => {
       if (active === s) emit({pending:false});
     }
   }
+  function signalAway(s) {
+    if (!s.token || !latest.room?.started || s.paused) return;
+    const body = JSON.stringify(request(s,"away",null,true));
+    // pagehide cannot wait for an acknowledgement. Queue before closing the
+    // authenticated socket, or use the same protected POST in HTTP-only mode.
+    if (s.ws?.readyState === 1) {
+      try { s.ws.send(body); return; } catch {}
+    }
+    try {
+      fetch(address(s.code), {method:"POST", headers:{"Content-Type":"application/json"},
+        body, keepalive:true, credentials:"omit", cache:"no-store", redirect:"error",
+        referrerPolicy:"no-referrer"}).catch(()=>{});
+    } catch {}
+  }
   async function leave() {
     if (!active) return legacy.leave();
     if (latest.room && !latest.room.started && active.token) return command("leave");
-    // In a running match closing the UI only detaches this client.
+    signalAway(active);
     finish(active);
   }
   function react(id) {
@@ -465,9 +486,14 @@ window.TableRooms = ((legacy) => {
     notify(reactions,{seat:0,id});
     return true;
   }
-  function pause() {
+  function pause(event) {
     const s = active;
     if (!s) return;
+    if (event?.type==="pagehide") {
+      signalAway(s);
+      // On a back/forward cache restore an old leave may still be in flight.
+      s.tab=hex(16);
+    }
     s.paused = true;
     clearTimeout(s.timer);
     detach(s);
@@ -480,7 +506,7 @@ window.TableRooms = ((legacy) => {
     s.retryAt = 0;
     schedule(s, 0);
   }
-  window.addEventListener("pagehide", pause);
+  window.addEventListener("pagehide", () => pause({type:"pagehide"}));
   window.addEventListener("pageshow", event => { if (event.persisted) wake(); });
   window.addEventListener("offline", pause);
   window.addEventListener("online", wake);

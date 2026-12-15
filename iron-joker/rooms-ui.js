@@ -270,7 +270,7 @@ window.TableRoomUI = (() => {
     el("room-subtitle").textContent = (room.format === "pairs" ? "Пара на пару" : "Каждый за себя") +
       " · Боты «" + difficultyNames[room.difficulty ?? "amateur"] + "» · " + TableOptions.name(room.deckId) +
       ". " + TableOptions.penaltyNote(room.penalty);
-    el("room-host-note").textContent = "На ход даётся 10 секунд. Если время вышло, этот ход сделает «Новичок». " +
+    el("room-host-note").textContent = "На ход даётся 15 секунд. За 5 секунд до конца прозвучит сигнал. За игрока офлайн сразу ходит «Новичок». " +
       (room.server ? "После старта игра продолжится, даже если создатель выйдет. По этой ссылке игроки смогут вернуться, а гости — смотреть партию."
         : "Этот стол работает, пока вкладка ведущего открыта.");
     const connection = el("room-connection");

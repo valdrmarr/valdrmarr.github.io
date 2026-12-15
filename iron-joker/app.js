@@ -26,7 +26,7 @@ let advanceTimer;
 let online = null;
 let soloBeforeRoom = null;
 let onlineRequest = null;
-let clockTick, timedSeat;
+let clockTick, timedSeat, warnedDecision;
 const deferredRoomUpdates = [];
 const seatViews = [];
 const handViews = new Map();
@@ -143,6 +143,7 @@ const portraitTiles = ["Малхаз", "Вазген", "Доменти", "Кок
   "Вало", "Эбу", "Бубу", "Хох", "Чико"];
 function showRoster(view) {
   TableFormat.showPlayers(view);
+  paintPresence(view.online ? online?.room : null);
   seatViews.forEach(({profile}, seat) => {
     const player = view.players[seat];
     const human = view.humanSeats.includes(seat) || player.takenOver;
@@ -156,6 +157,15 @@ function showRoster(view) {
     } else {
       portrait.src = human ? TableAvatars.url(player.avatar) : originalPortraits.get(player.name) || "art/seat-0.webp";
     }
+  });
+}
+function paintPresence(room) {
+  // The DOM position changes with the deal. The player index is always
+  // relative to this client, and the room roster is in absolute seat order.
+  seatViews.forEach(({seat,offline}, i) => {
+    const absent = room?.seats[(room.seat + i) % 4]?.online === false;
+    seat.classList.toggle("is-offline",absent);
+    setHidden(offline,!absent);
   });
 }
 function enterGame() {
@@ -699,7 +709,7 @@ function prompts() {
     const verbs = {bid:"Заказывает взятки", trump:"Выбирает козырь", play:"Ходит"};
     const absoluteSeat = (online.room.seat + state.turn) % 4;
     const absent = online.room.seats[absoluteSeat]?.online === false;
-    say(absent ? "Ждём возвращения игрока" : verbs[state.phase], player?.name || "");
+    say(absent ? "Ходит бот" : verbs[state.phase], player?.name || "");
     if (absent && online.room.host && !online.room.server) {
       button(dock, "Заменить ботом", async () => {
         if (!window.confirm("Заменить игрока «" + player.name + "» ботом до конца партии?")) return;
@@ -806,6 +816,10 @@ function setupSeats() {
     const img = make("img"); img.alt = ""; crop.append(img); avatar.append(crop);
     avatar.append($("turn-light").content.cloneNode(true));
     const arc = avatar.querySelector(".turn-arc");
+    const offline = make("span","offline-label","Офлайн");
+    offline.title = "До возвращения игрока за него ходит бот";
+    offline.hidden = true;
+    avatar.append(offline);
     const premium = button(avatar, "✦", () => openDialog("sheet"), "premium-chip");
     premium.hidden = true;
     premium.setAttribute("aria-haspopup", "dialog");
@@ -832,7 +846,7 @@ function setupSeats() {
     profile.append(call);
     seat.append(profile,slot,bubble);
     $("seats").append(seat);
-    seatViews.push({seat,profile,arc,nameLabel,stat,slot,bubble,dealer,premium,hiddenHand,call,modeLabel,suitLabel});
+    seatViews.push({seat,profile,arc,offline,nameLabel,stat,slot,bubble,dealer,premium,hiddenHand,call,modeLabel,suitLabel});
   });
 }
 function showCard(slot, card, faceDown = false) {
@@ -1115,7 +1129,8 @@ function paintTurnClock() {
   hideTurnClock();
   const nextDeal=state?.phase==="round" && online?.room.nextDealAt!=null;
   const clock=nextDeal ? {until:online.room.nextDealAt} : online?.room.turnClock;
-  if (!clock || online.status!=="ready" || playingFrames || $("game").hidden) return;
+  if (!clock || online.status!=="ready" || playingFrames || $("game").hidden || online.room.paused) return;
+  if (!nextDeal && (clock.offline || online.room.seats[clock.seat]?.online === false)) return;
   if (clock.until!=null && !clock.waiting) {
     const node=$("turn-clock");
     node.title=nextDeal ? "До начала следующей раздачи" : "Осталось до автоматического хода Новичка";
@@ -1127,16 +1142,26 @@ function paintTurnClock() {
         clock.seat === (state.turn + online.room.seat) % 4) {
       timedSeat = seatViews[state.turn];
     }
-    const duration = window.TableRooms?.turnLength || 10000;
+    const duration = clock.durationMs || window.TableRooms?.turnLength || 15000;
+    // Repainting, reconnecting or another player's early joker can change
+    // the revision without changing this decision. Warn the local player once.
+    const decision = timedSeat && state.turn === 0 && !online.room.spectator ?
+      [online.room.code, online.room.matchNumber, clock.seat, state.round, state.phase, state.roundTricks.length].join("/") : null;
     let lastSeconds;
     function tick() {
-      const remaining = Math.max(0, clock.until - Date.now());
+      const left = Math.max(0, clock.until - Date.now());
+      const remaining = nextDeal ? left : Math.min(duration, left);
       const seconds = Math.ceil(remaining / 1000);
       if (lastSeconds !== seconds) {
         lastSeconds = seconds;
         node.textContent = seconds + " с";
         node.setAttribute("aria-label",node.title+" "+seconds+" с");
         if (timedSeat) setAttr(timedSeat.seat,"data-urgency",seconds <= 3 ? "urgent" : seconds <= 5 ? "soon" : "calm");
+        if (seconds === 5 && decision && decision !== warnedDecision && onlineReady() &&
+            !document.hidden && navigator.onLine !== false) {
+          warnedDecision = decision;
+          TableFeedback.turnWarning();
+        }
       }
       if (timedSeat) {
         const spent = Math.max(0, 1 - remaining / duration);
@@ -1207,8 +1232,9 @@ function receiveOnline(update) {
     update.status === "ready" && online.status === "ready" &&
     !update.pending && !online.pending && !onlineRequest && !playingFrames &&
     !!update.room.turnClock && !update.events?.length &&
-    update.room.seats.every((seat,i) => seat?.online === online.room.seats[i]?.online);
+    (state.turn === 0 || update.room.seats.every((seat,i) => seat?.online === online.room.seats[i]?.online));
   online = update;
+  if (!first && !rematch) paintPresence(online.room);
   if (clockOnly) { paintTurnClock(); return; }
   if ((!changed && !rosterChanged) || !update.view) {
     if (online.status !== "ready") {

@@ -75,7 +75,9 @@ window.TableWatch = (() => {
       ui.label.title = player.name;
       setPortrait(ui.image, player, human);
     }
-    const role = !human || player.takenOver ? "Бот" : room.seats?.[seat]?.online === false ? "Нет связи" : "";
+    const absent = human && !player.takenOver && room.seats?.[seat]?.online === false;
+    ui.row.classList.toggle("is-offline",absent);
+    const role = !human || player.takenOver ? "Бот" : absent ? "Офлайн" : "";
     ui.role.textContent = [seat === view.dealer ? "Сдаёт" : "", role].filter(Boolean).join(" · ");
     ui.role.hidden = !ui.role.textContent;
     ui.bid.textContent = player.bid == null ? "…" : player.bid === 0 ? "—" : player.bid;
@@ -135,7 +137,9 @@ window.TableWatch = (() => {
       play:"Ходит · " + current, trick:"Взятка · " + name(view.winner),
       round:"Сдача завершена", end:"Партия завершена"
     };
-    el("watch-action").textContent = room.paused ? "Ждём возвращения игроков" : reason[phase] || "Раздача";
+    const substitute = room.seats?.[view.turn]?.online === false;
+    el("watch-action").textContent = room.paused ? "Ждём возвращения игроков" :
+      substitute ? "Ходит бот · " + current : reason[phase] || "Раздача";
     const lead = view.trick[0];
     const detail = phase === "end" ? outcome(view)
       : phase === "lottery" ? "Первая карта на столе · " + cardLabel(view.lottery[0].card)

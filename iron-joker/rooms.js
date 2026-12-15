@@ -8,7 +8,7 @@ window.TableRooms = (() => {
   const storageKey = "iron-joker.room.v1";
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   const chunkSize = 8000, maxChunks = 180, timeout = 18000;
-  const turnLength = 10000, resultPause = 4000;
+  const turnLength = 15000, resultPause = 4000;
   const listeners = new Set();
   const reactionDelay = 2500;
   const reactionIds = Object.freeze(["clap","laugh","wow","sad","think","fire","facepalm","angry","good","thanks","oops","extra","joker","again"]);
@@ -168,7 +168,7 @@ window.TableRooms = (() => {
     const clock=s.turnClock;
     return {code:s.code,name:s.roomName,inviteLink:linkFor(s.code),host:seat===0,seat,format:s.format,penalty:s.penalty,deckId:s.deckId,difficulty:s.difficulty || "amateur",
       nextDealIn:s.nextDealAt == null ? null : Math.max(0,s.nextDealAt-Date.now()),
-      turnClock:clock ? {revision:clock.revision,seat:clock.seat,waiting:!clock.started,
+      turnClock:clock ? {revision:clock.revision,seat:clock.seat,waiting:!clock.started,durationMs:turnLength,
         remaining:clock.started ? Math.max(0,clock.deadline-Date.now()) : null} : null,
       started:!!s.game,reactions:true,matchNumber:s.matchNumber,revision:s.revision,gameRevision:s.gameRevision,
       seats:s.members.map((member,i) => member && {name:member.name,avatar:TableNetGame.avatarFor(member.avatar),
@@ -404,9 +404,11 @@ window.TableRooms = (() => {
       s.turnClock={revision:s.gameRevision,seat:game.turn,started:false,deadline:now+45000,renderLimit:now+75000};
     }
     const clock=s.turnClock;
-    if (!clock.started && clock.seat!==0 && !s.clients.has(s.members[clock.seat]?.id)) {
+    if (clock.seat!==0 && !s.clients.has(s.members[clock.seat]?.id)) {
+      // The old host-led rooms still reserve a disconnected guest's seat.
+      // Use the ordinary timeout path for this move only, even mid-countdown.
       clock.started=true;
-      clock.deadline=Math.min(clock.deadline,now+turnLength);
+      clock.deadline=now;
     }
     s.turnTimer=setTimeout(()=>expireTurn(s,clock),Math.max(0,clock.deadline-now));
   }

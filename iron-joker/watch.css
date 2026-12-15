@@ -152,6 +152,8 @@
 .watch-avatar img.watch-crop { width: 400%; height: 400%; max-width: none; object-fit: fill; }
 .watch-turn .watch-avatar { border-color: #e5cb90; box-shadow: 0 0 0 2px #e5cb903d; }
 .watch-turn .watch-person { color: var(--gold-light); }
+.is-offline .watch-person small { color: #ffba97; }
+.is-offline .watch-avatar img { opacity: .48; }
 .watch-summary td[data-result="exact"] { color: #8ddd9e; }
 .watch-summary td[data-result="over"] { color: #ff9a93; }
 .watch-summary td[data-result="under"] { color: #dba54b; }

@@ -213,9 +213,9 @@ const TableFeedback = (() => {
   function menuBuffer(kind) {
     if (menuBuffers.has(kind)) return menuBuffers.get(kind);
     const rate = 22050;
-    const confirm = kind === "confirm", back = kind === "back";
-    const hz = confirm || back ? 392 : 523.25;
-    const length = confirm ? .16 : back ? .112 : .085;
+    const confirm = kind === "confirm", back = kind === "back", timer = kind === "timer";
+    const hz = timer ? 698.46 : confirm || back ? 392 : 523.25;
+    const length = timer ? .245 : confirm ? .16 : back ? .112 : .085;
     const buffer = context.createBuffer(1, Math.round(length * rate), rate);
     const data = buffer.getChannelData(0);
     const tau = 2 * Math.PI;
@@ -228,7 +228,8 @@ const TableFeedback = (() => {
     for (let i=0; i<data.length; i++) {
       const t = i / rate;
       const note = pulse(t, hz, 53) + .52 * pulse(t, hz / 2, 45);
-      const echo = confirm ? pulse(t - .046, 587.33, 35) : back ? pulse(t - .022, 261.63, 47) : 0;
+      const echo = timer ? pulse(t - .105, 880, 30) :
+        confirm ? pulse(t - .046, 587.33, 35) : back ? pulse(t - .022, 261.63, 47) : 0;
       data[i] = .125 * (note + .93 * echo) * Math.min(1, (length - t) * 70);
     }
     menuBuffers.set(kind, buffer);
@@ -236,7 +237,11 @@ const TableFeedback = (() => {
   }
   function menuCue(kind) {
     if (!context || !volume.effects || !canPlay()) return;
-    if (!audible()) { pendingMenu = {kind, at:performance.now()}; return; }
+    if (!audible()) {
+      // Unlike menu taps a countdown cue must never be replayed on resume.
+      if (kind !== "timer") pendingMenu = {kind, at:performance.now()};
+      return;
+    }
     const source = context.createBufferSource();
     source.buffer = menuBuffer(kind);
     source.connect(effectsBus);
@@ -610,5 +615,6 @@ const TableFeedback = (() => {
     playRecording(clips.bid, value === 0 ? .38 : .53);
   }
   return {shuffle, deal, draw, tap, reveal, move, declare, impact, collect, bid,
+    turnWarning: () => menuCue("timer"),
     audible: () => volume.effects > 0 && audible()};
 })();
