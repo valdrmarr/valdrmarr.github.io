@@ -36,7 +36,7 @@ jobs:
           async function club() {
             const server="https://iron-joker.youngcarp32.chatgpt.site";
             const [menu,game]=await Promise.all([get(main),get(main+"game/")]);
-            if(!(await menu.text()).includes('name="application-version" content="0.7.0"') ||
+            if(!(await menu.text()).includes('name="application-version" content="0.7.1"') ||
                !(await game.text()).includes('data-relay="'+server+'"'))throw Error("Club client missing");
             const response=await get(server+"/api/account/me",{
               method:"POST",headers:{"Content-Type":"application/json",Origin:origin},body:"{}"

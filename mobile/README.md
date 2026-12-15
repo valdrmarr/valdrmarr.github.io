@@ -1,3 +1,7 @@
+> **Ирон Джокер 0.7.1** · [Страница игры и скриншоты](https://valdrmarr.github.io/iron-joker/download/) · [Скачать APK для Android](https://github.com/valdrmarr/valdrmarr.github.io/releases/download/iron-joker-v0.7.1/Iron-Joker-0.7.1-direct.apk) · [Играть в браузере](https://valdrmarr.github.io/iron-joker/?v=0.7.1)
+>
+> Новая сборка использует аккаунт Горного клуба для переноса партий между устройствами. Она устанавливается отдельно от бета-версии 0.6.0. Сохранения этой бета-версии остаются в старом приложении. Ниже приведена документация к 0.6.0.
+
 # Ирон Джокер для Android • 0.6.0 beta
 
 [Скачать APK и контрольную сумму](https://github.com/valdrmarr/valdrmarr.github.io/releases/tag/android-v0.6.0-beta.1) · [Открыть тестовый сайт](https://iron-joker-playtest.vesternblack.workers.dev/)

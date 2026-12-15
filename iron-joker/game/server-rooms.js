@@ -57,10 +57,10 @@ window.TableRooms = ((legacy) => {
     return new URL("/api/table/" + wireCode(code), origin);
   }
   function invite(code) {
-    const link = new URL("https://valdrmarr.github.io/iron-joker/game/");
+    const link = new URL(script?.dataset.invite || "https://valdrmarr.github.io/iron-joker/game/");
     link.search = ""; link.hash = "";
     link.searchParams.set("room", code);
-    link.searchParams.set("v", "0.7.0");
+    link.searchParams.set("v", "0.7.1");
     return link.href;
   }
   function random(bytes) {
@@ -98,17 +98,17 @@ window.TableRooms = ((legacy) => {
   }
   function forget(s) {
     try {
-      if (s.token && readSeat(s.code)?.token === s.token) ClubStore.removeItem(prefix + s.code);
+      if (s.token && readSeat(s.code)?.token === s.token) {ClubStore.removeItem(prefix + s.code);window.ClubAccount?.saveGame?.()}
     } catch {}
   }
   function remember(s, room) {
     if (!s.token || active !== s || (room && Date.now() - s.savedAt < 30000)) return;
     const {code, token} = s;
-    const record = {code, token, seen:Date.now(), host:room?.host ?? s.host, name:room?.name || "Стол " + code};
+    const record = {code, token, confirmed:!!room, seen:Date.now(), host:room?.host ?? s.host, name:room?.name || "Стол " + code};
     try {
       ClubStore.setItem(prefix + code, JSON.stringify(record));
       if (readSeat(code)?.token !== token) throw new Error();
-      if (room) s.savedAt = record.seen;
+      if (room) {s.savedAt = record.seen;window.ClubAccount?.saveGame?.()}
       for (const other of listSeats().filter(item => item.code !== code).slice(11)) forget(other);
       s.storageError = "";
     } catch {

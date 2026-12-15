@@ -41,7 +41,7 @@ window.TableRoomUI = (() => {
     return new URL(location.href).searchParams.get(codeQuery)?.trim().toUpperCase() || "";
   }
   function rememberTable(table) {
-    try { ClubTab.setItem(lastTableKey, table); } catch {}
+    try { ClubTab.setItem(lastTableKey, table);window.ClubAccount?.saveGame?.(); } catch {}
   }
   function resumeTarget(hasSolo) {
     const saved = savedRoom(invitation() || undefined);
@@ -235,7 +235,7 @@ window.TableRoomUI = (() => {
     const watching = action === "watch";
     const ended = watching && probe.info.ended;
     const matching = join && code && saved;
-    const returnHere = "Место сохраняется в том браузере или приложении, где вы впервые сели за стол.";
+    const returnHere = window.ClubAccount?.active?.() ? "Для возврата на другом устройстве войди в тот же аккаунт." : "Место гостя сохраняется в этом браузере или приложении.";
     el("room-entry").hidden = false;
     el("room-wait").hidden = true;
     el("room-heading").textContent = matching ? "Ваш стол" : watching ? ended ? "Партия завершена" : "Партия идёт" : "Играть с друзьями";
@@ -325,6 +325,16 @@ window.TableRoomUI = (() => {
     draw();
     try {
       if (!rooms) throw new Error("Сетевой модуль не загрузился. Обновите страницу и попробуйте ещё раз.");
+      // A signed-in player can follow an invite directly on a second device.
+      // Restore their existing seat before submitting a fresh admission.
+      const target = enteredCode();
+      if ((kind === "join" || kind === "watch") && /^J/.test(target) && serverCode.test(target)
+          && !savedRoom(target) && window.ClubAccount?.active?.()) {
+        const stillOpen = () => id === taskId && active && !leaving && !latest.room && enteredCode() === target;
+        await window.ClubAccount.checkLobby?.(stillOpen);
+        if (!stillOpen()) return;
+        if (savedRoom(target)) return await rooms.resume(target);
+      }
       await task();
     } catch (error) {
       if (id !== taskId) return;

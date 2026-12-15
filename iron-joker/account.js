@@ -1,5 +1,5 @@
 // The same script watches the club and the table. Send an explicit allow-list only.
-// Local game saves and credited deal identifiers must never leave the device.
+// Game saves use a separate encrypted protocol and independent version checks.
 (() => {
  'use strict';
  const prefix='iron-joker.', metaKey=prefix+'account.v1', headerKey=prefix+'account-tab.v1';
@@ -87,11 +87,12 @@
    if(token)headers.Authorization='Bearer '+token;
    const response=await fetch('https://iron-joker.youngcarp32.chatgpt.site/api/account/'+op,{method:'POST',headers,body:JSON.stringify(body),
     credentials:'omit',mode:'cors',cache:'no-store',redirect:'error',referrerPolicy:'strict-origin',
-    signal:abort.signal,keepalive:op==='save'});
+    signal:abort.signal,keepalive:op==='save'||(op==='progress'&&!!body.blob&&body.blob.length<55000)});
    const reply=await response.json();
    if(!response.ok){
     const failure=new Error(reply?.error||'Не удалось выполнить запрос.');
-    failure.status=response.status;failure.account=reply?.account;throw failure;
+    failure.status=response.status;failure.account=reply?.account;
+    if(op==='progress'){failure.version=reply?.version;failure.blob=reply?.blob}throw failure;
    }
    return reply
   }catch(e){if(e.status)throw e;report(offline)}finally{clearTimeout(timer)}
@@ -106,6 +107,18 @@
   const next=base(a);
   try{put(metaKey,JSON.stringify(next));meta=next}catch{report(storageError)}
   conflict=null;error=''
+ }
+ // Room credentials are isolated between profiles. Only on initial creation
+ // does a player copy their existing confirmed club places into the account.
+ function guestPlaces(){
+  const seats=[];
+  for(let i=0;i<ClubStore.length;i++){
+   const k=ClubStore.key(i);
+   if(!/^iron-joker\.server-seat\.v1\.J[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(k))continue;
+   const seat=obj(k);
+   if(k===prefix+'server-seat.v1.'+seat.code&&seat.confirmed!==false&&seat.seen>Date.now()-86400000&&/^[a-f0-9]{64}$/.test(seat.token))seats.push([k,get(k)])
+  }
+  return seats
  }
  // A fresh tab uses the guest namespace until it authenticates independently.
  function switchProfile(a,mode){
@@ -137,10 +150,18 @@
   const card=document.getElementById('clubAccount');
   if(ui&&card)card.innerHTML=cardBody()
  }
+ const progress=window.ClubProgress?.({api,refresh,owner:()=>!stopped&&active()&&ownersMatch()?meta.id:'',
+  menu:()=>!!ui,blocked:()=>!!ui?.blocked()});
+ const pushProgress=()=>progress?.run(false);
+ async function pull(){
+  if(!active()||transferring||stopped||pendingKey)return;
+  await progress?.run(true);
+  await synchronize(true)
+ }
  function endExpired(){
   if(!active()||!ownersMatch())return;
   if(!ui){stopped=true;return}
-  switchProfile(null,'expired');
+  progress?.forget(meta.id,false);switchProfile(null,'expired');
   reload('Сеанс завершён. Войти снова можно по ключу.')
  }
  async function synchronize(pull=false){
@@ -194,7 +215,7 @@
  async function flush(){
   if(!active())return;
   clearTimeout(delay);
-  await Promise.race([(async()=>{if(saving)await saving;await synchronize()})(),new Promise(resolve=>setTimeout(resolve,1300))])
+  await Promise.race([Promise.all([pushProgress(),(async()=>{if(saving)await saving;await synchronize()})()]),new Promise(resolve=>setTimeout(resolve,1300))])
  }
  // Read the table's existing store rather than replacing ClubStore methods.
  if(active()){
@@ -207,9 +228,9 @@
  }
  for(const evt of ['change','input','clubtrack','click'])document.addEventListener(evt,schedule,{passive:true});
  window.addEventListener('clubtrack',schedule);
- window.addEventListener('online',()=>synchronize(true));
- window.addEventListener('pagehide',()=>synchronize());
- document.addEventListener('visibilitychange',()=>synchronize(!document.hidden&&!!ui));
+ window.addEventListener('online',pull);
+ window.addEventListener('pagehide',()=>{synchronize();pushProgress()});
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ui)pull();else{synchronize();pushProgress()}});
  window.addEventListener('storage',e=>{
   if(e.key!==ClubStore.name(metaKey)&&e.key!==null)return;
   if(!ownersMatch()){
@@ -226,13 +247,13 @@
  const date=ms=>new Date(ms).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
  function cardBody(){
   const signed=active();
-  let label='Гостевой профиль', detail='Сохрани настройки и результаты, чтобы играть на другом устройстве.';
+  let label='Гостевой профиль', detail='Сохрани профиль и партии для игры на других устройствах.';
   if(signed){
    label='Аккаунт клуба';
    detail=conflict?'Выбери, какую версию профиля сохранить.':error?'Изменения на устройстве. Проверь синхронизацию.':
-    waiting?'Синхронизация…':same(snapshot(),meta)?'Сохранено в облаке · '+date(meta.updatedAt):'Есть изменения на устройстве';
+    progress?.problem()||(waiting||progress?.busy()?'Синхронизация…':same(snapshot(),meta)?'Сохранено в облаке · '+date(meta.updatedAt):'Есть изменения на устройстве');
   }
-  const opts=signed?button('manage',icon('settings')+'Управление')+button('sync',conflict?'Выбрать версию':'Обновить','plainbtn','aria-label="Синхронизировать профиль"'):
+  const opts=signed?button('manage',icon('settings')+'Управление')+button('sync',conflict||progress?.conflict()?'Выбрать версию':'Обновить','plainbtn','aria-label="Синхронизировать профиль"'):
    button('new',icon('add')+'Создать аккаунт','goldbtn')+button('login','Войти по ключу');
   return '<div class="acLead"><span class="acBadge">'+icon(signed?'check':'profile')+'</span><div><h3>'+label+'</h3><p role="status">'+detail+'</p></div></div><div class="acPair">'+opts+'</div>'
  }
@@ -244,10 +265,10 @@
  }
  const privacy='<a class="acPolicy" href="/iron-joker/club-privacy.html" target="_blank" rel="noopener noreferrer">Как мы храним данные</a>';
  const input='<label class="formfield">Ключ аккаунта<input id="acKey" type="password" maxlength="96" placeholder="IJ-…" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off"></label>';
- const details='<p>В облаке сохраняются имя, аватар, флаг, настройки и результаты. Незаконченные партии остаются на устройстве.</p>';
+ const details='<p>Между браузером и приложением переносятся профиль, настройки, результаты, партия с ботами и места за новыми столами. Сохранения партий шифруются на устройстве.</p>';
  function creation(){
   present('new','Создать аккаунт',details+
-   '<p>Твой гостевой профиль станет основой аккаунта. После выхода вернутся прежние гостевые данные и места за онлайн-столами.</p>'+
+   '<p>В аккаунт скопируются твой профиль, партия с ботами и места за новыми столами клуба. После выхода вернутся прежние гостевые данные.</p>'+
    '<p>Покажем личный ключ один раз. Он понадобится для входа на другом устройстве и удаления аккаунта.</p>'+
    privacy+button('create','Создать и получить ключ','goldbtn'))
  }
@@ -285,13 +306,13 @@
   present('manage','Аккаунт клуба',details+
    '<p>'+(error?ui.esc(error):conflict?'Есть две версии профиля. Выбери нужную перед выходом.':'Последнее сохранение · '+date(meta.updatedAt))+'</p>'+
    (access()?'<p>На этом сайте вход действует в пределах вкладки до 12 часов.</p>':'')+
-   button('sync',conflict?'Выбрать версию':'Синхронизировать','goldbtn')+
+   button('sync',conflict||progress?.conflict()?'Выбрать версию':'Синхронизировать','goldbtn')+
    button('sessions',icon('device')+'Другие устройства')+
    button('out','Выйти на этом устройстве')+privacy+button('remove','Удалить аккаунт','acDanger'))
  }
  function deletion(){
   present('remove','Удалить аккаунт?',
-   '<p>Введи личный ключ, чтобы навсегда удалить облачный профиль, настройки и результаты. Все устройства выйдут из аккаунта.</p>'+
+   '<p>Введи личный ключ, чтобы навсегда удалить облачный профиль, настройки, результаты и сохранения. Все устройства выйдут из аккаунта.</p>'+
    '<p>Восстановить аккаунт будет невозможно. Гостевой профиль на этом устройстве останется.</p>'+
    input+button('delete','Удалить безвозвратно','plainbtn acDestroy')+button('cancel','Отмена'))
  }
@@ -303,6 +324,16 @@
    (others.length?'<p>Входы на других устройствах</p>'+others.map(s=>'<p class="acDevice">'+icon('device')+'Вход · '+date(s.createdAt)+'</p>').join('')+
     button('revoke','Выйти на других устройствах','goldbtn'):'<p>Сейчас ты вошёл только на этом устройстве.</p>')+
    button('manage','Назад'))
+ }
+ function gameVersions(){
+  const {local,remote}=progress.conflict();
+  const summary=x=>{
+   const round=x.solo?.raw?JSON.parse(x.solo.raw).round:null;
+   return (Number.isInteger(round)?'Раздача '+(round+1):'Нет партии с ботами')+' · Онлайн-столов '+Object.keys(x.seats).length
+  };
+  present('saves','Два сохранения','<p>Партии менялись на обоих устройствах. Выбранная копия заменит другую, включая места за столами.</p>'+
+    '<p>Здесь · '+summary(local)+'</p>'+button('localGame','Оставить партии устройства')+
+    '<p>Облако · '+summary(remote)+'</p>'+button('cloudGame','Взять партии из облака')+button('cancel','Решить позже','acText'))
  }
  function versions(){
   const a=conflict, b=snapshot();
@@ -330,8 +361,15 @@
   if(!result.account||!result.access||create&&!result.code)report(offline);
   if(create)showKey(result.code);
   setToken(result.access);
+  const places=create?guestPlaces():[];
   switchProfile(result.account,create?'create':'login');
-  if(!create)reload('Профиль восстановлен');
+  if(!create)ClubTab.removeItem(prefix+'last-table');
+  for(const [k,v] of places)put(k,v);
+  try{
+   await progress?.unlock(result.account.id,create?result.code:code);
+   await progress?.run(true)
+  }catch{ /* Keep the key dialog available even if this device lacks Web Crypto. */ }
+  if(!create)reload(progress?.problem()||'Профиль и партии восстановлены');
  }
  async function leave(remove){
   const field=document.getElementById('acKey');
@@ -339,8 +377,13 @@
   if(saving)await saving;
   if(!active()||!ownersMatch())return;
   if(!remove&&(!same(snapshot(),meta)||conflict))report('Есть несохранённые изменения. Сначала синхронизируй профиль.');
+  if(!remove){
+   await progress?.run(false);
+   if(progress?.problem()&&!progress?.locked())report(progress.problem())
+  }
   await api(remove?'delete':'logout',remove?{id:meta.id,code:field.value.trim()}:{id:meta.id});
   if(field)field.value='';
+  await progress?.forget(meta.id,remove);
   switchProfile(null,remove?'delete':'logout');
   clearLink();reload(remove?'Аккаунт удалён':'Ты вышел из аккаунта')
  }
@@ -395,11 +438,17 @@
     case 'cancel':close();break;
     case 'sync':
      if(saving)await saving;
+     await progress?.run(true);
      await synchronize(true);
      if(stopped)return;
      if(conflict)versions();
-     else if(error)announce(error);
+     else if(progress?.conflict())gameVersions();
+     else if(error||progress?.problem())announce(error||progress.problem());
      else{if(step)close();ui.toast('Профиль синхронизирован')}
+     break;
+    case 'localGame':case 'cloudGame':
+     await progress.run(true,action==='cloudGame'?'cloud':'local');
+     if(progress.problem())announce(progress.problem());else{close();reload('Партии синхронизированы')}
      break;
     case 'cloud':{
      if(!conflict||conflict.id!==meta.id)return;
@@ -438,7 +487,7 @@
   document.addEventListener('keydown',e=>{
    if(!e.isComposing&&e.key==='Enter'&&e.target.id==='acKey'&&step==='login'){e.preventDefault();act('enter')}
   });
-  if(active())synchronize(true)
+  if(active()){pull();setInterval(()=>{if(!document.hidden&&!busy&&!ui.blocked())pull()},30000)}
  }
- window.ClubAccount={attach,card,act,back,active,schedule,flush};
+ window.ClubAccount={attach,card,act,back,active,schedule,flush,saveGame:()=>progress?.schedule(),checkLobby:stillOpen=>progress?.run(true,'',stillOpen)};
 })();

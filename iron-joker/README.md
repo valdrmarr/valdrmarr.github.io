@@ -1,0 +1,41 @@
+<div align="center">
+  <img src="https://valdrmarr.github.io/iron-joker/download/icon-512.png" alt="Горная пика" width="100">
+  <h1>Ирон Джокер</h1>
+  <p><strong>Горный клуб · Версия 0.7.1</strong></p>
+  <p>Карточная игра на четверых. Сыграй с друзьями по ссылке или проведи партию с ботами без интернета.</p>
+  <p><a href="https://github.com/valdrmarr/valdrmarr.github.io/releases/download/iron-joker-v0.7.1/Iron-Joker-0.7.1-direct.apk"><strong>Скачать APK · 43,8 МБ</strong></a>　·　<a href="https://valdrmarr.github.io/iron-joker/?v=0.7.1"><strong>Играть в браузере</strong></a>　·　<a href="https://valdrmarr.github.io/iron-joker/download/">Страница игры</a></p>
+</div>
+
+<p align="center">
+  <img src="https://valdrmarr.github.io/iron-joker/download/screenshots/01-menu.png" alt="Главное меню" width="29%">
+  <img src="https://valdrmarr.github.io/iron-joker/download/screenshots/02-modes.png" alt="Выбор режима" width="29%">
+  <img src="https://valdrmarr.github.io/iron-joker/download/screenshots/04-table.png" alt="Партия за игровым столом" width="29%">
+</p>
+
+## Игра с друзьями
+
+Нажми **«С друзьями»**, создай стол и отправь приглашение в чат. Друзья могут открыть его в браузере без установки и регистрации. За одним столом можно играть с Android и из браузера.
+
+## Как продолжить партию на другом устройстве
+
+1. Если у тебя ещё нет аккаунта, на устройстве с нужной партией открой **«Профиль» → «Создать аккаунт»**. Сохрани личный ключ в менеджере паролей. Игра покажет его один раз.
+2. Перед переходом подключись к интернету и нажми **«Профиль» → «Обновить»**. Дождись подтверждения сохранения.
+3. На другом устройстве выбери **«Профиль» → «Войти по ключу»** и используй тот же ключ. Если уже вошёл, нажми **«Обновить»**.
+
+Переносятся имя, аватар и флаг, оформление, звук, колода, результаты, партия с ботами и место за действующим столом с кодом на **J**. Гостевой прогресс остаётся на устройстве. Если ты сыграл разные ходы без связи, выбери нужное сохранение в профиле.
+
+> **Личный ключ открывает доступ к аккаунту.** Друзьям отправляй только приглашение. Для сеанса из 0.7.0 сначала проверь, что личный ключ сохранился, затем один раз выйди и войди снова. На GitHub Pages вход действует в текущей вкладке до 12 часов.
+
+<p align="center"><img src="https://valdrmarr.github.io/iron-joker/download/screenshots/05-bid-landscape.png" alt="Заказ взяток в горизонтальном режиме" width="88%"></p>
+
+## Установка на Android
+
+Скачай [подписанный APK](https://github.com/valdrmarr/valdrmarr.github.io/releases/download/iron-joker-v0.7.1/Iron-Joker-0.7.1-direct.apk) на телефон с Android 7 или новее. Открой файл и подтверди установку. Если система запросит разрешение на установку из браузера, его можно отключить после установки. Поверх прямой сборки 0.7.0 выбери **«Обновить»**.
+
+Это сборка для прямой установки с тестовой подписью. [Открыть релиз](https://github.com/valdrmarr/valdrmarr.github.io/releases/tag/iron-joker-v0.7.1) · [Скачать контрольную сумму](https://github.com/valdrmarr/valdrmarr.github.io/releases/download/iron-joker-v0.7.1/Iron-Joker-0.7.1-direct.apk.sha256)
+
+**SHA-256**
+
+`e3488bb623ac0269d73030a4833b9ae558aa503a5f0452cd7fbb8ef8f74e8b02`
+
+[Помощь](https://valdrmarr.github.io/iron-joker/support.html) · [Конфиденциальность](https://valdrmarr.github.io/iron-joker/club-privacy.html)

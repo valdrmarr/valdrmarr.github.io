@@ -8,16 +8,17 @@
   const q = new URLSearchParams(location.search);
   const version = q.get("v") || "";
   if (/^0\.[0-6](\.|$)/.test(version) || q.has("legacy") ||
-      (q.has("room") && version !== "0.7.0" && !/^J[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/i.test(q.get("room"))) || q.has("friends")) {
+      (q.has("room") && !["0.7.0","0.7.1"].includes(version) && !/^J[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/i.test(q.get("room"))) || q.has("friends")) {
     location.replace("/iron-joker/legacy-0.6.4.html" + location.search + location.hash);
   }
 })();
 </script>
-<meta name="application-version" content="0.7.0">
+<meta name="application-version" content="0.7.1">
 <script src="/iron-joker/pages-storage.js?v=0.7.0"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta property="og:image" content="https://valdrmarr.github.io/iron-joker/download/icon-512.png">
 <meta name="theme-color" content="#0f2d22">
-<title>Ирон Джокер · Горный клуб · 0.7.0</title>
+<title>Ирон Джокер · Горный клуб · 0.7.1</title>
 <base href="/iron-joker/game/">
 <link rel="icon" type="image/svg+xml" href="/iron-joker/mountain.svg">
 <link rel="stylesheet" href="/iron-joker/club.css">
@@ -49,6 +50,7 @@
 <script src="/iron-joker/game/card-suits.js"></script>
 <script src="/iron-joker/game/back-art.js"></script>
 <script src="/iron-joker/game/cards.js"></script>
-<script src="/iron-joker/account.js"></script>
-<script src="/iron-joker/menu.js?v=0.7.0-live1"></script>
+<script src="/iron-joker/progress.js?v=0.7.1"></script>
+<script src="/iron-joker/account.js?v=0.7.1"></script>
+<script src="/iron-joker/menu.js?v=0.7.1"></script>
 </body></html>

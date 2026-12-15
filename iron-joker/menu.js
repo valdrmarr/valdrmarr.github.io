@@ -478,7 +478,7 @@ function friends(){
  lead('Собери друзей за столом','Открой онлайн-стол и отправь друзьям ссылку или код. Если приглашение уже есть, введи код в разделе «Войти».')+
  btn('launch:friends',ico('friends')+'С друзьями','goldbtn wide')+
  (hasSavedTable()?btn('resume','Вернуться за стол','plainbtn wide'):'')+
- info('Для возврата на своё место открывай приглашение в том же браузере.'))]
+ info(ClubAccount.active()?'Чтобы вернуться за стол на другом устройстве, войди в тот же аккаунт.':'Для возврата на место гостя открывай приглашение в этом же браузере.'))]
 }
 function rankings(){
  const game=json('trick-table.match.v1');
@@ -545,9 +545,9 @@ function actions(a,k){
   case 'deck':chooseDeck(+k);break;
   case 'language':toast(+k?'Перевод пока в работе':'Выбран русский язык');break;
   case 'about':
-   dialog('Горный клуб','<div class="brandmark">'+mark()+'</div>'+lead('Ирон Джокер','Версия 0.7.0. Для игры с друзьями и синхронизации профиля нужен интернет.')+
+   dialog('Горный клуб','<div class="brandmark">'+mark()+'</div>'+lead('Ирон Джокер','Версия 0.7.1. Для игры с друзьями и синхронизации профиля нужен интернет.')+
    info('Играй как гость или создай аккаунт в профиле. У гостя результаты хранятся только на этом устройстве. <a href="/iron-joker/club-privacy.html" target="_blank" rel="noopener noreferrer">Защита данных</a>')+
-   '<div class="footlinks"><a href="/iron-joker/support.html" target="_blank" rel="noopener noreferrer">Помощь</a><a href="/iron-joker/Nunito-OFL.txt" target="_blank" rel="noopener">Nunito</a><a href="/iron-joker/Lora-OFL.txt" target="_blank" rel="noopener">Lora</a><a href="/iron-joker/themes/Oswald-OFL.txt" target="_blank" rel="noopener">Oswald</a><a href="/iron-joker/game/fonts/OFL-cormorant-garamond.txt" target="_blank" rel="noopener">Cormorant</a><a href="/iron-joker/flag-icons-LICENSE.txt" target="_blank" rel="noopener">Флаги</a><a href="/iron-joker/AB-notice.txt" target="_blank" rel="noopener">Абхазия</a></div>'+btn('close','Готово','plainbtn wide'));break;
+   '<div class="footlinks"><a href="/iron-joker/download/" target="_blank" rel="noopener">Скачать APK</a><a href="/iron-joker/support.html" target="_blank" rel="noopener noreferrer">Помощь</a><a href="/iron-joker/Nunito-OFL.txt" target="_blank" rel="noopener">Nunito</a><a href="/iron-joker/Lora-OFL.txt" target="_blank" rel="noopener">Lora</a><a href="/iron-joker/themes/Oswald-OFL.txt" target="_blank" rel="noopener">Oswald</a><a href="/iron-joker/game/fonts/OFL-cormorant-garamond.txt" target="_blank" rel="noopener">Cormorant</a><a href="/iron-joker/flag-icons-LICENSE.txt" target="_blank" rel="noopener">Флаги</a><a href="/iron-joker/AB-notice.txt" target="_blank" rel="noopener">Абхазия</a></div>'+btn('close','Готово','plainbtn wide'));break;
  }
 }
 game.addEventListener('click',e=>{
@@ -561,8 +561,9 @@ document.addEventListener('keydown',e=>{
  if(e.key==='Enter'&&e.target.id==='nickname'){e.preventDefault();saveProfile()}
 });
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
+window.addEventListener('clubprogress',()=>{if(!modal)render()});
 const invitation=new URLSearchParams(location.search).get('room')?.trim().toUpperCase();
-if(invitation&&(invitation.startsWith("J")||new URLSearchParams(location.search).get("v")==="0.7.0")&&/^[JSR][ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(invitation))location.replace('/iron-joker/game/?room='+encodeURIComponent(invitation));
+if(invitation&&(invitation.startsWith("J")||["0.7.0","0.7.1"].includes(new URLSearchParams(location.search).get("v")))&&/^[JSR][ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(invitation))location.replace('/iron-joker/game/?room='+encodeURIComponent(invitation));
 else {
  render();
  ClubAccount.attach({btn,ico,esc,dialog,hideModal,toast,profile:()=>show('profile'),inProfile:()=>view==='profile',blocked:()=>!!modal&&!box.querySelector('.accountDialog')});

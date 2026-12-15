@@ -79,8 +79,7 @@
   }));
   paintAvatar();
 
-  // Count finalized deals only. Private hands, credentials and room URLs
-  // stay in the native save and never enter the club's profile counters.
+  // Only finalised deals enter the counters. The save travels separately.
   function credit(view, id) {
     const rows = view?.history;
     if (!rows?.length || !view.humanSeats?.includes(0)) return;
@@ -107,6 +106,7 @@
     delete marks[id];
     stats.credited = {...Object.fromEntries(Object.entries(marks).slice(-31)), [id]:rows.length};
     put(statsKey, JSON.stringify(stats));
+    window.ClubAccount?.saveGame?.();
   }
   function watchScores() {
     const nativeSave = window.storeGame;
@@ -119,6 +119,7 @@
         put(soloKey,key);
       }
       credit(state,key);
+      window.ClubAccount?.saveGame?.();
     };
     window.TableRooms.on(({room,view}) => {
       if (room && !room.spectator && view) credit(view, "room:" + room.code + ":" + (room.matchNumber ?? 1));
