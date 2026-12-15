@@ -1,0 +1,79 @@
+name: Publish signed Android APK after the installed tests
+on:
+  push:
+    branches: ['release/android-061-verified']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    name: GitHub prerelease for testers
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Confirm the Android 16 job completed all tests on the same APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49445628569" > tested.json
+          jq -e --arg sha "8c9d4337670b8610977028edbd5621063bf55969" '.head_sha==$sha and .event=="push" and .conclusion=="success" and .path==".github/workflows/installed-android-061.yml"' tested.json
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: iron-joker-beta
+          github-token: ${{ github.token }}
+          run-id: '49445227769'
+          path: dist
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: iron-joker-offline-screens
+          github-token: ${{ github.token }}
+          run-id: '49445628569'
+          path: screenshots
+      - name: Publish only after the installed package passes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          echo "90a6a5ff342c58b158a6fd95c3a05d8b193fbb631948b7ce743b49b0c95fce2c  Iron-Joker-0.6.1-beta.apk" | sha256sum --check
+          sha256sum --check Iron-Joker-0.6.1-beta.apk.sha256
+          cat > notes.md <<'END'
+          **Тестовая версия для Android** · Ирон Джокер 0.6.1
+
+          Скачайте **Iron-Joker-0.6.1-beta.apk**. Архивы Source code содержат исходный код.
+          Для установки требуется Android 7.0 или новее с актуальным Android System WebView.
+
+          **Если установлена 0.6.0**, сначала завершите партии. У этой бета-версии новый тестовый сертификат. Удалите прежнюю сборку перед установкой. При удалении будут стёрты сохранения и ключи мест на этом устройстве.
+
+          **Что нового**
+
+          - В настройках можно выбрать горизонтальную или вертикальную ориентацию. Режим «Авто» следует настройкам устройства.
+          - Изменяйте ориентацию прямо за столом. Выбранный режим сохраняется после перезапуска, в горизонтальном режиме телефон можно повернуть любой стороной.
+          - Для широкого экрана адаптированы игровой стол, рука, выбор заказа и экраны игры.
+
+          [Горизонтальный стол](https://github.com/valdrmarr/valdrmarr.github.io/releases/download/android-v0.6.1-beta.1/landscape-table.png) · [Заказ](https://github.com/valdrmarr/valdrmarr.github.io/releases/download/android-v0.6.1-beta.1/landscape-bid.png) · [Вертикальный стол](https://github.com/valdrmarr/valdrmarr.github.io/releases/download/android-v0.6.1-beta.1/portrait-table.png)
+
+          **Как играть**
+
+          - Для партии с ботами подключение к интернету не требуется.
+          - С друзьями играйте через [тестовый сайт](https://iron-joker-playtest.vesternblack.workers.dev/) или эту же сборку.
+          - Чтобы вернуться на своё место, используйте то же приложение на том же устройстве. У браузера и APK разные данные. Не удаляйте приложение и не очищайте данные до завершения партии.
+          - Чтобы открыть ссылку из браузера, выберите «Открыть в приложении». Также можно вставить ссылку или код в форме входа.
+
+          **Проверка сборки**
+
+          На [эмуляторе Android 16](https://github.com/valdrmarr/valdrmarr.github.io/actions/runs/49445628569) проверены установка, переключение режимов, восстановление после остановки приложения, раздача без сети и повторный вход за тестовый стол ожидания. На отдельных устройствах в многооконном режиме система может ограничить поворот.
+
+          В одном прогоне на Android 15 после принудительной остановки без сети тест не дождался возврата по приглашению. Для повторного входа за онлайн-стол понадобится подключение к интернету.
+
+          Тестовая сборка подписана временным ключом. Для следующего обновления также может потребоваться переустановка. Версия для Google Play будет выпущена отдельно.
+          END
+          printf '\nКонтрольная сумма SHA-256\n\n```text\n' >> notes.md
+          cat Iron-Joker-0.6.1-beta.apk.sha256 >> notes.md
+          printf '```\n' >> notes.md
+          for image in landscape-table landscape-bid portrait-table; do test -s "../screenshots/$image.png"; done
+          gh release create android-v0.6.1-beta.1 --repo "$GITHUB_REPOSITORY" \
+            --target "95d827dd813d86ada3679518dc33d10a3f2caa17" --prerelease --title "Ирон Джокер 0.6.1 · Android beta" \
+            --notes-file notes.md Iron-Joker-0.6.1-beta.apk Iron-Joker-0.6.1-beta.apk.sha256 \
+            ../screenshots/landscape-table.png ../screenshots/landscape-bid.png ../screenshots/portrait-table.png
