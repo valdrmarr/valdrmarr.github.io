@@ -1,4 +1,4 @@
-// Server tables (S...) and the compatibility bridge for older invitations.
+// One authoritative live table per invitation. Existing invitations retain their seats.
 // Only a per-room bearer secret is persisted. The deck and the game clock
 // belong to the server even when this tab was the one that created the room.
 window.TableRooms = ((legacy) => {
@@ -6,13 +6,12 @@ window.TableRooms = ((legacy) => {
   const script = document.querySelector('script[data-relay][src*="rooms.js"]');
   const relay = script?.dataset.relay;
   const endpoint = relay === "same-origin" ? location.origin : relay;
-  // Only the Pages build has a second, fixed endpoint. A code selects a
-  // namespace, never an arbitrary URL or a destination for an existing seat.
-  const backup = script?.dataset.reserve;
-  const isReserve = code => code.startsWith("R");
-  const wireCode = code => isReserve(code) ? "S" + code.slice(1) : code;
+  // The host chooses a code exactly once. Never get the service origin from
+  // a link, move a seat to a different database, or send account credentials.
+  const tables = script?.dataset.tables;
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  const pattern = backup ? /^[SR][ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/ : /^S[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/;
+  const pattern = /^[JSR][ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/;
+  const wireCode = code => code[0] === "R" ? "S" + code.slice(1) : code;
   const prefix = "iron-joker.server-seat.v1.";
   const ttl = 86400000;
   const listeners = new Set(), reactions = new Set();
@@ -53,15 +52,9 @@ window.TableRooms = ((legacy) => {
   }
   function address(code) {
     if (!pattern.test(code)) throw new Error("Проверьте код стола.");
-    if (!endpoint) throw new Error("Не задан сервер игры. Обновите страницу.");
-    return new URL("/api/table/" + wireCode(code), isReserve(code) ? backup : endpoint);
-  }
-  function directLink(code) {
-    if (!pattern.test(code) || isReserve(code) || !endpoint || endpoint === location.origin || readSeat(code)) return "";
-    const url = new URL("game/", endpoint);
-    url.searchParams.set("room", code);
-    url.searchParams.set("v", "0.7.0");
-    return url.href;
+    const origin = code[0] === "S" ? endpoint : tables;
+    if (!origin) throw new Error("Не задан сервер игры. Обновите страницу.");
+    return new URL("/api/table/" + wireCode(code), origin);
   }
   function invite(code) {
     const link = new URL("https://valdrmarr.github.io/iron-joker/game/");
@@ -138,12 +131,12 @@ window.TableRooms = ((legacy) => {
   function serverError(packet, status) {
     return Object.assign(new Error(packet?.error || "Сервер игры временно недоступен."), {status, confirmed:!!packet?.error});
   }
-  // For cross-origin club requests a UTF-8 string avoids an extra preflight.
-  // The original server only accepts application/json.
+  // Cross-origin tables can accept a UTF-8 JSON string without preflight.
+  // Keep the negotiated transport separate from earlier protocol versions.
   const jsonType = "application/json";
   const simpleType = "text/plain;charset=UTF-8";
-  let clubType = endpoint === location.origin ? jsonType : simpleType;
-  const contentType = code => isReserve(code) ? jsonType : clubType;
+  const formats = {J:simpleType, S:endpoint === location.origin ? jsonType : simpleType, R:jsonType};
+  const contentType = code => formats[code[0]];
   async function exchange(code, payload, type, timeout) {
     const url = address(code);
     const controller = new AbortController();
@@ -157,7 +150,7 @@ window.TableRooms = ((legacy) => {
       if (!packet || typeof packet!=="object" || (packet.rid && packet.rid !== payload.rid)) throw networkError();
       if (!response.ok || packet?.error) throw serverError(packet, packet?.status || response.status);
       if (packet.rid !== payload.rid) throw networkError();
-      if (isReserve(code) && packet.room?.code === wireCode(code)) packet.room.code = code;
+      if (code[0] === "R" && packet.room?.code === wireCode(code)) packet.room.code = code;
       return packet;
     } catch (error) {
       throw error.status ? error : networkError();
@@ -166,16 +159,16 @@ window.TableRooms = ((legacy) => {
   async function post(code, payload) {
     const first = contentType(code);
     // Admission on both servers is idempotent with the same token and rid.
-    // Never replay moves, seat changes, reactions, or start/leave commands.
+    // Automatic HTTP retries are limited to admission and public status.
     const safe = ["inspect","watch","join","resume","create"].includes(payload.op);
     try {
       return await exchange(code, payload, first, payload.op==="inspect" ? 3800 : 7500);
     } catch (error) {
-      if (!safe || navigator.onLine === false || (!error.network && error.status!==415)) throw error;
-      const alternate = !isReserve(code) && endpoint!==location.origin;
+      if (!safe || navigator.onLine === false || (!error.network && ![415,502,503,504].includes(error.status))) throw error;
+      const alternate = code[0] === "J" || (code[0] === "S" && endpoint !== location.origin);
       const next = alternate ? (first===simpleType ? jsonType : simpleType) : first;
       const result = await exchange(code,payload,next,payload.op==="inspect" ? 4000 : 7500);
-      if (alternate) clubType = next;
+      if (alternate) formats[code[0]] = next;
       return result;
     }
   }
@@ -282,11 +275,100 @@ window.TableRooms = ((legacy) => {
     const interval = s.ws?.readyState === 1 ? quiet : document.hidden ? 6000 : latest.room?.started ? 880 : 1400;
     s.timer = setTimeout(() => sync(s), delay ?? interval);
   }
-  // D1 is authoritative. Mobile browsers synchronize through a same-origin HTTP endpoint.
-  function connect(s) {}
+  function connect(s) {
+    if (s.code[0] !== "J" || active !== s || s.paused || s.ws || typeof WebSocket !== "function" || Date.now() < s.retryAt) return;
+    const url = address(s.code);
+    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+    let socket;
+    try { socket = new WebSocket(url.href); }
+    catch { s.retryAt = Date.now() + 30000; return; }
+    s.ws = socket;
+    const alive = () => active === s && s.ws === socket;
+    function broken(event) {
+      if (!alive()) return;
+      detach(s);
+      if (event?.code === 4001) {
+        finish(s, "Это место открыто в другой вкладке. Для возврата подключитесь снова.");
+        return;
+      }
+      s.retryAt = Date.now() + Math.min(60000, 3000 * 2 ** Math.min(5, s.wsFailures++));
+      schedule(s, 100);
+    }
+    s.handshake = setTimeout(broken, 5500);
+    socket.onclose = broken;
+    socket.onerror = broken;
+    socket.onopen = () => {
+      if (!alive()) return;
+      clearTimeout(s.handshake);
+      // The first message authenticates this socket. HTTP remains usable
+      // while the upgrade is in progress.
+      sync(s, true);
+    };
+    socket.onmessage = event => {
+      if (!alive()) return;
+      let packet;
+      try { packet = JSON.parse(event.data); }
+      catch { broken(); return; }
+      if (!packet || typeof packet !== "object") { broken(); return; }
+      const waiter = s.waiters.get(packet.rid);
+      if (waiter) {
+        if (packet.error) waiter.reject(serverError(packet, packet.status || 500));
+        else waiter.resolve(packet);
+        return;
+      }
+      if (packet.error) {
+        const error = serverError(packet, packet.status);
+        if (!expired(s,error)) broken();
+        return;
+      }
+      if (packet.reaction) {
+        const {id,seat} = packet.reaction;
+        if (Number.isInteger(seat) && seat > 0 && seat < 4 && legacy.reactionIds.includes(id)) {
+          notify(reactions, {seat,id});
+        }
+        return;
+      }
+      try {
+        receive(s, packet);
+        schedule(s);
+      } catch {
+        s.needFull = true;
+        schedule(s, 0);
+      }
+    };
+  }
   async function send(s, payload) {
-    s.pulseAt=Date.now()+5000;
-    return post(s.code,payload);
+    s.pulseAt = Date.now()+5000;
+    const socket = s.ws;
+    if (socket?.readyState === 1) {
+      try {
+        return await new Promise((resolve,reject) => {
+          const timeout = setTimeout(() => reject(networkError()), 2800);
+          function settle(callback, value) {
+            clearTimeout(timeout);
+            s.waiters.delete(payload.rid);
+            callback(value);
+          }
+          s.waiters.set(payload.rid, {
+            resolve:result => settle(resolve, result),
+            reject:error => settle(reject, error)
+          });
+          try { socket.send(JSON.stringify(payload)); }
+          catch { settle(reject,networkError()); }
+        });
+      } catch (error) {
+        if (error.status || active !== s || s.paused || payload.op==="react") throw error;
+        if (s.ws === socket) {
+          detach(s);
+          s.retryAt = Date.now() + 5000;
+        }
+      } finally {
+        s.waiters.delete(payload.rid);
+      }
+    }
+    // The WS response may have been lost after the durable commit. Replay
+    // precisely the same request ID and game revision through HTTPS.
+    return post(s.code, payload);
   }
   async function sync(s, handshake = false) {
     if (active !== s || s.paused || !latest.room) return;
@@ -330,14 +412,8 @@ window.TableRooms = ((legacy) => {
       // its reply arrives. Save our secret before the first network write.
       if (reserve) remember(s, null);
       const data = request(s, op, params);
-      // A room secret is separate from the optional account session. Never
-      // include either in an invite, a spectator request or an event frame.
-      if (reserve && !isReserve(code)) {
-        const session = window.IronProfile?.session();
-        if (session) data.session = session;
-      }
-      if (reserve && isReserve(code) && /^face\d+$/.test(data.avatar)) {
-        // The original service only stores the six classic portrait IDs.
+      // Classic R invitations still use the original six portrait IDs.
+      if (reserve && code[0] === "R" && /^face\d+$/.test(data.avatar)) {
         const classic = ["helmet","mountains","historic","modern","tears","flag"];
         data.avatar = classic[Number(data.avatar.slice(4)) % classic.length];
       }
@@ -354,10 +430,9 @@ window.TableRooms = ((legacy) => {
       throw error;
     }
   }
-  async function create({name,avatar,roomName,format="solo",penalty=500,difficulty="amateur",deckId="default",reserve=false}={}) {
-    if (reserve && !backup) throw new Error("Резервный сервер недоступен.");
+  async function create({name,avatar,roomName,format="solo",penalty=500,difficulty="amateur",deckId="default"}={}) {
     let code;
-    do { code = (reserve ? "R" : "S") + Array.from(random(8), byte => alphabet[byte % 32]).join(""); } while (readSeat(code));
+    do { code = (tables ? "J" : "S") + Array.from(random(8), byte => alphabet[byte % 32]).join(""); } while (readSeat(code));
     return open(code,"create",{name,avatar,roomName,format,penalty,difficulty,deckId},hex(32));
   }
   async function join({code:value,name,avatar}={}) {
@@ -445,7 +520,7 @@ window.TableRooms = ((legacy) => {
   function react(id) {
     const s = active;
     if (!s) return legacy.react(id);
-    if (!s.token || latest.status !== "ready" || !latest.room?.reactions ||
+    if (!s.token || (s.code[0]==="J" && s.ws?.readyState!==1) || latest.status !== "ready" || !latest.room?.reactions ||
         !legacy.reactionIds.includes(id) || Date.now() < s.reactionAfter) return false;
     s.reactionAfter = Date.now() + legacy.reactionDelay;
     send(s,request(s,"react",{id})).catch(() => {});
@@ -479,7 +554,6 @@ window.TableRooms = ((legacy) => {
   document.addEventListener("visibilitychange", () => { if (!document.hidden) wake(); });
 
   return Object.freeze({...legacy, on, onReaction, react, inspect, saved, create, join, watch, resume, leave,
-    directLink, supportsReserve:!!backup,
     start:() => active ? command("start") : legacy.start(),
     setSeat:seat => active ? command("seat",{seat}) : legacy.setSeat(seat),
     releaseOffline:seat => active ? command("release",{seat}) : legacy.releaseOffline(seat),

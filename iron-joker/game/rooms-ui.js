@@ -9,10 +9,7 @@ window.TableRoomUI = (() => {
   const codeInput = el("room-code-input");
   const lastTableKey = "iron-joker.last-table";
   const codeQuery = "room";
-  const serverCode = rooms?.supportsReserve ? /^[SR][ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/ : /^S[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/;
-  const reserve = el("room-reserve");
-  el("room-reserve-option").hidden = !rooms?.supportsReserve;
-  reserve.checked = !!rooms?.supportsReserve && new URL(location.href).searchParams.get("server") === "reserve";
+  const serverCode = /^[JSR][ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/;
   const viewer = window.TableWatch;
   let latest = {room:null, status:"idle", pending:false, error:""};
   let active = false;
@@ -67,6 +64,7 @@ window.TableRoomUI = (() => {
     if (code) url.searchParams.set(codeQuery, code);
     else url.searchParams.delete(codeQuery);
     url.searchParams.delete("friends");
+    url.searchParams.delete("server");
     if (url.href !== location.href) history.replaceState(history.state, "", url);
   }
   function announce(message, error = false) {
@@ -110,16 +108,20 @@ window.TableRoomUI = (() => {
     const query = probe = {code, checking:true};
     probeTimer = setTimeout(async () => {
       if (query !== probe) return;
+      // The public status is advisory. On a slow connection let the player
+      // submit without waiting for a full timeout. Join validates the seat.
+      const unlock = setTimeout(() => {
+        if (query !== probe || code !== enteredCode() || operation || latest.room) return;
+        query.checking = false;
+        draw();
+      }, 700);
       try {
         if (navigator.onLine === false) throw new Error("Нет подключения к интернету.");
         query.info = await rooms.inspect(code);
       } catch (error) {
         query.network = !!error?.network;
-        query.error = query.network
-          ? "Не удалось проверить стол. Введите имя и попробуйте войти." +
-            (rooms.supportsReserve && code.startsWith("S") ? " Если снова не получится, попросите ведущего создать стол на резервном сервере." : "")
-          : error?.message || "Не удалось проверить стол.";
-      }
+        if (!query.network) query.error = error?.message || "Не удалось проверить стол.";
+      } finally { clearTimeout(unlock); }
       if (query === probe && code === enteredCode()) {
         query.checking = false;
         draw();
@@ -229,7 +231,7 @@ window.TableRoomUI = (() => {
     const saved = savedRoom(code || undefined);
     const action = entryAction();
     const server = serverCode.test(code);
-    const needName = action === "create" || action === "join";
+    const needName = action === "create" || action === "join" || action === "checking";
     const watching = action === "watch";
     const ended = watching && probe.info.ended;
     const matching = join && code && saved;
@@ -252,11 +254,6 @@ window.TableRoomUI = (() => {
     note.textContent = watching ? "Уже играли здесь? Откройте ссылку в прежнем браузере или приложении, чтобы вернуть своё место."
       : server && (needName || matching) ? returnHere : "";
     note.hidden = !note.textContent;
-    const direct = el("room-direct");
-    const link = join && !busy && !saved && probe?.code===code && probe.network && rooms?.directLink?.(code);
-    el("room-android").hidden = direct.hidden = !link;
-    if (link) direct.href = link;
-    else direct.removeAttribute("href");
     for (const control of form.elements) {
       control.disabled = busy || (control === codeInput && !join) || (!needName && el("room-profile").contains(control));
     }
@@ -264,7 +261,7 @@ window.TableRoomUI = (() => {
     submit.dataset.action = action;
     submit.disabled = busy || action === "checking" || navigator.onLine === false;
     submit.firstElementChild.textContent = busy ? "Подключаемся…" : ({
-      create:reserve.checked ? "Создать резервный стол" : "Создать стол", join:"Присоединиться", resume:"Вернуться за стол",
+      create:"Создать стол", join:"Присоединиться", resume:"Вернуться за стол",
       watch:ended ? "Смотреть итоги" : "Смотреть партию", checking:"Проверяем стол…", inspect:"Проверить ещё раз"
     })[action];
   }
@@ -286,7 +283,7 @@ window.TableRoomUI = (() => {
     const connection = el("room-connection");
     connection.hidden = false;
     connection.dataset.ok = String(ready);
-    connection.textContent = ready ? (room.code.startsWith("R") ? "Резервный сервер" : "На связи") : latest.status === "reconnecting" ? "Восстанавливаем связь…" : "Связь потеряна";
+    connection.textContent = ready ? "На связи" : latest.status === "reconnecting" ? "Восстанавливаем связь…" : "Связь потеряна";
     el("room-copy-code").disabled = el("room-copy-link").disabled = !ready;
     if (!ready || el("room-code").textContent !== room.code) {
       el("room-copy-status").textContent = "";
@@ -357,7 +354,7 @@ window.TableRoomUI = (() => {
     attempt = mode;
     run(mode, () => mode === "join"
       ? rooms.join({avatar:TableAvatars.selected, code:code || codeInput.value.trim(), name})
-      : rooms.create({reserve:reserve.checked, avatar:TableAvatars.selected, name, roomName:"Стол " + name, format:form.querySelector('[name="room-format"]:checked').value,
+      : rooms.create({avatar:TableAvatars.selected, name, roomName:"Стол " + name, format:form.querySelector('[name="room-format"]:checked').value,
           penalty:Number(form.querySelector('[name="room-penalty"]:checked').value),
           deckId:TableOptions.deckId,
           difficulty:form.querySelector('[name="room-difficulty"]:checked').value}));
@@ -527,7 +524,6 @@ window.TableRoomUI = (() => {
   form.addEventListener("submit", event => { event.preventDefault(); submit(); });
   codeInput.addEventListener("input", () => refreshEntry(180));
   form.addEventListener("change", event => {
-    if (event.target === reserve) refreshEntry();
     if (event.target.name === "room-mode") {
       markMode(entryMode());
       refreshEntry();

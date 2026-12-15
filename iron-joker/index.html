@@ -8,7 +8,7 @@
   const q = new URLSearchParams(location.search);
   const version = q.get("v") || "";
   if (/^0\.[0-6](\.|$)/.test(version) || q.has("legacy") ||
-      (q.has("room") && version !== "0.7.0") || q.has("friends")) {
+      (q.has("room") && version !== "0.7.0" && !/^J[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/i.test(q.get("room"))) || q.has("friends")) {
     location.replace("/iron-joker/legacy-0.6.4.html" + location.search + location.hash);
   }
 })();
@@ -50,5 +50,5 @@
 <script src="/iron-joker/game/back-art.js"></script>
 <script src="/iron-joker/game/cards.js"></script>
 <script src="/iron-joker/account.js"></script>
-<script src="/iron-joker/menu.js?v=0.7.0-join1"></script>
+<script src="/iron-joker/menu.js?v=0.7.0-live1"></script>
 </body></html>

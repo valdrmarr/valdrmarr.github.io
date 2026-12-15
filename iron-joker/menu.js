@@ -562,7 +562,7 @@ document.addEventListener('keydown',e=>{
 });
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
 const invitation=new URLSearchParams(location.search).get('room')?.trim().toUpperCase();
-if(invitation&&new URLSearchParams(location.search).get("v")==="0.7.0"&&/^[SR][ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(invitation))location.replace('/iron-joker/game/?room='+encodeURIComponent(invitation));
+if(invitation&&(invitation.startsWith("J")||new URLSearchParams(location.search).get("v")==="0.7.0")&&/^[JSR][ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(invitation))location.replace('/iron-joker/game/?room='+encodeURIComponent(invitation));
 else {
  render();
  ClubAccount.attach({btn,ico,esc,dialog,hideModal,toast,profile:()=>show('profile'),inProfile:()=>view==='profile',blocked:()=>!!modal&&!box.querySelector('.accountDialog')});
