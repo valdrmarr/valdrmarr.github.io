@@ -1,0 +1,29 @@
+name: Document Android 15 invitation test results
+on:
+  push:
+    branches: ['release/invitation-check-061']
+permissions:
+  contents: write
+jobs:
+  notes:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=android-v0.6.1-beta.1
+          export GH_REPO="$GITHUB_REPOSITORY"
+          gh release view "$tag" --json isPrerelease,targetCommitish,body > original.json
+          jq -e '.isPrerelease and .targetCommitish=="95d827dd813d86ada3679518dc33d10a3f2caa17"' original.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          body=json.loads(Path('original.json').read_text())['body']
+          assert 'На двух размерах экрана' in body and 'web-landscape-table.png' in body
+          result="На Android 15 [возврат в настоящую онлайн-комнату](https://github.com/valdrmarr/valdrmarr.github.io/actions/runs/49447340256) после остановки опубликованной сборки прошёл успешно."
+          body=body.replace("На двух размерах экрана",result+"\n\nНа двух размерах экрана")
+          body=body.replace("Для повторного входа за онлайн-стол понадобится подключение к интернету.", "При [повторной проверке](https://github.com/valdrmarr/valdrmarr.github.io/actions/runs/49447162268) в отдельной сборке с тем же игровым кодом ожидание перед остановкой увеличили с 0,75 до 5,5 секунды. Все пять проверок прошли. Сохранение места при мгновенном завершении процесса ещё нужно проверить на телефоне.")
+          Path('notes.md').write_text(body)
+          PY
+          gh release edit "$tag" --notes-file notes.md
