@@ -2,8 +2,8 @@ name: Ирон Джокер · Android beta
 on:
   push:
     branches:
-      - qa/android-toolchain-060
-      - mobile/android-0.6.0
+      - qa/android-toolchain-061
+      - mobile/android-0.6.1
     paths:
       - mobile/**
       - iron-joker/**
@@ -61,7 +61,7 @@ jobs:
           "$tools_dir/apksigner" verify --verbose --print-certs "dist/$apk"
           "$tools_dir/apksigner" verify --verbose tests/smoke.apk
           "$tools_dir/aapt" dump badging "dist/$apk" > "$RUNNER_TEMP/badging.txt"
-          grep "^package: name='io.github.valdrmarr.ironjoker.beta' " "$RUNNER_TEMP/badging.txt" | grep -F "versionName='$version'"
+          grep "^package: name='io.github.valdrmarr.ironjoker.beta' " "$RUNNER_TEMP/badging.txt" | grep -F "versionName='$version'" | grep -F "versionCode='6001'"
           grep "^launchable-activity:" "$RUNNER_TEMP/badging.txt"
           grep "^targetSdkVersion:'36'" "$RUNNER_TEMP/badging.txt"
           if grep -q '^application-debuggable' "$RUNNER_TEMP/badging.txt"; then exit 1; fi
@@ -86,7 +86,7 @@ jobs:
           retention-days: 1
 
   smoke:
-    name: Install, play offline, restore, open invitation
+    name: Install, rotate display, play offline, restore and rejoin
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -118,10 +118,20 @@ jobs:
           heap-size: 256M
           emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader -feature -Vulkan -camera-back none -camera-front none
           script: bash mobile/test-installed.sh
+      - name: Save synthetic offline screenshots only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: iron-joker-offline-screens
+          path: |
+            offline-screens/landscape-bid.png
+            offline-screens/landscape-table.png
+            offline-screens/portrait-table.png
+          if-no-files-found: error
+          retention-days: 30
 
   publish:
     name: GitHub prerelease for testers
-    if: github.ref == 'refs/heads/mobile/android-0.6.0'
+    if: github.ref == 'refs/heads/mobile/android-0.6.1'
     needs: smoke
     permissions:
       contents: write
@@ -138,23 +148,37 @@ jobs:
         working-directory: dist
         run: |
           set -euo pipefail
-          sha256sum --check Iron-Joker-0.6.0-beta.apk.sha256
+          sha256sum --check Iron-Joker-0.6.1-beta.apk.sha256
           cat > notes.md <<'END'
-          **Тестовая версия для Android** · Ирон Джокер 0.6.0
+          **Тестовая версия для Android** · Ирон Джокер 0.6.1
 
-          Скачайте **Iron-Joker-0.6.0-beta.apk**. Архивы Source code содержат исходный код.
+          Скачайте **Iron-Joker-0.6.1-beta.apk**. Архивы Source code содержат исходный код.
           Для установки требуется Android 7.0 или новее с актуальным Android System WebView.
+
+          **Если установлена 0.6.0**, сначала завершите партии. У этой бета-версии новый тестовый сертификат. Удалите прежнюю сборку перед установкой. При удалении будут стёрты сохранения и ключи мест на этом устройстве.
+
+          **Что нового**
+
+          - В настройках можно выбрать горизонтальную или вертикальную ориентацию. Режим «Авто» следует настройкам устройства.
+          - Изменяйте ориентацию прямо за столом. Выбранный режим сохраняется после перезапуска, в горизонтальном режиме телефон можно повернуть любой стороной.
+          - Для широкого экрана адаптированы игровой стол, рука, выбор заказа и экраны игры.
+
+          **Как играть**
 
           - Для партии с ботами подключение к интернету не требуется.
           - С друзьями играйте через [тестовый сайт](https://iron-joker-playtest.vesternblack.workers.dev/) или эту же сборку.
           - Чтобы вернуться на своё место, используйте то же приложение на том же устройстве. У браузера и APK разные данные. Не удаляйте приложение и не очищайте данные до завершения партии.
           - Чтобы открыть ссылку из браузера, выберите «Открыть в приложении». Также можно вставить ссылку или код в форме входа.
 
-          **Установка и обновления.** У бета-версии отдельный идентификатор и временная подпись. Перед установкой следующей тестовой сборки может потребоваться удаление предыдущей со сбросом локальных данных. Эта сборка не предназначена для Google Play.
+          **Проверка сборки**
+
+          На эмуляторе Android 15 проверены установка, переключение режимов, восстановление после остановки приложения, раздача без сети и повторный вход за тестовый стол ожидания. На отдельных устройствах в многооконном режиме система может ограничить поворот.
+
+          Тестовая сборка подписана временным ключом. Для следующего обновления также может потребоваться переустановка. Версия для Google Play будет выпущена отдельно.
           END
           printf '\nКонтрольная сумма SHA-256\n\n```text\n' >> notes.md
-          cat Iron-Joker-0.6.0-beta.apk.sha256 >> notes.md
+          cat Iron-Joker-0.6.1-beta.apk.sha256 >> notes.md
           printf '```\n' >> notes.md
-          gh release create android-v0.6.0-beta.1 --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --prerelease --title "Ирон Джокер 0.6.0 · Android beta" \
-            --notes-file notes.md Iron-Joker-0.6.0-beta.apk Iron-Joker-0.6.0-beta.apk.sha256
+          gh release create android-v0.6.1-beta.1 --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --prerelease --title "Ирон Джокер 0.6.1 · Android beta" \
+            --notes-file notes.md Iron-Joker-0.6.1-beta.apk Iron-Joker-0.6.1-beta.apk.sha256

@@ -18,6 +18,9 @@ adb shell cmd connectivity airplane-mode enable
 adb shell svc wifi disable
 adb shell svc data disable
 adb shell settings get global airplane_mode_on | grep -q '^1'
+# offlineDeal selects landscape. afterRestart verifies persistence, restores the
+# hand and rotates to portrait. invitation verifies that preference again.
+# stagingCreate returns to auto before the real network checks.
 for check in offlineDeal afterRestart invitation stagingCreate stagingResumeAndClose; do
   if [[ "$check" == stagingCreate ]]; then
     adb shell cmd connectivity airplane-mode disable
@@ -31,4 +34,19 @@ for check in offlineDeal afterRestart invitation stagingCreate stagingResumeAndC
   adb shell am force-stop "$pkg"
   adb shell am instrument -w -e class "io.github.valdrmarr.ironjoker.GameSmoke#$check" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/$check.out"
   grep -q '^OK (1 test)' "$RUNNER_TEMP/$check.out"
+  if [[ "$check" == afterRestart ]]; then
+    mkdir -p offline-screens
+    for name in landscape-bid landscape-table portrait-table; do
+      adb pull "/sdcard/Android/data/$pkg/files/$name.png" "offline-screens/$name.png"
+    done
+    python3 - <<'PY'
+import pathlib, struct
+for image in pathlib.Path('offline-screens').glob('*.png'):
+    header = image.read_bytes()[:24]
+    assert header[:8] == b'\x89PNG\r\n\x1a\n'
+    w, h = struct.unpack('>II', header[16:24])
+    assert (w > h if image.name.startswith('landscape') else h > w), image.name
+    print(image.name, w, h)
+PY
+  fi
 done

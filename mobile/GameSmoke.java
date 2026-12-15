@@ -3,11 +3,17 @@ package io.github.valdrmarr.ironjoker;
 import static org.junit.Assert.*;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
+import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.SystemClock;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import org.junit.Test;
@@ -18,6 +24,10 @@ public class GameSmoke {
     private static final String ROOM = "SABCDEFGH";
     private static final String LINK = "https://iron-joker-playtest.vesternblack.workers.dev/?room=" + ROOM;
     private static final String NATIVE = "location.origin === 'https://localhost' && window.Capacitor?.isNativePlatform?.()";
+    private static final String DISPLAY = "iron-joker.orientation.v1";
+    private static final String PLAYABLE = "document.body?.dataset.screen==='game' && " +
+        "document.querySelectorAll('#hand .card').length===9 && document.querySelector('#hand .card.available')";
+    private static final String HAND = "[...document.querySelectorAll('#hand .card')].map(c=>c.dataset.cardId).sort()";
 
     private String evaluate(ActivityScenario<MainActivity> app, String expr) throws Exception {
         LinkedBlockingQueue<String> answer = new LinkedBlockingQueue<>();
@@ -35,13 +45,74 @@ public class GameSmoke {
             SystemClock.sleep(250);
         }
         fail("Timeout waiting for " + expr + ". Page state " +
-            evaluate(app, "[location.origin,document.readyState,document.body?.dataset.screen,navigator.onLine,document.getElementById('room-feedback')?.textContent.slice(0,180)]"));
+            evaluate(app, "[location.origin,document.readyState,document.body?.dataset.screen,navigator.onLine,innerWidth,innerHeight," +
+                "localStorage.getItem('iron-joker.orientation.v1'),typeof window.Capacitor?.Plugins?.TableOrientation?.setOrientation," +
+                "document.getElementById('room-feedback')?.textContent.slice(0,180)]"));
+    }
+
+    private void verifyOrientation(ActivityScenario<MainActivity> app, String mode) throws Exception {
+        String shape = mode.equals("landscape") ? "innerWidth > innerHeight" :
+            mode.equals("portrait") ? "innerHeight > innerWidth" : "true";
+        waitFor(app, shape + " && localStorage.getItem('" + DISPLAY + "')==='" + mode + "'" +
+            " && document.querySelector('[data-orientation-choice=" + mode + "][aria-pressed=true]')");
+        int[] config = new int[2];
+        long deadline = SystemClock.elapsedRealtime() + 10000;
+        do {
+            app.onActivity(activity -> {
+                config[0] = activity.getRequestedOrientation();
+                config[1] = activity.getResources().getConfiguration().orientation;
+            });
+            if (config[0] == TableOrientationPlugin.requested(mode)) break;
+            SystemClock.sleep(120);
+        } while (SystemClock.elapsedRealtime() < deadline);
+        if (mode.equals("landscape")) {
+            assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, config[0]);
+            assertEquals(Configuration.ORIENTATION_LANDSCAPE, config[1]);
+        } else if (mode.equals("portrait")) {
+            assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT, config[0]);
+            assertEquals(Configuration.ORIENTATION_PORTRAIT, config[1]);
+        } else {
+            assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, config[0]);
+        }
+        System.out.println("Verified native orientation " + mode + " " + evaluate(app, "[innerWidth,innerHeight]"));
+    }
+
+    private void chooseOrientation(ActivityScenario<MainActivity> app, String mode) throws Exception {
+        boolean atTable = "true".equals(evaluate(app, "document.body.dataset.screen==='game'"));
+        String scope = atTable ? "#rules" : "#table-settings";
+        if (atTable) evaluate(app, "document.getElementById('rules-open').click()");
+        else evaluate(app, "document.getElementById('table-settings').open=true");
+        String button = "document.querySelector('" + scope + "[open] [data-orientation-choice=" + mode + "]:not(:disabled)')";
+        waitFor(app, button + "?.getBoundingClientRect().width>0");
+        evaluate(app, "window.testDocumentKept=true;" + button + ".click()");
+        verifyOrientation(app, mode);
+        assertEquals("true", evaluate(app, "window.testDocumentKept===true"));
+        if (atTable) evaluate(app, "document.querySelector('#rules [data-close]').click()");
+        else evaluate(app, "document.getElementById('table-settings').open=false");
+    }
+
+    // The test runner saves only synthetic offline games on its disposable
+    // emulator. Never capture room links, live player data or connection state.
+    private void offlineScreenshot(ActivityScenario<MainActivity> app, String name) throws Exception {
+        assertEquals("true", evaluate(app, "document.body.dataset.screen==='game' && !new URL(location).searchParams.has('room')"));
+        SystemClock.sleep(850);
+        Bitmap screenshot = InstrumentationRegistry.getInstrumentation().getUiAutomation().takeScreenshot();
+        assertNotNull(screenshot);
+        Context context = ApplicationProvider.getApplicationContext();
+        File directory = context.getExternalFilesDir(null);
+        assertNotNull(directory);
+        try (FileOutputStream stream = new FileOutputStream(new File(directory, name + ".png"))) {
+            assertTrue(screenshot.compress(Bitmap.CompressFormat.PNG, 100, stream));
+        } finally {
+            screenshot.recycle();
+        }
     }
 
     @Test
     public void offlineDeal() throws Exception {
         try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
             waitFor(app, NATIVE + " && document.body?.dataset.screen==='lobby' && document.getElementById('start')");
+            chooseOrientation(app, "landscape");
             evaluate(app, "(() => {const nick=document.getElementById('player-nick'); nick.value='Mir';" +
                 "nick.dispatchEvent(new Event('input',{bubbles:true}));" +
                 "const mode=document.querySelector('[data-motion-choice]'); if(mode){" +
@@ -49,7 +120,14 @@ public class GameSmoke {
                 "document.getElementById('start').click()})()");
             waitFor(app, "document.body?.dataset.screen==='game' && document.querySelector('#hand .card')");
             waitFor(app, "localStorage.getItem('iron-joker.nickname')==='Mir'");
-            SystemClock.sleep(750);
+            waitFor(app, "document.querySelector('#decision[data-panel=bid] .bid-option:enabled')");
+            offlineScreenshot(app, "landscape-bid");
+            evaluate(app, "document.querySelector('#decision[data-panel=bid] .bid-option:enabled').click()");
+            waitFor(app, PLAYABLE);
+            Context context = ApplicationProvider.getApplicationContext();
+            assertTrue(context.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit()
+                .putString("offline-hand", evaluate(app, HAND)).commit());
+            offlineScreenshot(app, "landscape-table");
         }
     }
 
@@ -57,8 +135,16 @@ public class GameSmoke {
     public void afterRestart() throws Exception {
         try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
             waitFor(app, NATIVE + " && document.querySelector('#continue:not([hidden])')");
+            verifyOrientation(app, "landscape");
             evaluate(app, "document.getElementById('continue').click()");
-            waitFor(app, "document.body?.dataset.screen==='game' && document.querySelector('#hand .card')");
+            waitFor(app, PLAYABLE);
+            Context context = ApplicationProvider.getApplicationContext();
+            String saved = context.getSharedPreferences(STORE, Context.MODE_PRIVATE).getString("offline-hand", "");
+            assertEquals(saved, evaluate(app, HAND));
+            chooseOrientation(app, "portrait");
+            waitFor(app, PLAYABLE);
+            assertEquals(saved, evaluate(app, HAND));
+            offlineScreenshot(app, "portrait-table");
             // Synthetic offline seat. Do not send it to the real server.
             evaluate(app, "localStorage.setItem('iron-joker.server-seat.v1.SABCDEFGH'," +
                 "JSON.stringify({code:'SABCDEFGH',token:'a'.repeat(64),seen:Date.now(),host:false,name:'Mir'}))");
@@ -81,6 +167,7 @@ public class GameSmoke {
         Context context = ApplicationProvider.getApplicationContext();
         try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
             waitFor(app, NATIVE + " && navigator.onLine && document.body?.dataset.screen==='lobby' && window.TableRooms");
+            chooseOrientation(app, "auto");
             evaluate(app, "document.getElementById('friends-open').click()");
             waitFor(app, "document.getElementById('room-submit')?.dataset.action==='create'");
             evaluate(app, "document.getElementById('room-nick').value='Android QA';document.getElementById('room-submit').click()");
@@ -113,13 +200,17 @@ public class GameSmoke {
 
     @Test
     public void invitation() throws Exception {
+        assertFalse(TableOrientationPlugin.trustedPage(LINK));
+        assertFalse(TableOrientationPlugin.trustedPage("https://localhost.example.net/"));
+        assertFalse(TableOrientationPlugin.trustedPage("http://localhost/"));
+        assertTrue(TableOrientationPlugin.trustedPage("https://localhost/?room=" + ROOM));
         assertNull(MainActivity.invitation(Uri.parse("https://example.net/?room=" + ROOM)));
         assertNull(MainActivity.invitation(Uri.parse(LINK + "&room=SECONDARY")));
         assertNull(MainActivity.invitation(Uri.parse("ironjoker://room?room=%2Ffoo")));
         assertEquals(ROOM, MainActivity.invitation(Uri.parse("ironjoker://room?room=" + ROOM)));
         assertEquals(ROOM, MainActivity.invitation(Uri.parse("https://valdrmarr.github.io/iron-joker/?room=" + ROOM)));
         Context context = ApplicationProvider.getApplicationContext();
-        Intent invite = new Intent(Intent.ACTION_VIEW, Uri.parse(LINK + "&v=0.6.0&discard=1"))
+        Intent invite = new Intent(Intent.ACTION_VIEW, Uri.parse(LINK + "&v=0.6.1&discard=1"))
                 .setPackage(context.getPackageName()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         assertNotNull("Missing intent filter", invite.resolveActivity(context.getPackageManager()));
         try (ActivityScenario<MainActivity> app = ActivityScenario.launch(invite)) {
@@ -128,6 +219,7 @@ public class GameSmoke {
                 " && document.querySelector('#room-code-input')?.value==='SABCDEFGH'" +
                 " && document.getElementById('room-submit')?.dataset.action==='resume'" +
                 " && document.getElementById('room-android')?.hidden");
+            verifyOrientation(app, "portrait");
         }
     }
 }

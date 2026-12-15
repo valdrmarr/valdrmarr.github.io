@@ -44,6 +44,7 @@
 .orientation-note { color: #bbc8bd; font: 450 .75rem/1.4 var(--ui); }
 .orientation-full { color: var(--gold-light); padding: 8px; background: transparent; border: 1px solid var(--line); border-radius: 8px; }
 #rules .orientation-setting { margin-block: 4px; }
+.settings-fields .orientation-setting { margin-bottom: 15px; }
 @media (orientation: landscape) and (max-width: 740px), (max-width: 340px) {
   .orientation-modes button { font-size: .62rem; }
   .orientation-modes { gap: 1px; }

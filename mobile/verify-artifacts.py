@@ -8,7 +8,10 @@ root = pathlib.Path('mobile/www')
 with zipfile.ZipFile(sys.argv[1]) as apk:
     if apk.testzip():
         sys.exit('Bad APK entry')
-    required = {'index.html','engine.js','app.js','rooms-ui.js','responsive.css','motion.js'}
+    required = {
+        'index.html','engine.js','app.js','rooms-ui.js','responsive.css','motion.js',
+        'orientation.js','orientation.css','landscape-table.css','landscape-screens.css'
+    }
     count = 0
     for resource in sorted(root.rglob('*')):
         if not resource.is_file():
