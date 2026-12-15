@@ -1,0 +1,39 @@
+name: Iron Joker Android download
+on:
+  release:
+    types: [published, released, edited]
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/iron-joker-apk-link.yml
+      - .github/scripts/iron_joker_apk.py
+  # Also catch late attachments and releases published by another GITHUB_TOKEN.
+  schedule:
+    - cron: '27 4 * * *'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: iron-joker-android-download
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.event_name != 'release' || (startsWith(github.event.release.tag_name, 'iron-joker-v') && !github.event.release.prerelease && !github.event.release.draft)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - name: Publish the latest verified direct APK at a stable URL
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          export PATH="$tools:$PATH"
+          python3 .github/scripts/iron_joker_apk.py
