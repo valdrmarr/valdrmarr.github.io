@@ -1,0 +1,260 @@
+name: Ирон Джокер 0.7.1 · Android 15 · online restore
+on:
+  push:
+    branches:
+      - qa/iron-joker-login-071
+
+permissions:
+  contents: read
+
+jobs:
+  online:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 35
+            gpu: host
+            build: ''
+    env:
+      DISPLAY: ':99'
+      LIBGL_ALWAYS_SOFTWARE: '1'
+      GALLIUM_DRIVER: llvmpipe
+      SDK: ${{ matrix.api }}
+      APK: mobile/club-android/Iron-Joker-0.7.1-direct.apk
+      PKG: io.github.valdrmarr.ironjoker.direct
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: mobile/club-android
+
+      - name: Verify the exact APK, signature, package and version
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "e3488bb623ac0269d73030a4833b9ae558aa503a5f0452cd7fbb8ef8f74e8b02  $APK" | sha256sum --check
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$tools/apksigner" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/ij-signature.txt"
+          grep -Fq "certificate SHA-256 digest: c912485ed06003bfc1e7006f5b9949495872dc889a42691d3e9c0a86e528df87" "$RUNNER_TEMP/ij-signature.txt"
+          "$tools/aapt" dump badging "$APK" > "$RUNNER_TEMP/ij-package.txt"
+          head -10 "$RUNNER_TEMP/ij-package.txt"
+          grep -F "package: name='$PKG' versionCode='7001' versionName='0.7.1'" "$RUNNER_TEMP/ij-package.txt"
+          grep -F "targetSdkVersion:'36'" "$RUNNER_TEMP/ij-package.txt"
+          test -c /dev/kvm
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+
+      - name: Prepare the disposable account check
+        shell: bash
+        run: |
+          Xvfb :99 -screen 0 1280x1920x24 -ac +extension GLX -noreset > "$RUNNER_TEMP/xvfb.log" 2>&1 &
+          sleep 1
+          cat > "$RUNNER_TEMP/ij-online.py" <<'PY'
+          import base64, hashlib, json, os, re, signal, struct, subprocess, sys, time, urllib.request, zipfile
+          import xml.etree.ElementTree as ET
+          from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+          API='https://iron-joker.youngcarp32.chatgpt.site/api/account/'
+          ROOT='iron-joker.progress.v1.'
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args): return None
+          client=urllib.request.build_opener(NoRedirect)
+          def post(op,payload,token=None):
+              headers={'Origin':'https://valdrmarr.github.io','Content-Type':'application/json','Accept':'application/json',
+                       'Sec-Fetch-Mode':'cors','Sec-Fetch-Site':'cross-site','Sec-Fetch-Dest':'empty','User-Agent':'IronJoker-Release-Check/0.7.1'}
+              if token: headers['Authorization']='Bearer '+token
+              req=urllib.request.Request(API+op,json.dumps(payload).encode(),headers=headers)
+              with client.open(req,timeout=18) as res: return json.load(res)
+
+          def solo_fixture():
+              # Generate a realistic late-game save before creating the account.
+              code = """
+              const source = require('node:fs').readFileSync(0,'utf8');
+              const J = require('node:vm').runInNewContext(source+';JokerGame');
+              const game = J.create(500,Math.random,'pairs',['JokerQA',null,null,null]);
+              for(let i=0;game.history.length<19 && i<1000;i++){
+                if(game.phase==='bid')J.bid(game,J.legalBids(game)[0]);
+                else if(game.phase==='trump')J.chooseTrump(game,1);
+                else if(game.phase==='play'){
+                  const c=J.legalCards(game)[0];
+                  J.play(game,c.id,...(c.suit<0?['high',!game.trick.length?1:undefined]:[]));
+                }else J.next(game);
+                J.takeTimeline(game);
+              }
+              if(game.history.length!==19)throw Error('fixture');
+              const s=JSON.stringify(game); J.restore(JSON.parse(s));process.stdout.write(s);
+              """
+              with zipfile.ZipFile(os.environ['APK']) as apk:
+                  engine=apk.read('assets/www/game/engine.js')
+              return subprocess.run(["node", "-e", code], input=engine, capture_output=True,
+                                    timeout=20, check=True).stdout.decode()
+
+
+          def cipher(uid, code):
+              normalized = "".join(code.upper().split()).replace("-", "").removeprefix("IJ")
+              key = hashlib.sha256(f"iron-joker/progress/v1/{uid}/{normalized}".encode()).digest()
+              return AESGCM(key)
+
+
+          def seal(uid, aes, value):
+              iv = os.urandom(12)
+              data = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
+              raw = iv + aes.encrypt(iv, data, (ROOT + uid).encode())
+              return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+          pkg = os.environ['PKG']
+          activity = pkg + '/io.github.valdrmarr.ironjoker.MainActivity'
+          def adb(*args, timeout=45):
+              return subprocess.check_output(['adb', *map(str,args)], timeout=timeout,stderr=subprocess.DEVNULL)
+          def shell(*args):
+              return adb('shell',*args).decode('utf-8','replace').strip()
+          def keyboard():
+              state=shell('dumpsys','input_method')
+              return any(flag in state for flag in ('mInputShown=true','mIsInputViewShown=true'))
+          def nodes():
+              xml = adb('exec-out','uiautomator','dump','/dev/tty',timeout=25).decode('utf-8','replace')
+              start,end=xml.find('<hierarchy'),xml.rfind('</hierarchy>')
+              if min(start,end)<0: return []
+              return list(ET.fromstring(xml[start:end+12]).iter('node'))
+          def label(node):
+              return (node.get('text','')+' '+node.get('content-desc','')).lower().strip()
+          def tap(text,edit=False):
+              for _ in range(3):
+                  for n in nodes():
+                      if n.get('package') != pkg: continue
+                      if edit and n.get('class') != 'android.widget.EditText': continue
+                      if not edit and not label(n).startswith(text.lower()): continue
+                      x,y,r,b=map(int,re.findall(r'-?\d+',n.get('bounds','')))
+                      if r<=x or b<=y: continue
+                      shell('input','tap',(x+r)//2,(y+b)//2)
+                      time.sleep(3.2)
+                      return True
+                  time.sleep(1)
+              return False
+          assert shell('getprop','ro.build.version.sdk')==os.environ['SDK']
+          assert '1' in (shell('getprop','ro.kernel.qemu'),shell('getprop','ro.boot.qemu'))
+          shell('input','keyevent','KEYCODE_WAKEUP')
+          shell('wm','dismiss-keyguard')
+          shell('settings','put','secure','immersive_mode_confirmations','confirmed')
+          shell('svc','power','stayon','true')
+          shell('wm','size','720x1280')
+          shell('wm','density','280')
+          print(shell('wm','size'),shell('wm','density'),flush=True)
+          shell('setprop','debug.hwui.renderer','skiagl')
+          shell('settings','put','system','accelerometer_rotation','0')
+          shell('settings','put','system','user_rotation','0')
+          assert b'Success' in adb('install','-r',os.environ['APK'],timeout=150)
+          result=shell('am','start','-W','-n',activity)
+          assert 'Status: ok' in result
+          pid=shell('pidof','-s',pkg)
+          time.sleep(10)
+          # Dismiss Android's first-launch system hint.
+          for n in nodes():
+              if label(n) in ('got it','понятно') and n.get('package')!=pkg:
+                  x,y,r,b=map(int,re.findall(r'-?\d+',n.get('bounds','')))
+                  shell('input','tap',(x+r)//2,(y+b)//2)
+                  time.sleep(4)
+                  break
+
+          def visible(*groups):
+              for _ in range(10):
+                  labels=[label(n) for n in nodes() if n.get('package')==pkg]
+                  if all(any(word in text for text in labels for word in group) for group in groups): return True
+                  time.sleep(2)
+              return False
+
+          def remove(created):
+              secret={'id':created['account']['id'],'code':created['code']}
+              token=created.get('access')
+              for _ in range(4):
+                  try:
+                      if not token:
+                          fresh=post('login',{'transport':'header','code':secret['code']})
+                          if fresh['account']['id']!=secret['id']: return False
+                          token=fresh['access']
+                      if post('me',{},token)['account']['id']!=secret['id']: return False
+                      if post('delete',secret,token).get('ok'): return True
+                  except Exception:
+                      token=None
+                      time.sleep(1)
+              return False
+
+          def stop(*args): raise InterruptedError()
+          signal.signal(signal.SIGTERM,stop)
+          stage='open profile'
+          created=None
+          success=False
+          try:
+              if not tap('Открыть профиль'): raise RuntimeError()
+              stage='open login form'
+              if not tap('Войти по ключу'):
+                  shell('input','swipe',360,930,360,600,400)
+                  if not tap('Войти по ключу'): raise RuntimeError()
+              stage='build 19-round encrypted save'
+              raw=solo_fixture()
+              stage='create temporary account'
+              created=post('create',{'transport':'header','profile':{'nick':'JokerQA','avatar':18,'flag':'AB'}})
+              uid,key,token=created['account']['id'],created['code'],created['access']
+              stage='upload encrypted progress'
+              sid='solo:smoke0'
+              blob=seal(uid,cipher(uid,key),{'schema':1,'solo':{'id':sid,'raw':raw},'seats':{},'credited':{sid:19},'last':'solo'})
+              if post('progress',{'id':uid,'version':0,'blob':blob},token)!={'version':1,'blob':blob}: raise RuntimeError()
+              print('PASS Pages origin uploaded encrypted match',flush=True)
+              stage='focus password input'
+              if not tap('',edit=True): raise RuntimeError()
+              if not any(n.get('package')==pkg and n.get('class')=='android.widget.EditText' and n.get('focused')=='true' and n.get('password')=='true' for n in nodes()): raise RuntimeError()
+              if not re.fullmatch(r'IJ(?:-[A-HJ-NP-Z2-9]{4}){8}',key): raise RuntimeError()
+              stage='submit login'
+              # Stdin only, never command-line arguments, logs, clipboard or files.
+              subprocess.run(['adb','shell','-T','sh'],input=('input text '+key.lower()+'\n').encode(),
+                             stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,timeout=20)
+              time.sleep(1)
+              if keyboard():
+                  shell('input','keyevent','KEYCODE_BACK')
+                  time.sleep(2)
+              if not tap('Войти по ключу'): raise RuntimeError()
+              stage='verify account profile'
+              if not visible(('jokerqa',),('аккаунт клуба',),('управление','синхронизировать профиль','сохранено в облаке')): raise RuntimeError()
+              print('PASS signed APK loaded the club account and expected nickname',flush=True)
+              stage='resume cloud match'
+              if not tap('Главная') or not tap('Вернуться за стол'): raise RuntimeError()
+              time.sleep(8)
+              stage='check restored playing table'
+              if not visible(('игровой стол','лист счёта','взятк','козыр','пулька','карта стола','заказ'),): raise RuntimeError()
+              if shell('pidof','-s',pkg)!=pid: raise RuntimeError()
+              print('PASS restored encrypted match on Android 15',flush=True)
+              success=True
+          except BaseException:
+              print('FAIL '+stage,flush=True)
+          finally:
+              signal.signal(signal.SIGTERM,signal.SIG_IGN)
+              signal.signal(signal.SIGINT,signal.SIG_IGN)
+              if created is not None:
+                  try: removed=remove(created)
+                  except Exception: removed=False
+                  if not removed:
+                      print('FAIL temporary account removal was not confirmed',flush=True)
+                      success=False
+                  else: print('PASS temporary account deleted',flush=True)
+              try: shell('pm','clear',pkg)
+              except Exception: success=False
+          if not success: sys.exit(1)
+          PY
+
+      - name: Verify cross-device account and encrypted match on Android API ${{ matrix.api }}
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: ${{ matrix.api }}
+          emulator-build: ${{ matrix.build }}
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          ram-size: 3072M
+          heap-size: 256M
+          emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu ${{ matrix.gpu }} -feature -Vulkan -camera-back none -camera-front none
+          script: /usr/bin/python3 "$RUNNER_TEMP/ij-online.py"
+
