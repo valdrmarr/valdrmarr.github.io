@@ -2,15 +2,34 @@
 # CI only. Each test starts in a separate process on a disposable Android emulator.
 set -euo pipefail
 test "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1 || test "$(adb shell getprop ro.boot.qemu | tr -d '\r')" = 1
-# Keep the tiny default 320x640 display. Disable costly composition paths on
-# the hosted software renderer and report host memory if adb loses the VM.
+report_failure() {
+  local status=$?
+  if (( status != 0 )); then
+    free -m
+    df -h "$RUNNER_TEMP"
+    adb get-state || true
+    # No room IDs or application output. Only host kernel VM crash diagnostics.
+    sudo -n journalctl -k --since "20 minutes ago" --no-pager 2>/dev/null |
+      grep -Ei 'qemu-system|oom-kill|out of memory|emulator.*segfault' | tail -n 8 || true
+    find "/tmp/android-$USER" -name '*.dmp' -printf '%f %s bytes\n' 2>/dev/null | head -n 4 || true
+  fi
+  return "$status"
+}
+trap report_failure EXIT
+# The small AVD is already 320x640 at 160 dpi. Keep it awake across the
+# full offline game and wait for package management before installing.
 adb shell wm size
 adb shell wm density
+adb shell svc power stayon true
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
+for attempt in {1..30}; do
+  if adb shell pm path android | grep -q '^package:'; then break; fi
+  sleep 2
+done
+adb shell pm path android | grep -q '^package:'
 df -h "$RUNNER_TEMP"
 free -m
-trap 'free -m; df -h "$RUNNER_TEMP"; cat /sys/fs/cgroup/memory.events || true; adb get-state || true' EXIT
 pkg=io.github.valdrmarr.ironjoker.beta
 adb install -r dist/Iron-Joker-*.apk
 adb install -r -t tests/smoke.apk

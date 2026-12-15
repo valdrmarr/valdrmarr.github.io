@@ -88,7 +88,7 @@ jobs:
   smoke:
     name: Install, rotate display, play offline, restore and rejoin
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -110,6 +110,9 @@ jobs:
           sudo chmod g+rw /dev/kvm
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
+          # Keep the Android 15 image but pin the host emulator. With 37.3.10
+          # the entire VM intermittently exited in the middle of instrumentation.
+          emulator-build: '15004761' # Android Emulator 36.4.10
           api-level: 35
           target: google_apis
           arch: x86_64
