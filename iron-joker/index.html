@@ -2,6 +2,25 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<!-- The old relay still owns its room links, profile keys and saved games. -->
+<script>
+(() => {
+  if (location.origin !== "https://valdrmarr.github.io") return;
+  const query = new URLSearchParams(location.search);
+  const version = query.get("v") || "";
+  const room = query.get("room")?.trim().toUpperCase();
+  if (/^0\.[0-6](\.|$)/.test(version) || query.has("legacy") ||
+      (query.has("room") && version !== "0.7.0") || query.has("friends")) return;
+  const club = new URL("https://iron-joker.youngcarp32.chatgpt.site/");
+  if (room && /^S[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(room)) {
+    club.pathname = "/game/";
+    club.searchParams.set("room", room);
+  } else if (query.get("account") === "delete") {
+    club.searchParams.set("account", "delete");
+  }
+  location.replace(club.href);
+})();
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#101916">
 <link rel="preload" href="art/round-1.webp" as="image" type="image/webp" fetchpriority="high">
