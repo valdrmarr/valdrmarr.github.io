@@ -41,8 +41,10 @@ jobs:
           echo "e3488bb623ac0269d73030a4833b9ae558aa503a5f0452cd7fbb8ef8f74e8b02  $APK" | sha256sum --check
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           "$tools/apksigner" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/ij-signature.txt"
+          cat "$RUNNER_TEMP/ij-signature.txt"
           grep -Fxq 'Signer #1 certificate SHA-256 digest: c912485ed06003bfc1e7006f5b9949495872dc889a42691d3e9c0a86e528df87' "$RUNNER_TEMP/ij-signature.txt"
-          "$tools/aapt2" dump badging "$APK" > "$RUNNER_TEMP/ij-package.txt"
+          "$tools/aapt" dump badging "$APK" > "$RUNNER_TEMP/ij-package.txt"
+          head -10 "$RUNNER_TEMP/ij-package.txt"
           grep -F "package: name='$PKG' versionCode='7001' versionName='0.7.1'" "$RUNNER_TEMP/ij-package.txt"
           grep -F "targetSdkVersion:'36'" "$RUNNER_TEMP/ij-package.txt"
           test -c /dev/kvm
