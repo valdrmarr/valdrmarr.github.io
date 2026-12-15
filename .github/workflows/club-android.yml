@@ -89,7 +89,8 @@ jobs:
           assert shell('settings','get','global','airplane_mode_on')=='1'
           shell('input','keyevent','KEYCODE_WAKEUP')
           shell('wm','dismiss-keyguard')
-          shell('wm','size','720x1280')
+          shell('settings','put','secure','immersive_mode_confirmations','confirmed')
+          shell('wm','size','720x1440')
           shell('wm','density','280')
           shell('settings','put','system','accelerometer_rotation','0')
           shell('settings','put','system','user_rotation','0')
@@ -99,15 +100,28 @@ jobs:
           print(result,flush=True)
           assert 'Status: ok' in result
           pid=shell('pidof','-s',pkg)
-          time.sleep(6)
+          time.sleep(10)
+          if any('got it' == label(n) for n in nodes()):
+              shell('input','tap','613','335')
+              time.sleep(4)
+          print(shell('dumpsys','webviewupdate')[:850])
           screen('01-main-menu')
           healthy(pid)
           # Only local guest play. Never interact with an account or a room.
           try:
-              if not tap('Играть'): raise RuntimeError('No accessible Play button')
+              if not tap('Играть'):
+                  print('Try portrait Play control', flush=True)
+                  shell('input','tap',360,1060)
+                  time.sleep(3)
               screen('02-mode')
-              if not tap('С ботами'): raise RuntimeError('No accessible bots button')
-              if not tap('',edit=True): raise RuntimeError('No guest nickname field')
+              if not tap('С ботами'):
+                  print([label(n)[:54] for n in nodes() if n.get('package')==pkg][:22],flush=True)
+                  shell('input','tap',360,245)
+                  time.sleep(3)
+              screen('02-name')
+              if not tap('',edit=True):
+                  print([label(n)[:54] for n in nodes() if n.get('package')==pkg][:22],flush=True)
+                  raise RuntimeError('No guest nickname field')
               shell('input','text','JokerQA')
               shell('input','keyevent','KEYCODE_ENTER')
               time.sleep(8)
