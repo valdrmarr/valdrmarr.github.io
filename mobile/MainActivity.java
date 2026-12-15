@@ -2,12 +2,20 @@ package io.github.valdrmarr.ironjoker;
 
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Bundle;
 import android.webkit.WebView;
 import com.getcapacitor.BridgeActivity;
 
 import java.util.Locale;
 
 public class MainActivity extends BridgeActivity {
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(TableOrientationPlugin.class);
+        super.onCreate(savedInstanceState);
+        TableOrientationPlugin.restore(this);
+    }
+
     // BridgeActivity calls this for both the launch intent and a running
     // singleTask activity. Keep credentials and saved games on one local origin.
     static String invitation(Uri uri) {
