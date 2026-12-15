@@ -1,0 +1,47 @@
+name: Add mobile browser previews to the Android beta
+on:
+  push:
+    branches: ['release/screen-previews-061']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          github-token: ${{ github.token }}
+          run-id: '49446780755'
+          name: mobile-table
+          path: previews
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: previews
+        run: |
+          set -euo pipefail
+          tag=android-v0.6.1-beta.1
+          export GH_REPO="$GITHUB_REPOSITORY"
+          gh release view "$tag" --json isPrerelease,targetCommitish,body > original.json
+          jq -e '.isPrerelease and .targetCommitish=="95d827dd813d86ada3679518dc33d10a3f2caa17"' original.json
+          python3 - <<'PY'
+          import json,struct
+          from pathlib import Path
+          for name in ['landscape-table','landscape-bid','portrait-table']:
+              png=Path(name+'.png').read_bytes()
+              w,h=struct.unpack('>II',png[16:24])
+              assert (w,h)==((1688,780) if name.startswith('landscape') else (780,1688))
+              Path('web-'+name+'.png').write_bytes(png)
+          body=json.loads(Path('original.json').read_text())['body']
+          title='[Горизонтальный стол]'
+          assert title in body and 'web-landscape-table.png' not in body
+          body=body.replace(title,'**Как выглядит стол в мобильном Chrome**\n\n'+title)
+          for name in ['landscape-table','landscape-bid','portrait-table']:
+              body=body.replace('/'+name+'.png','/web-'+name+'.png')
+          body=body.replace('**Как играть**','На снимках с эмулятора Android 16 в горизонтальном режиме видны фрагменты предыдущего кадра. Для сравнения исходные снимки эмулятора оставлены в файлах релиза без префикса web-. На физическом устройстве это ещё предстоит проверить.\n\n**Как играть**')
+          body=body.replace("В одном прогоне на Android 15 после принудительной остановки без сети тест не дождался возврата по приглашению.", "На двух размерах экрана в эмуляторе Android 15 поворот и восстановление раздачи сработали. Сразу после сохранения тестового места и принудительного закрытия без интернета проверка возврата по приглашению дважды завершилась по тайм-ауту.")
+          Path('notes.md').write_text(body)
+          PY
+          gh release upload "$tag" web-landscape-table.png web-landscape-bid.png web-portrait-table.png
+          gh release edit "$tag" --notes-file notes.md
