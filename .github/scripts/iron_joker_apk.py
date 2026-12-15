@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 from tempfile import TemporaryDirectory
+from time import sleep
 
 REPO = "valdrmarr/valdrmarr.github.io"
 API = f"repos/{REPO}/releases"
@@ -95,15 +96,21 @@ def publish(source, version, asset, target, folder):
         last = re.fullmatch(r"Iron Joker ([0-9.]+) · Android \(([0-9]+)\)", old["label"] or "")
         require(last and code > int(last[2]), "Refusing to overwrite an unknown build or downgrade Android")
     if not target:
-        run("gh", "release", "create", TAG, "-R", REPO, "--draft", "--target", "main",
-            "--title", "Ирон Джокер · Скачать для Android", "--notes", f"[Скачать APK]({LINK})")
-        target = next(r for r in list_releases() if r["tag_name"] == TAG)
+        # Newly created drafts may not yet be visible in the list of releases.
+        target = api("", "-X", "POST", "-f", "tag_name=" + TAG, "-f", "target_commitish=main",
+                     "-F", "draft=true", "-f", "name=Ирон Джокер · Скачать для Android")
+        sleep(5)
     if not old or old["digest"] != digest:
         # Upload and verify the replacement before touching the public name.
         run("gh", "release", "upload", TAG, str(path), "-R", REPO, "--clobber")
-        entries = api(f"/{target['id']}/assets")
-        new = next(a for a in entries if a["name"] == path.name)
-        require(new["state"] == "uploaded" and new["digest"] == digest, "Staging verification failed")
+        for delay in (1, 3, 6, 12):
+            sleep(delay)
+            entries = api(f"/{target['id']}/assets")
+            new = next((a for a in entries if a["name"] == path.name), None)
+            if new and new["state"] == "uploaded" and new["digest"] == digest:
+                break
+        else:
+            raise RuntimeError("Staging verification failed")
         if previous:
             run("gh", "api", "-X", "DELETE", f"{API}/assets/{previous['id']}")
         if old:
@@ -118,9 +125,8 @@ def publish(source, version, asset, target, folder):
             f"Версия [{version}]({source['html_url']}) · Прямая установка APK. "
             "Постоянная ссылка обновляется при выходе стабильных сборок для Android.\n\n"
             f"SHA-256 `{digest.split(':')[1]}`")
-    api(f"/{target['id']}", "-X", "PATCH", "-f", "body=" + body,
-        "-F", "draft=false", "-f", "make_latest=false")
-    final = api("/tags/" + TAG)
+    final = api(f"/{target['id']}", "-X", "PATCH", "-f", "body=" + body,
+                "-F", "draft=false", "-f", "make_latest=false")
     require(any(a["name"] == NAME and a["digest"] == digest for a in final["assets"]),
             "Published APK verification failed")
     for a in final["assets"]:
