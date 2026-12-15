@@ -137,6 +137,29 @@
 .room-primary:not(:disabled):hover { filter: brightness(1.06); }
 .room-primary:disabled { background: #394036; color: #c2c7ba; border-color: #84907760; }
 #room-submit { margin-top: 20px; }
+#room-entry-note {
+  margin: 12px 0 0;
+  line-height: 1.5;
+  color: #b7c9bd;
+  font-size: .83rem;
+  overflow-wrap: anywhere;
+}
+#room-android {
+  display: flex;
+  align-items: center;
+  min-height: 42px;
+  width: fit-content;
+  color: var(--gold-light);
+  font-size: .85rem;
+  text-underline-offset: .25em;
+}
+#room-heading + p { max-width: 52ch; }
+#room-submit[data-action="watch"], #room-submit[data-action="resume"] {
+  width: 100%;
+  min-height: 49px;
+  justify-content: space-between;
+}
+.room-resume { flex-wrap: wrap; }
 #room-wait { margin-top: 30px; display: grid; grid-template-columns: minmax(210px, .7fr) minmax(300px, 1.3fr); gap: 25px clamp(24px, 5vw, 65px); align-items: start; }
 .room-invite { display: grid; justify-items: start; align-content: start; min-width: 0; }
 .room-label { color: #b7c1b6; }

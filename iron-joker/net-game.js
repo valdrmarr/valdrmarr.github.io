@@ -1,4 +1,4 @@
-// The room host owns the deck. A guest receives only its own seat's projection.
+// Shared by the authoritative server and legacy host. No private hands for watchers.
 const TableNetGame = (() => {
   "use strict";
   const seatCount = 4;
@@ -107,7 +107,7 @@ const TableNetGame = (() => {
     };
   }
 
-  function snapshot(state, viewer, compact, historySince = 0) {
+  function snapshot(state, viewer, compact, historySince = 0, spectator = false) {
     requireHuman(state, viewer);
     const projected = {
       online: true, hostSeat: relative(0, viewer),
@@ -127,7 +127,7 @@ const TableNetGame = (() => {
         name, bid, won, delta, bonus, points,
         ...(takenOver || state.humanSeats.includes((seat + viewer) % seatCount) ? {avatar:avatarFor(avatar)} : {}),
         ...(takenOver ? {takenOver: true} : {}),
-        hand: seat === 0 ? hand.map(visibleCard) : Array(hand.length).fill(null)
+        hand: !spectator && seat === 0 ? hand.map(visibleCard) : Array(hand.length).fill(null)
       })),
       trick: state.trick.map(play => entry(play, viewer)),
       // The public lottery grows card by card; never substitute the final list in an early event.
@@ -158,6 +158,9 @@ const TableNetGame = (() => {
     return message;
   }
 
-  return {create, exec, view, event, avatarFor, setAvatars, scoreSummary, replaceWithBot: JokerGame.replaceWithBot};
+  function watch(state, historySince = 0) {
+    return snapshot(state, 0, false, historySince, true);
+  }
+  return {create, exec, view, event, watch, avatarFor, setAvatars, scoreSummary, replaceWithBot: JokerGame.replaceWithBot};
 })();
 if (typeof window !== "undefined") window.TableNetGame = TableNetGame;

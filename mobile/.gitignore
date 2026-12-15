@@ -1,0 +1,11 @@
+/node_modules/
+/android/
+/www/
+/build/
+*.jks
+*.keystore
+*.p12
+*.apk
+*.aab
+*.idsig
+*.env
