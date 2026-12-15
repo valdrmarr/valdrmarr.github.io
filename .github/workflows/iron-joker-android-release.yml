@@ -1,0 +1,115 @@
+name: Ирон Джокер · Android 0.6.4 · publish tested APK
+on:
+  push:
+    branches:
+      - mobile/android-0.6.4
+    paths:
+      - .github/workflows/iron-joker-android-release.yml
+
+permissions: {}
+concurrency:
+  group: publish-android-064
+  cancel-in-progress: false
+
+env:
+  TESTED_RUN: '49527402267'
+  TESTED_SHA: '42ec4d9df93238534d79d37d5ace31cd67558eea'
+  TESTED_BRANCH: 'qa/android-064-apk1'
+
+jobs:
+  publish:
+    name: Verify and publish the tested GitHub preview
+    if: github.ref == 'refs/heads/mobile/android-0.6.4'
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Confirm the Android tests passed on this exact revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TESTED_RUN" > run.json
+          jq -e --arg sha "$TESTED_SHA" --arg branch "$TESTED_BRANCH" '
+            .head_sha == $sha and .head_branch == $branch and .event == "push"
+            and .path == ".github/workflows/iron-joker-android-test.yml"
+            and .status == "completed" and .conclusion == "success"
+          ' run.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TESTED_RUN/jobs" --jq '.jobs[] | [.name, .conclusion] | @tsv' > jobs.tsv
+          grep -Fx $'Bundle, sign and verify the Android beta\tsuccess' jobs.tsv
+          grep -Fx $'Prepare unsigned Play bundle, verify all offline assets\tsuccess' jobs.tsv
+          grep -Fx $'Install, rotate display, play offline, restore and rejoin\tsuccess' jobs.tsv
+      - name: Retrieve only the reviewed APK and offline screenshots
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download "$TESTED_RUN" --repo "$GITHUB_REPOSITORY" --name iron-joker-beta --dir dist
+          gh run download "$TESTED_RUN" --repo "$GITHUB_REPOSITORY" --name iron-joker-offline-screens --dir screenshots
+          sha256sum --check <<'CHECKSUMS'
+          d2fbf165e08257e1e658d60c6487c4b2449984ab06b8e94a5f236defd772d83e  dist/Iron-Joker-0.6.4-beta.apk
+          55a47f25f10086cd7e6209193f7106c9cf88b66a542e001d35fc08639d96f0b5  dist/Iron-Joker-0.6.4-beta.apk.sha256
+          98ed5f93ed1ec10575661e7cab39b93a617c5a4a549cb7e15439790357171b8d  screenshots/portrait-table.png
+          4526aa774ef67cf8f9e861a324e1d5468bd81bb88302b96b7555649843cd6a60  screenshots/landscape-table.png
+          f660e93f58257d9379ab2e8e6325ba772b5d104699c7c3141e1dfae419548211  screenshots/landscape-bid.png
+          CHECKSUMS
+      - name: Publish only after the installed package passes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          tag=android-v0.6.4-beta.1
+          apk=Iron-Joker-0.6.4-beta.apk
+          sha256sum --check "$apk.sha256"
+          cat > notes.md <<'END'
+          **Ирон Джокер 0.6.4 · Android**
+
+          [Скачать APK](https://github.com/valdrmarr/valdrmarr.github.io/releases/download/android-v0.6.4-beta.1/Iron-Joker-0.6.4-beta.apk) · [SHA-256](https://github.com/valdrmarr/valdrmarr.github.io/releases/download/android-v0.6.4-beta.1/Iron-Joker-0.6.4-beta.apk.sha256)
+
+          1. Скачайте **Iron-Joker-0.6.4-beta.apk** с этой страницы и откройте файл на Android 7.0 или новее с актуальным Android System WebView.
+          2. Если Android запросит разрешение на установку приложений из этого источника, разрешите его для используемого браузера или файлового менеджера. После установки отключите разрешение.
+          3. Откройте **Ирон Джокер β**. Сборка устанавливается рядом с 0.6.1. Сохранения и места за столом остаются в старом приложении. Завершите старые партии в нём.
+
+          **Что проверить**
+
+          - Играйте гостем или откройте профиль в лобби. Сохраните выданный ключ в менеджере паролей. Он нужен для восстановления профиля на другом устройстве. Никому его не передавайте.
+          - Сыграйте с друзьями и проверьте историю партий и таблицу лидеров. Условия зачёта указаны в профиле. У гостя результаты в облаке не сохраняются.
+          - По ссылке приглашения можно вернуться на своё место с того же устройства в том же приложении. Приложение и браузер хранят места отдельно. Переход на другое устройство по ключу профиля не переносит место за столом.
+          - Откройте за столом меню «•••». В нём есть настройки громкости, поворота экрана и правила. Для игры с ботами интернет не нужен.
+
+          [Горизонтальный стол](https://github.com/valdrmarr/valdrmarr.github.io/releases/download/android-v0.6.4-beta.1/landscape-table.png) · [Заказ](https://github.com/valdrmarr/valdrmarr.github.io/releases/download/android-v0.6.4-beta.1/landscape-bid.png) · [Вертикальный стол](https://github.com/valdrmarr/valdrmarr.github.io/releases/download/android-v0.6.4-beta.1/portrait-table.png)
+
+          **Перед обновлением**
+
+          Это предварительная сборка для GitHub с отдельным идентификатором `io.github.valdrmarr.ironjoker.preview` и одноразовой подписью. Следующая сборка с другим сертификатом потребует переустановки этого пакета. Удаление приложения стирает локальные партии и ключи мест на этом устройстве. Предварительно сохраните ключ профиля и завершите активные партии.
+
+          [Конфиденциальность](https://valdrmarr.github.io/iron-joker/privacy.html) · [Удаление профиля](https://valdrmarr.github.io/iron-joker/delete.html)
+          END
+          printf '\nКонтрольная сумма установочного файла\n\n```text\n' >> notes.md
+          cat "$apk.sha256" >> notes.md
+          printf '```\n\n[Сборка и проверки на эмуляторе Android](https://github.com/%s/actions/runs/%s)\n' "$GITHUB_REPOSITORY" "$TESTED_RUN" >> notes.md
+          for image in landscape-table landscape-bid portrait-table; do test -s "../screenshots/$image.png"; done
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" \
+            --target "$TESTED_SHA" --prerelease --title "Ирон Джокер 0.6.4 · Android beta" \
+            --notes-file notes.md "$apk" "$apk.sha256" \
+            ../screenshots/landscape-table.png ../screenshots/landscape-bid.png ../screenshots/portrait-table.png
+      - name: Check published download and digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=android-v0.6.4-beta.1
+          apk=Iron-Joker-0.6.4-beta.apk
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets,url,isPrerelease,targetCommitish
+          mkdir -p verified
+          for attempt in 1 2 3; do
+            if gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir verified --clobber --pattern "$apk" --pattern "$apk.sha256"; then break; fi
+            sleep 5
+          done
+          cmp "dist/$apk.sha256" "verified/$apk.sha256"
+          cmp "dist/$apk" "verified/$apk"
+          cd verified
+          sha256sum --check "$apk.sha256"
