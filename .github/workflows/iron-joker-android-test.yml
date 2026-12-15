@@ -2,8 +2,7 @@ name: Ирон Джокер · Android beta
 on:
   push:
     branches:
-      - qa/android-toolchain-061
-      - mobile/android-0.6.1
+      - qa/android-persistence-061
     paths:
       - mobile/**
       - iron-joker/**

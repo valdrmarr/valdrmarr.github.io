@@ -53,7 +53,7 @@ public class GameSmoke {
         fail("Timeout waiting for " + expr + ". Page state " +
             evaluate(app, "[location.origin,document.readyState,document.body?.dataset.screen,navigator.onLine,innerWidth,innerHeight," +
                 "localStorage.getItem('iron-joker.orientation.v1'),typeof window.Capacitor?.Plugins?.TableOrientation?.setOrientation," +
-                "document.getElementById('room-feedback')?.textContent.slice(0,180)]"));
+                "!!localStorage.getItem('iron-joker.server-seat.v1.SABCDEFGH'),localStorage.getItem('iron-joker.nickname')==='Mir',document.getElementById('room-submit')?.dataset.action,document.getElementById('room-android')?.hidden,new URL(location).searchParams.get('room')==='SABCDEFGH',document.querySelector('#room-code-input')?.value==='SABCDEFGH']"));
     }
 
     private void verifyOrientation(ActivityScenario<MainActivity> app, String mode) throws Exception {
@@ -172,7 +172,9 @@ public class GameSmoke {
             evaluate(app, "localStorage.setItem('iron-joker.server-seat.v1.SABCDEFGH'," +
                 "JSON.stringify({code:'SABCDEFGH',token:'a'.repeat(64),seen:Date.now(),host:false,name:'Mir'}))");
             waitFor(app, "!!localStorage.getItem('iron-joker.server-seat.v1.SABCDEFGH')");
-            SystemClock.sleep(750);
+            // The mock seat is inserted only at the end of the test. Allow
+            // WebView to persist it before the test runner kills the process.
+            SystemClock.sleep(5500);
         }
     }
 
@@ -198,7 +200,7 @@ public class GameSmoke {
             String code = evaluate(app, "document.getElementById('room-code').textContent").replace("\"", "");
             assertTrue(code.matches("S[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}"));
             assertTrue(context.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit().putString("code", code).commit());
-            SystemClock.sleep(1200);
+            SystemClock.sleep(5500);
         }
     }
 
