@@ -1,0 +1,144 @@
+name: Ирон Джокер 0.7.0 · Android APK offline
+on:
+  push:
+    branches:
+      - qa/iron-joker-android-070-421ea19
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    env:
+      APK: mobile/club-android/Iron-Joker-0.7.0-direct.apk
+      PKG: io.github.valdrmarr.ironjoker.direct
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: mobile/club-android
+
+      - name: Verify the exact APK, signature, package and version
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "acb0a6c0dd488100c47c1e391d8dc9936240ff4adfe8348a28b2c3125af2c2f6  $APK" | sha256sum --check
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$tools/apksigner" verify --verbose "$APK"
+          "$tools/aapt2" dump badging "$APK" > "$RUNNER_TEMP/ij-package.txt"
+          grep -F "package: name='$PKG' versionCode='7000' versionName='0.7.0'" "$RUNNER_TEMP/ij-package.txt"
+          grep -F "targetSdkVersion:'36'" "$RUNNER_TEMP/ij-package.txt"
+          test -c /dev/kvm
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+
+      - name: Prepare offline emulator check
+        shell: bash
+        run: |
+          mkdir -p screenshots
+          cat > "$RUNNER_TEMP/ij-offline.py" <<'PY'
+          import os, re, subprocess, time, xml.etree.ElementTree as ET
+          from pathlib import Path
+          pkg = os.environ['PKG']
+          activity = pkg + '/io.github.valdrmarr.ironjoker.MainActivity'
+          def adb(*args, timeout=45):
+              return subprocess.check_output(['adb', *map(str,args)], timeout=timeout)
+          def shell(*args):
+              return adb('shell',*args).decode('utf-8','replace').strip()
+          def screen(name):
+              data = adb('exec-out','screencap','-p')
+              assert data.startswith(b'\x89PNG\r\n\x1a\n') and len(data)>4000, 'Invalid screenshot'
+              Path('screenshots',name+'.png').write_bytes(data)
+              print(name, len(data), 'bytes', flush=True)
+          def nodes():
+              xml = adb('exec-out','uiautomator','dump','/dev/tty',timeout=25).decode('utf-8','replace')
+              start,end=xml.find('<hierarchy'),xml.rfind('</hierarchy>')
+              if min(start,end)<0: return []
+              return list(ET.fromstring(xml[start:end+12]).iter('node'))
+          def label(node):
+              return (node.get('text','')+' '+node.get('content-desc','')).lower().strip()
+          def tap(text,edit=False):
+              for _ in range(3):
+                  for n in nodes():
+                      if n.get('package') != pkg: continue
+                      if edit and n.get('class') != 'android.widget.EditText': continue
+                      if not edit and not label(n).startswith(text.lower()): continue
+                      x,y,r,b=map(int,re.findall(r'-?\d+',n.get('bounds','')))
+                      if r<=x or b<=y: continue
+                      shell('input','tap',(x+r)//2,(y+b)//2)
+                      time.sleep(1.3)
+                      return True
+                  time.sleep(1)
+              return False
+          def healthy(pid):
+              assert shell('pidof','-s',pkg)==pid, 'Process stopped or restarted'
+              activities=shell('dumpsys','activity','activities')
+              assert any(pkg in line and 'resumedactivity' in line.lower() for line in activities.splitlines()), 'Game is not foreground'
+              crash=shell('logcat','-b','crash','-d')
+              assert pkg not in crash, 'Crash recorded for game process'
+              assert not re.search(r'ANR in '+re.escape(pkg), shell('logcat','-b','system','-d','ActivityManager:E','*:S'))
+              print('Verified foreground process and crash log',flush=True)
+          assert shell('getprop','ro.build.version.sdk')=='35'
+          assert '1' in (shell('getprop','ro.kernel.qemu'),shell('getprop','ro.boot.qemu'))
+          shell('cmd','connectivity','airplane-mode','enable')
+          shell('svc','wifi','disable')
+          shell('svc','data','disable')
+          assert shell('settings','get','global','airplane_mode_on')=='1'
+          shell('input','keyevent','KEYCODE_WAKEUP')
+          shell('wm','dismiss-keyguard')
+          shell('wm','size','1080x1920')
+          shell('wm','density','420')
+          shell('settings','put','system','accelerometer_rotation','0')
+          shell('settings','put','system','user_rotation','0')
+          assert b'Success' in adb('install','-r',os.environ['APK'],timeout=150)
+          shell('logcat','-c')
+          result=shell('am','start','-W','-n',activity)
+          print(result,flush=True)
+          assert 'Status: ok' in result
+          pid=shell('pidof','-s',pkg)
+          time.sleep(10)
+          screen('01-main-menu')
+          healthy(pid)
+          # Only local guest play. Never interact with an account or a room.
+          try:
+              if not tap('Играть'): raise RuntimeError('No accessible Play button')
+              screen('02-mode')
+              if not tap('С ботами'): raise RuntimeError('No accessible bots button')
+              if not tap('',edit=True): raise RuntimeError('No guest nickname field')
+              shell('input','text','JokerQA')
+              shell('input','keyevent','KEYCODE_ENTER')
+              time.sleep(8)
+              screen('03-after-nickname')
+              if any(any(word in label(n) for word in ('меню игры','лист счёта','жеребьёв','раздач','козыр')) for n in nodes() if n.get('package')==pkg):
+                  print('Offline table visible',flush=True)
+              else:
+                  print('::warning::Table state needs visual confirmation in the screenshot')
+          except (RuntimeError, ValueError, ET.ParseError, subprocess.SubprocessError) as e:
+              print('::warning::Optional offline table walkthrough stopped: '+str(e))
+              screen('03-last-visible-state')
+          healthy(pid)
+          PY
+
+      - name: Install and launch without a network on Android 15
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          ram-size: 2048M
+          heap-size: 256M
+          emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader -feature -Vulkan -camera-back none -camera-front none
+          script: python3 "$RUNNER_TEMP/ij-offline.py"
+
+      - name: Preserve Android screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: iron-joker-070-android-api35
+          path: screenshots/*.png
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: warn
