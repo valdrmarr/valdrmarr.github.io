@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   preview:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
@@ -16,6 +16,7 @@ jobs:
           name: iron-joker-iphone-simulator
       - run: |
           set -euo pipefail
+          sudo apt-get -qq update && sudo apt-get -qq install --no-install-recommends imagemagick
           for name in landscape portrait; do
             identify -ping "$name.png"
             convert "$name.png" -resize '960x900>' -quality 84 jpg:- | base64 -w 3960 | sed "s/^/PROOF_${name}=/"
