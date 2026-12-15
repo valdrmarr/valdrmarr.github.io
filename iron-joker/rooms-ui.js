@@ -246,7 +246,7 @@ window.TableRoomUI = (() => {
     android.hidden = busy || !server || !/Android/i.test(navigator.userAgent) || !!window.Capacitor?.isNativePlatform?.();
     if (android.hidden) android.removeAttribute("href");
     else android.href = "intent://iron-joker-playtest.vesternblack.workers.dev/?room=" + encodeURIComponent(code) +
-      "#Intent;scheme=https;package=io.github.valdrmarr.ironjoker.beta;end";
+      "#Intent;scheme=https;package=io.github.valdrmarr.ironjoker.preview;end";
     for (const control of form.elements) {
       control.disabled = busy || (control === codeInput && !join) || (!needName && el("room-profile").contains(control));
     }

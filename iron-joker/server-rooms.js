@@ -56,7 +56,7 @@ window.TableRooms = ((legacy) => {
     const link = new URL(native ? "https://iron-joker-playtest.vesternblack.workers.dev/" : location.href);
     link.search = ""; link.hash = "";
     link.searchParams.set("room", code);
-    link.searchParams.set("v", "0.6.3");
+    link.searchParams.set("v", "0.6.4");
     return link.href;
   }
   function random(bytes) {
@@ -376,6 +376,12 @@ window.TableRooms = ((legacy) => {
       // its reply arrives. Save our secret before the first network write.
       if (reserve) remember(s, null);
       const data = request(s, op, params);
+      // A room secret is separate from the optional account session. Never
+      // include either in an invite, a spectator request or an event frame.
+      if (reserve) {
+        const session = window.IronProfile?.session();
+        if (session) data.session = session;
+      }
       const result = await post(code, data);
       if (active !== s) throw new Error("Подключение отменено.");
       receive(s, result);

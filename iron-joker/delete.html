@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://iron-joker-playtest.vesternblack.workers.dev; form-action 'none'; base-uri 'none'">
+<title>Удаление профиля · Ирон Джокер</title>
+<link rel="stylesheet" href="privacy.css?v=0.6.4">
+<script defer src="delete.js?v=0.6.4"></script>
+</head><body>
+<header><strong>♠ Ирон Джокер</strong><a href="./">К игре</a></header>
+<main>
+<h1>Удаление профиля</h1>
+<p>Введите секретный ключ, полученный при регистрации. После подтверждения сервер удалит связанный с ключом профиль, его историю, рейтинг и сеансы на всех устройствах. Восстановить их будет невозможно.</p>
+<p>Если ключа нет под рукой, проверьте менеджер паролей. По одному имени игрока удалить профиль нельзя.</p>
+<form id="delete" autocomplete="off" method="post">
+<label>Секретный ключ<input id="key" type="password" maxlength="100" placeholder="IJ-…" autocomplete="off" required></label>
+<label><input required type="checkbox"> Я хочу удалить этот профиль навсегда</label>
+<button disabled type="submit">Удалить профиль</button>
+<noscript>Для удаления включите JavaScript или откройте «Мой профиль» → «Управление» в игре.</noscript>
+</form>
+<p id="status" role="status" tabindex="-1"></p>
+<p>Настройки приложения, история соперников и состояние текущего стола сохраняются отдельно. Стол удаляется после суток без изменений. Квитанции для защиты от повторного подсчёта очков хранятся около 30 дней без ID игроков. <a href="privacy.html">Подробнее о данных</a>.</p>
+</main>
+<footer><a href="https://github.com/valdrmarr/valdrmarr.github.io/issues">Помощь на GitHub</a>. Не отправляйте ключ или личные данные в публичное обсуждение.</footer>
+</body></html>

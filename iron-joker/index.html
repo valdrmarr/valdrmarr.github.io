@@ -21,33 +21,34 @@ try {
   }
 } catch { /* Playback also works without storage or preload. */ }
 </script>
-<script src="motion-settings.js?v=0.6.3"></script>
+<script src="motion-settings.js?v=0.6.4"></script>
 <meta name="robots" content="noindex,nofollow">
-<title>Ирон Джокер · 0.6.3</title>
-<link rel="stylesheet" href="fonts.css?v=0.6.3">
-<link rel="stylesheet" href="table.css?v=0.6.3">
-<link rel="stylesheet" href="cards.css?v=0.6.3">
-<link rel="stylesheet" href="mode.css?v=0.6.3">
-<link rel="stylesheet" href="score-sheet.css?v=0.6.3">
-<link rel="stylesheet" href="motion.css?v=0.6.3">
-<link rel="stylesheet" href="rooms.css?v=0.6.3">
-<link rel="stylesheet" href="trump.css?v=0.6.3">
-<link rel="stylesheet" href="declarations.css?v=0.6.3">
-<link rel="stylesheet" href="table-options.css?v=0.6.3">
-<link rel="stylesheet" href="avatars.css?v=0.6.3">
-<link rel="stylesheet" href="reactions.css?v=0.6.3">
-<link rel="stylesheet" href="responsive.css?v=0.6.3">
-<link rel="stylesheet" href="orders.css?v=0.6.3">
-<link rel="stylesheet" href="hold.css?v=0.6.3">
-<link rel="stylesheet" href="turns.css?v=0.6.3">
-<link rel="stylesheet" href="rematch.css?v=0.6.3">
-<link rel="stylesheet" href="score-export.css?v=0.6.3">
-<link rel="stylesheet" href="watch.css?v=0.6.3">
-<link rel="stylesheet" href="orientation.css?v=0.6.3">
-<link rel="stylesheet" href="landscape-screens.css?v=0.6.3">
-<link rel="stylesheet" href="landscape-table.css?v=0.6.3">
-<link rel="stylesheet" href="quick-menu.css?v=0.6.3">
-<script src="viewport.js?v=0.6.3"></script>
+<title>Ирон Джокер · 0.6.4</title>
+<link rel="stylesheet" href="fonts.css?v=0.6.4">
+<link rel="stylesheet" href="table.css?v=0.6.4">
+<link rel="stylesheet" href="cards.css?v=0.6.4">
+<link rel="stylesheet" href="mode.css?v=0.6.4">
+<link rel="stylesheet" href="score-sheet.css?v=0.6.4">
+<link rel="stylesheet" href="motion.css?v=0.6.4">
+<link rel="stylesheet" href="rooms.css?v=0.6.4">
+<link rel="stylesheet" href="trump.css?v=0.6.4">
+<link rel="stylesheet" href="declarations.css?v=0.6.4">
+<link rel="stylesheet" href="table-options.css?v=0.6.4">
+<link rel="stylesheet" href="avatars.css?v=0.6.4">
+<link rel="stylesheet" href="reactions.css?v=0.6.4">
+<link rel="stylesheet" href="responsive.css?v=0.6.4">
+<link rel="stylesheet" href="orders.css?v=0.6.4">
+<link rel="stylesheet" href="hold.css?v=0.6.4">
+<link rel="stylesheet" href="turns.css?v=0.6.4">
+<link rel="stylesheet" href="rematch.css?v=0.6.4">
+<link rel="stylesheet" href="score-export.css?v=0.6.4">
+<link rel="stylesheet" href="watch.css?v=0.6.4">
+<link rel="stylesheet" href="orientation.css?v=0.6.4">
+<link rel="stylesheet" href="landscape-screens.css?v=0.6.4">
+<link rel="stylesheet" href="landscape-table.css?v=0.6.4">
+<link rel="stylesheet" href="quick-menu.css?v=0.6.4">
+<link rel="stylesheet" href="profile.css?v=0.6.4">
+<script src="viewport.js?v=0.6.4"></script>
 </head>
 <body>
 <template id="turn-light">
@@ -93,6 +94,7 @@ try {
 <header class="top">
   <div class="brand"><svg class="brand-symbol" aria-hidden="true"><use href="#i-mark"/></svg><span>Ирон Джокер</span></div>
   <div class="nav-group">
+    <button id="profile-open" type="button" class="nav-button" aria-label="Профиль" aria-haspopup="dialog" title="Профиль" hidden></button>
     <button id="sound-toggle" class="nav-button" type="button" aria-label="Звук" title="Звук" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#i-speaker"/><path class="sound-waves" d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/><path class="sound-off" d="m16 9 5 6m0-6-5 6"/></svg></button>
     <button id="rules-open" class="nav-button" type="button" aria-label="Меню игры" title="Меню игры" aria-haspopup="dialog" aria-controls="rules">
       <svg aria-hidden="true" viewBox="0 0 24 24"><g stroke="none" fill="currentColor"><circle cx="4.5" cy="12" r="2.1"/><circle cx="12" cy="12" r="2.1"/><circle cx="19.5" cy="12" r="2.1"/></g></svg><span>Меню</span>
@@ -104,7 +106,7 @@ try {
   <div class="lobby-content">
     <div class="eyebrow"><span class="lit-dot"></span> Игра с ботами</div>
     <h1 id="setup-title">Ирон Джокер</h1>
-    <p class="lobby-format">Версия 0.6.3</p>
+    <p class="lobby-format">Версия 0.6.4</p>
     <div class="match-facts"><span><b>4</b> игрока</span><span><b>20</b> раздач</span><span>по <b>9</b> карт</span></div>
     <div class="room-field solo-name player-profile">
         <button type="button" class="avatar-choice" data-choose-avatar aria-label="Выбрать аватар" aria-haspopup="dialog" aria-controls="avatar-catalog">
@@ -146,7 +148,7 @@ try {
       </div></div>
     </details>
     <div class="lobby-cta"><button type="button" id="start" class="gold-button">Новая игра <svg><use href="#i-arrow"/></svg></button><button type="button" id="continue" class="continue" hidden>Продолжить игру</button>
-      <a id="friends-open" href="./?v=0.6.3&amp;friends=1"><svg aria-hidden="true"><use href="#i-friends"/></svg><span id="friends-label">Играть с друзьями</span></a>
+      <a id="friends-open" href="./?v=0.6.4&amp;friends=1"><svg aria-hidden="true"><use href="#i-friends"/></svg><span id="friends-label">Играть с друзьями</span></a>
     </div>
   </div>
 </section>
@@ -405,25 +407,26 @@ try {
   </div>
 </dialog>
 <dialog id="last-dialog" aria-labelledby="last-title"><div class="modal-head"><h2 id="last-title">Последняя взятка</h2><button class="close" type="button" data-close aria-label="Закрыть последнюю взятку"><svg><use href="#i-close"/></svg></button></div><div id="last-cards"></div><p id="last-winner"></p></dialog>
-<script src="card-suits.js?v=0.6.3"></script>
-<script src="engine.js?v=0.6.3"></script>
-<script src="net-game.js?v=0.6.3"></script>
-<script data-relay="https://iron-joker-playtest.vesternblack.workers.dev" src="rooms.js?v=0.6.3"></script>
-<script src="server-rooms.js?v=0.6.3"></script>
-<script src="back-art.js?v=0.6.3"></script>
-<script src="cards.js?v=0.6.3"></script>
-<script src="foley.js?v=0.6.3"></script>
-<script src="feedback.js?v=0.6.3"></script>
-<script src="motion.js?v=0.6.3"></script>
-<script src="mode.js?v=0.6.3"></script>
-<script src="score-sheet.js?v=0.6.3"></script>
-<script src="table-options.js?v=0.6.3"></script>
-<script src="avatars.js?v=0.6.3"></script>
-<script src="app.js?v=0.6.3"></script>
-<script src="score-export.js?v=0.6.3"></script>
-<script src="watch.js?v=0.6.3"></script>
-<script src="rooms-ui.js?v=0.6.3"></script>
-<script src="reactions.js?v=0.6.3"></script>
-<script src="orientation.js?v=0.6.3"></script>
+<script src="card-suits.js?v=0.6.4"></script>
+<script src="engine.js?v=0.6.4"></script>
+<script src="net-game.js?v=0.6.4"></script>
+<script data-relay="https://iron-joker-playtest.vesternblack.workers.dev" src="rooms.js?v=0.6.4"></script>
+<script src="server-rooms.js?v=0.6.4"></script>
+<script src="back-art.js?v=0.6.4"></script>
+<script src="cards.js?v=0.6.4"></script>
+<script src="foley.js?v=0.6.4"></script>
+<script src="feedback.js?v=0.6.4"></script>
+<script src="motion.js?v=0.6.4"></script>
+<script src="mode.js?v=0.6.4"></script>
+<script src="score-sheet.js?v=0.6.4"></script>
+<script src="table-options.js?v=0.6.4"></script>
+<script src="avatars.js?v=0.6.4"></script>
+<script src="app.js?v=0.6.4"></script>
+<script src="score-export.js?v=0.6.4"></script>
+<script src="watch.js?v=0.6.4"></script>
+<script src="rooms-ui.js?v=0.6.4"></script>
+<script src="reactions.js?v=0.6.4"></script>
+<script src="orientation.js?v=0.6.4"></script>
+<script src="profile.js?v=0.6.4"></script>
 </body>
 </html>
