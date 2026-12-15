@@ -113,7 +113,10 @@ jobs:
           api-level: 35
           target: google_apis
           arch: x86_64
-          disable-animations: false
+          disable-animations: true
+          ram-size: 2048M
+          heap-size: 256M
+          emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader -feature -Vulkan -camera-back none -camera-front none
           script: bash mobile/test-installed.sh
 
   publish:
