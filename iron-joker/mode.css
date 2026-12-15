@@ -366,16 +366,18 @@
   .rotation-suit { min-width: 18px; min-height: 17px; font-size: .82rem; }
   #set-help { width: 24px; height: 24px; }
 }
-@media (max-height: 705px) and (orientation: landscape) {
+@media (orientation: landscape) {
   .intro-panel {
     max-width: min(820px, calc(240vh - 255px));
     max-width: min(820px, calc(270cqh - 50px));
-    grid-template-columns: minmax(0, 1fr) clamp(176px, 39%, 285px);
+    grid-template-columns: clamp(176px, 39%, 285px) minmax(0, 1fr);
     align-items: center;
     padding: 8px;
     gap: 8px;
   }
-  .intro-copy { padding: 3px; }
+  .intro-copy { order: -1; padding: 3px; }
+}
+@media (max-height: 705px) and (orientation: landscape) {
   .intro-title { font-size: clamp(1.35rem, 3.5vw, 2rem); }
   .intro-number { letter-spacing: .1em; }
   .intro-rule { font-size: .79rem; }

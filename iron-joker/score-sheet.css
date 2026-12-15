@@ -161,7 +161,7 @@
   text-overflow: ellipsis;
 }
 #last-cards .last { min-width: 0; }
-#last-cards .last b, #last-winner, #lottery-record { overflow-wrap: anywhere; }
+#last-cards .last b, #last-winner { overflow-wrap: anywhere; }
 #history thead tr:nth-child(2) th {
   top: var(--heading-height);
   height: auto;
@@ -319,7 +319,6 @@
 #history .ledger-rank .ledger-crown { stroke-width: .55; }
 .sheet-notes { padding: 12px 15px 19px; color: #4a5870; font: .77rem/1.4 var(--ui); }
 .sheet-notes summary { cursor: pointer; min-height: 32px; padding-block: 7px; font-weight: 600; }
-.sheet-notes .lottery-log { margin-top: 0; }
 #sheet .sheet-notes #penalty-note { margin: 5px 0 0; }
 #sheet-open #sheet-total { display: inline; font: 650 .78rem/1 var(--ui); font-variant-numeric: tabular-nums; }
 #sheet-open .sheet-link-label, #game[data-format="pairs"] #sheet-total { display: none; }

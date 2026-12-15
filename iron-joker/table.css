@@ -904,7 +904,6 @@ html[data-motion="reduced"] *::after{animation-duration:0s!important;transition-
 .notebook .score-scroll th+th,.notebook .score-scroll td+td{border-left:1px solid #7d8ba344}
 .notebook .modal-head{position:relative}
 .notebook .modal-head::after{content:"";width:min(20%,80px);height:6px;position:absolute;right:55px;top:50%;border-radius:1px;background:linear-gradient(90deg,#403d3a 0 2%,#d1a878 3% 12%,#295382 13% 88%,#b4aba2 89% 93%,#a65c53 94%);clip-path:polygon(0 52%,12% 0,100% 0,100% 100%,12% 100%);transform:rotate(-8deg)}
-.lottery-log{margin-top:11px;font-size:.81rem}.lottery-log summary{cursor:pointer;font-weight:600}.lottery-log ol{columns:2;padding-left:22px}
 .hero-cards {
   height: 100%;
   width: 100%;

@@ -1,20 +1,34 @@
-// All sounds share a single mute control. The lobby and table
-// also share a single music transport, so changing screens never restarts it.
+// The lobby and table share one music transport and two independent volume
+// controls. 100% preserves the original mix. Master mute remembers both levels.
 const TableFeedback = (() => {
   "use strict";
-  const preference = "iron-joker.muted";
-  let muted = false;
-  let musicEnabled = true;
-  try { muted = localStorage.getItem(preference) === "1"; } catch {}
-  try { musicEnabled = localStorage.getItem("iron-joker.music") !== "0"; } catch {}
+  function read(key) {
+    try { return localStorage.getItem("iron-joker." + key); } catch { return null; }
+  }
+  function save(key, value) {
+    try { localStorage.setItem("iron-joker." + key, String(value)); } catch {}
+  }
+  function readVolume(channel) {
+    const raw = read("volume." + channel);
+    const level = Number(raw);
+    return raw?.trim() && Number.isInteger(level) && level >= 0 && level <= 100 ? level : 100;
+  }
+  let muted = read("muted") === "1";
+  const volume = {
+    effects: readVolume("effects"),
+    music: read("music") === "0" ? 0 : readVolume("music")
+  };
+  const muteSelector = "#sound-toggle, [data-mute-toggle]";
+  function silent() { return muted || (!volume.effects && !volume.music); }
+  function musicGain() { return .12 * volume.music / 100; }
   const appleTouch = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
     (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   let session;
   try { session = navigator.audioSession; } catch {}
-  let context, output, felt, musicBus, resumeSince;
+  let context, output, felt, musicBus, effectsBus, resumeSince;
   let clockCheck, stalledAt;
   let pageActive = true, wasRunning = false;
-  let trackURL, track, musicBuffer, trackStarted, trackPosition = 0;
+  let trackURL, track, musicBuffer, trackStarted, trackPosition = 0, musicPause;
   let musicLoading = false, retryMusicAt = 0;
   // Fallback if the small inline sample bank is unavailable.
   // Kenney, Casino Audio and Impact Sounds, CC0 1.0.
@@ -123,7 +137,7 @@ const TableFeedback = (() => {
       const response = await fetch(trackURL);
       if (!response.ok) throw new Error("Missing music");
       const bytes = await response.arrayBuffer();
-      if (!musicEnabled || muted) return;
+      if (!volume.music || muted) return;
       const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
       let buffer;
       if (Offline) {
@@ -132,7 +146,7 @@ const TableFeedback = (() => {
         try { buffer = await decode(bytes.slice(0), new Offline(2, 1, 24000)); } catch {}
       }
       if (!buffer?.duration) {
-        if (!context || !musicEnabled || muted) return;
+        if (!context || !volume.music || muted) return;
         buffer = await decode(bytes);
       }
       if (!buffer.duration) throw new Error("Empty music");
@@ -145,6 +159,8 @@ const TableFeedback = (() => {
     if (musicBuffer) syncMusic();
   }
   function stopMusic() {
+    clearTimeout(musicPause);
+    musicPause = undefined;
     if (!track) return;
     const source = track;
     track = null;
@@ -153,12 +169,23 @@ const TableFeedback = (() => {
     try { source.stop(); } catch { /* The output may already have closed. */ }
     source.disconnect();
   }
-  function syncMusic() {
-    if (!musicEnabled || !trackURL || muted || !pageActive || document.hidden ||
-        !context || context.state === "closed") {
+  function pauseMusic() {
+    // Let a volume or master mute ramp finish before disconnecting. A rapid
+    // move through zero can then keep playing the same source without a click.
+    if (!track || !pageActive || document.hidden || context?.state !== "running") {
       stopMusic();
+    } else if (musicPause === undefined) {
+      musicPause = setTimeout(stopMusic, 36);
+    }
+  }
+  function syncMusic() {
+    if (!volume.music || !trackURL || !canPlay() ||
+        !context || context.state === "closed") {
+      pauseMusic();
       return;
     }
+    clearTimeout(musicPause);
+    musicPause = undefined;
     if (!musicBuffer) {
       loadMusic();
       return;
@@ -176,7 +203,7 @@ const TableFeedback = (() => {
     source.connect(musicBus);
     trackStarted = context.currentTime;
     musicBus.gain.setValueAtTime(0, trackStarted);
-    musicBus.gain.linearRampToValueAtTime(.12, trackStarted + .025);
+    musicBus.gain.setTargetAtTime(musicGain(), trackStarted, .006);
     source.start(trackStarted, trackPosition);
     track = source;
   }
@@ -208,16 +235,16 @@ const TableFeedback = (() => {
     return buffer;
   }
   function menuCue(kind) {
-    if (!context || muted || document.hidden || !pageActive) return;
+    if (!context || !volume.effects || !canPlay()) return;
     if (!audible()) { pendingMenu = {kind, at:performance.now()}; return; }
     const source = context.createBufferSource();
     source.buffer = menuBuffer(kind);
-    source.connect(output);
+    source.connect(effectsBus);
     source.onended = () => source.disconnect();
     source.start();
   }
   function menuEvent(event) {
-    if (!event.isTrusted || muted || document.body.dataset.screen === "game") return;
+    if (!event.isTrusted || !volume.effects || muted || document.body.dataset.screen === "game") return;
     const target = event.target;
     // Buttons emit a click, while radio labels and selects use only change.
     // In particular a label's forwarded click must not sound twice.
@@ -226,14 +253,14 @@ const TableFeedback = (() => {
       return;
     }
     const button = target.closest?.("button, summary, #friends-open");
-    if (!button || button.disabled || button.id === "sound-toggle") return;
+    if (!button || button.disabled || button.matches(muteSelector)) return;
     const back = button.matches("[data-close], #room-back, #room-leave-confirm") ||
       (button.matches("summary") && button.parentElement.open);
     const confirm = button.matches("#start, #continue, #room-start, #confirm, #room-submit, #room-resume, [data-avatar-id], [data-deck-id]");
     menuCue(back ? "back" : confirm ? "confirm" : "nav");
   }
 
-  function canPlay() { return pageActive && !muted && !document.hidden; }
+  function canPlay() { return pageActive && !silent() && !document.hidden; }
   function stalled() { return stalledAt !== undefined && context.currentTime <= stalledAt; }
   function audible() { return canPlay() && context?.state === "running" && !stalled(); }
 
@@ -253,7 +280,7 @@ const TableFeedback = (() => {
     stopMusic();
     const previous = context;
     try { output?.disconnect(); } catch {}
-    context = output = musicBus = felt = null;
+    context = output = musicBus = effectsBus = felt = null;
     resumeSince = stalledAt = undefined;
     wasRunning = false;
     try { previous?.close()?.catch(() => {}); } catch {}
@@ -323,8 +350,11 @@ const TableFeedback = (() => {
         output.gain.value = .62;
         output.connect(context.destination);
         musicBus = context.createGain();
-        musicBus.gain.value = .12;
+        musicBus.gain.value = musicGain();
         musicBus.connect(output);
+        effectsBus = context.createGain();
+        effectsBus.gain.value = volume.effects / 100;
+        effectsBus.connect(output);
         // Keep the edge of a flick but soften the abrasive top of the deck.
         // This filter is only for the existing foley, not the two new clips.
         felt = context.createBiquadFilter();
@@ -335,7 +365,7 @@ const TableFeedback = (() => {
         rumble.type = "highpass";
         rumble.frequency.value = 92;
         rumble.Q.value = -3;
-        felt.connect(rumble).connect(output);
+        felt.connect(rumble).connect(effectsBus);
         let lastState = context.state;
         context.addEventListener("statechange", event => {
           if (event.target !== context) return;
@@ -358,14 +388,16 @@ const TableFeedback = (() => {
         prime.connect(output);
         prime.start();
       }
-      prepareRecordings();
-      for (const clip of effects) loadEffect(clip);
+      if (volume.effects) {
+        prepareRecordings();
+        for (const clip of effects) loadEffect(clip);
+      }
       syncMusic();
       checkClock();
     } catch { retireOutput(); }
   }
   function unlock(event) {
-    if (!event.isTrusted || event.target.closest?.("#sound-toggle")) return;
+    if (!event.isTrusted || event.target.closest?.(muteSelector)) return;
     // On iOS create or prime the context synchronously in the touchend gesture.
     if (event.type !== "click" && event.pointerType === "touch" && "ontouchstart" in window) return;
     activate(true);
@@ -376,20 +408,64 @@ const TableFeedback = (() => {
   window.addEventListener("click", menuEvent, true);
   window.addEventListener("change", menuEvent, true);
 
-  function syncButton(button) {
-    button.dataset.muted = String(muted);
-    button.setAttribute("aria-label", "Звук");
-    button.setAttribute("aria-pressed", String(!muted));
-    button.title = muted ? "Включить звук" : "Выключить звук";
+  function setVolume(channel, value, event) {
+    if (muted || !Number.isInteger(value) || value < 0 || value > 100) return;
+    const previous = volume[channel];
+    if (previous === value) return;
+    const wasSilent = silent();
+    volume[channel] = value;
+    save("volume." + channel, value);
+    if (channel === "music") {
+      // Keep the existing preload hint and older builds in sync with zero.
+      if (!previous || !value) save("music", value ? 1 : 0);
+      if (!previous) retryMusicAt = 0;
+      if (musicBus) musicBus.gain.setTargetAtTime(musicGain(), context.currentTime, .006);
+    } else {
+      if (!value) pending = pendingMenu = null;
+      if (effectsBus) effectsBus.gain.setTargetAtTime(value / 100, context.currentTime, .006);
+    }
+    if (silent()) restoreAudio();
+    else if (!previous) {
+      if (wasSilent) setSession(true);
+      activate(event.isTrusted);
+    } else if (channel === "music" && !value) syncMusic();
   }
-  function bindToggle() {
-    const button = document.getElementById("sound-toggle");
-    if (!button) return;
-    syncButton(button);
-    button.addEventListener("click", event => {
-      muted = !muted;
+
+  function bindMixer() {
+    const buttons = document.querySelectorAll(muteSelector);
+    const sliders = document.querySelectorAll('input[data-volume="effects"], input[data-volume="music"]');
+    const labels = document.querySelectorAll("[data-volume-value]");
+    const music = document.getElementById("music-enabled");
+    trackURL = music?.dataset.track || document.querySelector('[data-volume="music"]')?.dataset.track;
+    function render() {
+      const off = silent();
+      for (const button of buttons) {
+        if (button.dataset.muted === String(off)) continue;
+        button.dataset.muted = String(off);
+        button.title = off ? "Включить звук" : "Выключить звук";
+        if (button.id === "sound-toggle") {
+          button.setAttribute("aria-label", "Звук");
+          button.setAttribute("aria-pressed", String(!off));
+        } else button.textContent = button.title;
+      }
+      for (const input of sliders) {
+        const level = volume[input.dataset.volume];
+        if (input.valueAsNumber !== level) input.value = level;
+        if (input.getAttribute("aria-valuetext") !== level + "%") input.setAttribute("aria-valuetext", level + "%");
+        // Muting via button preserves the mix. If both sliders reach zero
+        // manually, either slider can still be raised independently.
+        if (input.disabled !== muted) input.disabled = muted;
+      }
+      for (const label of labels) {
+        const text = volume[label.dataset.volumeValue] + "%";
+        if (label.textContent !== text) label.textContent = text;
+      }
+      if (music?.type === "checkbox") music.checked = volume.music > 0;
+    }
+    for (const button of buttons) button.addEventListener("click", event => {
+      muted = !silent();
       pending = pendingMenu = null;
-      try { localStorage.setItem(preference, muted ? "1" : "0"); } catch {}
+      save("muted", muted ? 1 : 0);
       if (muted) {
         if (output) output.gain.setTargetAtTime(0, context.currentTime, .005);
         restoreAudio();
@@ -400,40 +476,42 @@ const TableFeedback = (() => {
         if (output) output.gain.setTargetAtTime(.62, context.currentTime, .005);
         retryMusicAt = 0;
         setSession(true);
-        activate(event.isTrusted);
+        if (!volume.effects && !volume.music) setVolume("effects", 100, event);
+        else activate(event.isTrusted);
         menuCue("confirm");
       }
-      syncButton(button);
+      render();
     });
-    const music = document.getElementById("music-enabled");
-    if (music) {
-      trackURL = music.dataset.track;
-      music.checked = musicEnabled;
-      music.addEventListener("change", event => {
-        musicEnabled = music.checked;
-        try { localStorage.setItem("iron-joker.music", musicEnabled ? "1" : "0"); } catch {}
-        if (musicEnabled) {
-          retryMusicAt = 0;
-          unlock(event);
-        }
-        syncMusic();
-      });
+    for (const input of sliders) {
+      function adjust(event) {
+        setVolume(input.dataset.volume, input.valueAsNumber, event);
+        render();
+        // One sample on release, never one per pixel while dragging.
+        if (event.type === "change" && input.dataset.volume === "effects") tap();
+      }
+      input.addEventListener("input", adjust);
+      input.addEventListener("change", adjust);
     }
+    if (music?.type === "checkbox") music.addEventListener("change", event => {
+      setVolume("music", music.checked ? 100 : 0, event);
+      render();
+    });
+    render();
     // Keep autoplay where allowed. iOS waits for a trusted gesture.
-    if (musicEnabled) activate();
+    if (volume.music) activate();
   }
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bindToggle, {once:true});
-  else bindToggle();
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bindMixer, {once:true});
+  else bindMixer();
   function restoreAudio() {
     if (!canPlay()) {
       cancelClockCheck();
       pending = pendingMenu = null;
-      stopMusic();
+      pauseMusic();
       if (context) setSession(false);
       return;
     }
     if (!context || context.state === "closed") {
-      if (musicEnabled) activate();
+      if (volume.music) activate();
       return;
     }
     setSession(true);
@@ -449,7 +527,7 @@ const TableFeedback = (() => {
   window.addEventListener("focus", restoreAudio);
 
   function flushPending() {
-    if (!audible()) return;
+    if (!volume.effects || !audible()) return;
     if (pendingMenu) {
       const cue = pendingMenu;
       pendingMenu = null;
@@ -461,7 +539,7 @@ const TableFeedback = (() => {
     if (performance.now() - sound.at < 280) playRecording(sound.clip, sound.level, sound.rate, sound.effect);
   }
   function playRecording(clip, level, rate = 1, effect) {
-    if (!context || muted || document.hidden || !pageActive) return;
+    if (!context || !volume.effects || !canPlay()) return;
     const voice = effect?.buffer || voices.get(clip) || recording;
     if (!audible() || !voice) {
       pending = {clip, level, rate, effect, at:performance.now()};
@@ -490,7 +568,7 @@ const TableFeedback = (() => {
     gain.gain.linearRampToValueAtTime(level, now + Math.min(glide ? .048 : .002, (end-now)*.25));
     gain.gain.setValueAtTime(level, end - Math.min(glide ? .044 : .018, (end-now)*.25));
     gain.gain.linearRampToValueAtTime(0, end);
-    source.connect(gain).connect(sampled ? output : felt);
+    source.connect(gain).connect(sampled ? effectsBus : felt);
     source.onended = () => { source.disconnect(); gain.disconnect(); };
     source.start(now, offset, duration);
   }
@@ -531,5 +609,6 @@ const TableFeedback = (() => {
   function bid(value) {
     playRecording(clips.bid, value === 0 ? .38 : .53);
   }
-  return {shuffle, deal, draw, tap, reveal, move, declare, impact, collect, bid, audible};
+  return {shuffle, deal, draw, tap, reveal, move, declare, impact, collect, bid,
+    audible: () => volume.effects > 0 && audible()};
 })();

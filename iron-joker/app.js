@@ -1240,8 +1240,6 @@ function receiveOnline(update) {
 function scoreSheet() {
   const view = displayedState || state;
   const names = view.players.map(player => player.name);
-  $("lottery-record").replaceChildren(...view.lottery.map(({seat,card}) =>
-    make("li","",(seat === null ? "Столу" : names[seat]) + " · " + cardLabel(card))));
   const p = view.players;
   const premium = view.history.at(-1)?.round === view.round ? view.history.at(-1).premium : null;
   $("sheet-round").textContent = "Пулька " + view.set + " из 5 · сдача " + (view.round % 4 + 1) + " из 4";
@@ -1301,6 +1299,9 @@ function openDialog(id) {
   clearTimeout(advanceTimer);
   if (id === "rules") {
     const activeMatch = $("game").hidden ? null : state;
+    menuPage("main");
+    $("resume-game").textContent = activeMatch ? "Вернуться в игру" : "Готово";
+    $("menu-online").hidden = !activeMatch || !online || activeMatch.phase === "end";
     $("rules-bots").textContent = activeMatch
       ? "Сложность ботов в этой партии — «" + difficultyNames[activeMatch.difficulty ?? "amateur"] + "»."
       : "Уровень ботов выбирают в настройках стола до начала партии.";
@@ -1341,7 +1342,37 @@ $("continue").onclick = () => {
   if (room) window.TableRoomUI.resumeSaved(room.code);
   else if (solo) { enterGame(); present(); }
 };
-$("restart").onclick = leaveTable;
+// Keep the same modal open between sections. Closing a modal resumes solo play.
+function menuPage(page) {
+  const menu = $("rules");
+  const previous = menu.dataset.page;
+  const link = name => menu.querySelector('[data-menu-target="' + name + '"]');
+  menu.dataset.page = page;
+  for (const section of menu.querySelectorAll("[data-menu-page]")) {
+    section.hidden = section.dataset.menuPage !== page;
+  }
+  $("menu-back").hidden = page === "main";
+  $("rules-title").textContent = page === "main" ? "Меню игры" : link(page).textContent.trim();
+  menu.scrollTop = 0;
+  if (menu.open) {
+    const focus = page === "main" ? link(previous) : $("rules-title");
+    focus?.focus({preventScroll:true});
+  }
+}
+for (const tab of $("rules").querySelectorAll("[data-menu-target]")) {
+  tab.onclick = () => menuPage(tab.dataset.menuTarget);
+}
+$("menu-back").onclick = () => menuPage("main");
+$("rules").addEventListener("cancel", event => {
+  if ($("rules").dataset.page !== "main") {
+    event.preventDefault();
+    menuPage("main");
+  }
+});
+$("restart").onclick = () => {
+  $("rules").close();
+  leaveTable();
+};
 $("rules-open").onclick = () => openDialog("rules");
 $("set-help").onclick = () => TableFormat.showDetails(displayedState || state);
 function updateTableSettings() {

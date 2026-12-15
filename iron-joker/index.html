@@ -21,29 +21,33 @@ try {
   }
 } catch { /* Playback also works without storage or preload. */ }
 </script>
-<script src="motion-settings.js?v=0.6.0"></script>
+<script src="motion-settings.js?v=0.6.2"></script>
 <meta name="robots" content="noindex,nofollow">
-<title>Ирон Джокер · Тест 0.6.0</title>
-<link rel="stylesheet" href="fonts.css?v=0.6.0">
-<link rel="stylesheet" href="table.css?v=0.6.0">
-<link rel="stylesheet" href="cards.css?v=0.6.0">
-<link rel="stylesheet" href="mode.css?v=0.6.0">
-<link rel="stylesheet" href="score-sheet.css?v=0.6.0">
-<link rel="stylesheet" href="motion.css?v=0.6.0">
-<link rel="stylesheet" href="rooms.css?v=0.6.0">
-<link rel="stylesheet" href="trump.css?v=0.6.0">
-<link rel="stylesheet" href="declarations.css?v=0.6.0">
-<link rel="stylesheet" href="table-options.css?v=0.6.0">
-<link rel="stylesheet" href="avatars.css?v=0.6.0">
-<link rel="stylesheet" href="reactions.css?v=0.6.0">
-<link rel="stylesheet" href="responsive.css?v=0.6.0">
-<link rel="stylesheet" href="orders.css?v=0.6.0">
-<link rel="stylesheet" href="hold.css?v=0.6.0">
-<link rel="stylesheet" href="turns.css?v=0.6.0">
-<link rel="stylesheet" href="rematch.css?v=0.6.0">
-<link rel="stylesheet" href="score-export.css?v=0.6.0">
-<link rel="stylesheet" href="watch.css?v=0.6.0">
-<script src="viewport.js?v=0.6.0"></script>
+<title>Ирон Джокер · 0.6.2</title>
+<link rel="stylesheet" href="fonts.css?v=0.6.2">
+<link rel="stylesheet" href="table.css?v=0.6.2">
+<link rel="stylesheet" href="cards.css?v=0.6.2">
+<link rel="stylesheet" href="mode.css?v=0.6.2">
+<link rel="stylesheet" href="score-sheet.css?v=0.6.2">
+<link rel="stylesheet" href="motion.css?v=0.6.2">
+<link rel="stylesheet" href="rooms.css?v=0.6.2">
+<link rel="stylesheet" href="trump.css?v=0.6.2">
+<link rel="stylesheet" href="declarations.css?v=0.6.2">
+<link rel="stylesheet" href="table-options.css?v=0.6.2">
+<link rel="stylesheet" href="avatars.css?v=0.6.2">
+<link rel="stylesheet" href="reactions.css?v=0.6.2">
+<link rel="stylesheet" href="responsive.css?v=0.6.2">
+<link rel="stylesheet" href="orders.css?v=0.6.2">
+<link rel="stylesheet" href="hold.css?v=0.6.2">
+<link rel="stylesheet" href="turns.css?v=0.6.2">
+<link rel="stylesheet" href="rematch.css?v=0.6.2">
+<link rel="stylesheet" href="score-export.css?v=0.6.2">
+<link rel="stylesheet" href="watch.css?v=0.6.2">
+<link rel="stylesheet" href="orientation.css?v=0.6.2">
+<link rel="stylesheet" href="landscape-screens.css?v=0.6.2">
+<link rel="stylesheet" href="landscape-table.css?v=0.6.2">
+<link rel="stylesheet" href="quick-menu.css?v=0.6.2">
+<script src="viewport.js?v=0.6.2"></script>
 </head>
 <body>
 <template id="turn-light">
@@ -89,9 +93,10 @@ try {
 <header class="top">
   <div class="brand"><svg class="brand-symbol" aria-hidden="true"><use href="#i-mark"/></svg><span>Ирон Джокер</span></div>
   <div class="nav-group">
-    <button id="restart" class="nav-button" type="button" hidden><svg aria-hidden="true"><use href="#i-back"/></svg><span>В лобби</span></button>
     <button id="sound-toggle" class="nav-button" type="button" aria-label="Звук" title="Звук" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#i-speaker"/><path class="sound-waves" d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/><path class="sound-off" d="m16 9 5 6m0-6-5 6"/></svg></button>
-    <button id="rules-open" class="nav-button" type="button" aria-label="Правила и настройки" title="Правила и настройки"><svg aria-hidden="true"><use href="#i-rules"/></svg><span>Правила</span></button>
+    <button id="rules-open" class="nav-button" type="button" aria-label="Меню игры" title="Меню игры" aria-haspopup="dialog" aria-controls="rules">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><g stroke="none" fill="currentColor"><circle cx="4.5" cy="12" r="2.1"/><circle cx="12" cy="12" r="2.1"/><circle cx="19.5" cy="12" r="2.1"/></g></svg><span>Меню</span>
+    </button>
   </div>
 </header>
 <section id="setup" class="lobby" aria-labelledby="setup-title">
@@ -99,7 +104,7 @@ try {
   <div class="lobby-content">
     <div class="eyebrow"><span class="lit-dot"></span> Игра с ботами</div>
     <h1 id="setup-title">Ирон Джокер</h1>
-    <p class="lobby-format">Тест · 0.6.0</p>
+    <p class="lobby-format">Версия 0.6.2</p>
     <div class="match-facts"><span><b>4</b> игрока</span><span><b>20</b> раздач</span><span>по <b>9</b> карт</span></div>
     <div class="room-field solo-name player-profile">
         <button type="button" class="avatar-choice" data-choose-avatar aria-label="Выбрать аватар" aria-haspopup="dialog" aria-controls="avatar-catalog">
@@ -111,6 +116,16 @@ try {
     <details id="table-settings" class="table-settings">
       <summary><span>Настройки стола</span><strong id="settings-summary">Каждый за себя · Штанга −500 · Любитель</strong><svg aria-hidden="true" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></summary>
       <div class="settings-reveal"><div class="settings-fields">
+        <div class="orientation-setting">
+          <span>Ориентация экрана</span>
+          <div class="orientation-modes" role="group" aria-label="Ориентация экрана">
+            <button type="button" data-orientation-choice="auto" aria-pressed="true" aria-label="Автоповорот"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10a9 9 0 0 1 16-3l1 2m.5-5v5h-5M21 14a9 9 0 0 1-16 3l-1-2m-.5 5v-5h5"/></svg>Авто</button>
+            <button type="button" data-orientation-choice="portrait" aria-pressed="false" aria-label="Портретный, вертикальный"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5.5" y="2" width="13" height="20" rx="3"/><path d="M10 19h4"/></svg>Портретный</button>
+            <button type="button" data-orientation-choice="landscape" aria-pressed="false" aria-label="Ландшафтный, горизонтальный"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="5.5" width="20" height="13" rx="3"/><path d="M19 10v4"/></svg>Ландшафтный</button>
+          </div>
+          <div class="orientation-note" role="status" hidden></div>
+          <button type="button" class="orientation-full" hidden>Открыть на весь экран</button>
+        </div>
         <fieldset class="format-picker"><legend>Формат партии</legend>
           <label><input name="format" type="radio" value="solo" checked><span>Каждый за себя</span></label>
           <label><input name="format" type="radio" value="pairs" aria-describedby="pair-help"><span>Пара на пару</span></label>
@@ -131,7 +146,7 @@ try {
       </div></div>
     </details>
     <div class="lobby-cta"><button type="button" id="start" class="gold-button">Новая игра <svg><use href="#i-arrow"/></svg></button><button type="button" id="continue" class="continue" hidden>Продолжить игру</button>
-      <a id="friends-open" href="./?v=0.6.0&amp;friends=1"><svg aria-hidden="true"><use href="#i-friends"/></svg><span id="friends-label">Играть с друзьями</span></a>
+      <a id="friends-open" href="./?v=0.6.2&amp;friends=1"><svg aria-hidden="true"><use href="#i-friends"/></svg><span id="friends-label">Играть с друзьями</span></a>
     </div>
   </div>
 </section>
@@ -275,15 +290,58 @@ try {
   <div class="modal-head"><h2 id="room-leave-heading">Выйти из комнаты?</h2></div>
   <p id="room-leave-info"></p><div class="dialog-actions"><button type="button" data-close autofocus>Остаться</button><button type="button" id="room-leave-confirm" class="gold-button">Выйти</button></div>
 </dialog>
-<dialog id="rules" aria-labelledby="rules-title"><div class="modal-head"><h2 id="rules-title">Правила и настройки</h2><button class="close" type="button" data-close aria-label="Закрыть правила"><svg><use href="#i-close"/></svg></button></div>
-<div class="table-preferences">
+<dialog id="rules" aria-labelledby="rules-title" data-page="main">
+<div class="modal-head">
+  <button type="button" id="menu-back" class="close" aria-label="Назад в меню" hidden><svg aria-hidden="true"><use href="#i-back"/></svg></button>
+  <h2 id="rules-title" tabindex="-1" autofocus>Меню игры</h2>
+  <button class="close" type="button" data-close aria-label="Закрыть меню"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+</div>
+<div data-menu-page="main">
+  <p id="menu-online" hidden>Онлайн-партия продолжается. Время хода идёт.</p>
+  <div class="menu-links">
+    <button type="button" id="sound-open" data-menu-target="sound">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><use href="#i-speaker"/><path d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg>Звук
+    </button>
+    <button type="button" id="display-open" data-menu-target="display">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M6 9h12M6 15h12M10 7v4m4 2v4"/></svg>Экран и карты
+    </button>
+    <button type="button" id="book-open" data-menu-target="book">
+      <svg aria-hidden="true"><use href="#i-rules"/></svg>Правила
+    </button>
+  </div>
+  <div class="menu-actions">
+    <button id="restart" type="button" hidden><svg aria-hidden="true"><use href="#i-back"/></svg>В лобби</button>
+    <button id="resume-game" class="gold-button" type="button" data-close>Вернуться в игру</button>
+  </div>
+</div>
+<div data-menu-page="sound" hidden>
+  <div class="mixer-level">
+    <label for="effects-level">Звуковые эффекты</label><output for="effects-level" data-volume-value="effects"></output>
+    <input id="effects-level" type="range" min="0" max="100" step="1" value="100" data-volume="effects">
+  </div>
+  <div class="mixer-level">
+    <label for="music-enabled">Фоновая музыка</label><output for="music-enabled" data-volume-value="music"></output>
+    <input id="music-enabled" type="range" min="0" max="100" step="1" value="100" data-volume="music" data-track="audio/bistro-swing.mp3">
+  </div>
+  <button type="button" data-mute-toggle>Выключить звук</button>
+</div>
+<div class="table-preferences" data-menu-page="display" hidden>
 <label class="table-preference motion-setting">Анимация карт
   <select data-motion-choice><option value="full">Плавная</option><option value="reduced">Упрощенная</option></select>
 </label>
-<label class="table-preference"><input type="checkbox" data-card-hints> Подсвечивать доступные карты</label>
-<label class="table-preference"><input id="music-enabled" type="checkbox" checked data-track="audio/bistro-swing.mp3"> Джаз в лобби и за столом</label>
+<div class="orientation-setting">
+  <span>Ориентация экрана</span>
+  <div class="orientation-modes" role="group" aria-label="Ориентация экрана">
+    <button type="button" data-orientation-choice="auto" aria-pressed="true" aria-label="Автоповорот"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10a9 9 0 0 1 16-3l1 2m.5-5v5h-5M21 14a9 9 0 0 1-16 3l-1-2m-.5 5v-5h5"/></svg>Авто</button>
+    <button type="button" data-orientation-choice="portrait" aria-pressed="false" aria-label="Портретный, вертикальный"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5.5" y="2" width="13" height="20" rx="3"/><path d="M10 19h4"/></svg>Портретный</button>
+    <button type="button" data-orientation-choice="landscape" aria-pressed="false" aria-label="Ландшафтный, горизонтальный"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="5.5" width="20" height="13" rx="3"/><path d="M19 10v4"/></svg>Ландшафтный</button>
+  </div>
+  <div class="orientation-note" role="status" hidden></div>
+  <button type="button" class="orientation-full" hidden>Открыть на весь экран</button>
 </div>
-<div class="rule-copy"><h3>Пять пулек</h3><p>В каждой по четыре раздачи, всегда по девять карт. При начале партии за свободные места садятся случайные боты. Все занимают свои места до конца партии. При жеребьёвке первая карта ложится в центр стола. Даже если это туз, жеребьёвка продолжается. Игрок, первым получивший туза, сдаёт и заказывает последним. Дальше каждый сдаёт один раз за пульку. Ход идёт по часовой стрелке.</p>
+<label class="table-preference"><input type="checkbox" data-card-hints> Подсвечивать доступные карты</label>
+</div>
+<div class="rule-copy" data-menu-page="book" hidden><h3>Пять пулек</h3><p>В каждой по четыре раздачи, всегда по девять карт. При начале партии за свободные места садятся случайные боты. Все занимают свои места до конца партии. При жеребьёвке первая карта ложится в центр стола. Даже если это туз, жеребьёвка продолжается. Игрок, первым получивший туза, сдаёт и заказывает последним. Дальше каждый сдаёт один раз за пульку. Ход идёт по часовой стрелке.</p>
 <ol><li><b>Показ козыря.</b> Когда у каждого по три карты, сдающий достаёт карту из середины колоды и показывает её всем. Её масть становится козырем. Если открыт джокер, играют без козыря. Сдающий возвращает карту в колоду рубашкой вверх и раздаёт ещё по шесть карт.</li>
 <li><b>Выбор козыря.</b> Игрок слева от сдающего смотрит первые три карты и выбирает одну из четырёх мастей или «Без козыря». Выбор действует до конца этой раздачи.</li>
 <li><b>Парад слонов.</b> Когда у каждого по три карты, сдающий открывает следующую карту колоды. Её масть становится козырем. Открытый джокер означает бескозырку. Каждый заказывает три взятки. За ровно три игрок получает <span data-elephant-reward>400</span> очков. За другой положительный результат — по 20 очков за взятку.</li>
@@ -342,29 +400,30 @@ try {
     <div class="sheet-notes">
       <p>З. — заказ взяток. В строках «Итог» и «Всего» личные очки записаны в сотнях. В строке «Пары» указаны полные очки. При равных личных очках места определяет начальная рассадка по часовой стрелке, начиная с первого сдающего.</p>
       <details id="score"><summary>Текущая сдача</summary><div class="score-scroll"><table><thead><tr><th>Игрок</th><th>Заказ</th><th>Взято</th><th>Очки</th><th>Всего</th></tr></thead><tbody id="results"></tbody></table></div></details>
-      <p id="penalty-note"></p><details class="lottery-log"><summary>Ход жеребьёвки</summary><ol id="lottery-record"></ol></details>
+      <p id="penalty-note"></p>
     </div>
   </div>
 </dialog>
 <dialog id="last-dialog" aria-labelledby="last-title"><div class="modal-head"><h2 id="last-title">Последняя взятка</h2><button class="close" type="button" data-close aria-label="Закрыть последнюю взятку"><svg><use href="#i-close"/></svg></button></div><div id="last-cards"></div><p id="last-winner"></p></dialog>
-<script src="card-suits.js?v=0.6.0"></script>
-<script src="engine.js?v=0.6.0"></script>
-<script src="net-game.js?v=0.6.0"></script>
-<script data-relay="https://iron-joker-playtest.vesternblack.workers.dev" src="rooms.js?v=0.6.0"></script>
-<script src="server-rooms.js?v=0.6.0"></script>
-<script src="back-art.js?v=0.6.0"></script>
-<script src="cards.js?v=0.6.0"></script>
-<script src="foley.js?v=0.6.0"></script>
-<script src="feedback.js?v=0.6.0"></script>
-<script src="motion.js?v=0.6.0"></script>
-<script src="mode.js?v=0.6.0"></script>
-<script src="score-sheet.js?v=0.6.0"></script>
-<script src="table-options.js?v=0.6.0"></script>
-<script src="avatars.js?v=0.6.0"></script>
-<script src="app.js?v=0.6.0"></script>
-<script src="score-export.js?v=0.6.0"></script>
-<script src="watch.js?v=0.6.0"></script>
-<script src="rooms-ui.js?v=0.6.0"></script>
-<script src="reactions.js?v=0.6.0"></script>
+<script src="card-suits.js?v=0.6.2"></script>
+<script src="engine.js?v=0.6.2"></script>
+<script src="net-game.js?v=0.6.2"></script>
+<script data-relay="https://iron-joker-playtest.vesternblack.workers.dev" src="rooms.js?v=0.6.2"></script>
+<script src="server-rooms.js?v=0.6.2"></script>
+<script src="back-art.js?v=0.6.2"></script>
+<script src="cards.js?v=0.6.2"></script>
+<script src="foley.js?v=0.6.2"></script>
+<script src="feedback.js?v=0.6.2"></script>
+<script src="motion.js?v=0.6.2"></script>
+<script src="mode.js?v=0.6.2"></script>
+<script src="score-sheet.js?v=0.6.2"></script>
+<script src="table-options.js?v=0.6.2"></script>
+<script src="avatars.js?v=0.6.2"></script>
+<script src="app.js?v=0.6.2"></script>
+<script src="score-export.js?v=0.6.2"></script>
+<script src="watch.js?v=0.6.2"></script>
+<script src="rooms-ui.js?v=0.6.2"></script>
+<script src="reactions.js?v=0.6.2"></script>
+<script src="orientation.js?v=0.6.2"></script>
 </body>
 </html>
