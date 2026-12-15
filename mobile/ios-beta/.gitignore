@@ -1,0 +1,13 @@
+/node_modules/
+/www/
+/ios/
+/out/
+/DerivedData/
+*.ipa
+*.p12
+*.mobileprovision
+*.xcarchive
+*.env
+/archives/
+*.p8
+*.cer
