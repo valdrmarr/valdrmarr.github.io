@@ -1,0 +1,32 @@
+#game[data-phase="end"] #decision { top: 50%; }
+#game[data-phase="end"] .decision-head { overflow-wrap: anywhere; }
+#decision #actions[data-kind="end"] {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+#actions[data-kind="end"] button {
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  padding: 6px 4px;
+  font-size: clamp(.78rem, 3.35vw, .93rem);
+}
+#actions[data-kind="end"] #rematch {
+  grid-column: 1 / -1;
+  gap: 9px;
+  font-size: 1rem;
+  min-height: 46px;
+  background: linear-gradient(165deg, #f3ddae, #caa164);
+  color: #24231b;
+  border: 1px solid #e8c585;
+  box-shadow: inset 0 1px #ffefc6, 0 3px 8px #0002;
+}
+#rematch svg { width: 20px; height: 20px; stroke-width: 2; }
+#rematch:enabled:active { filter: brightness(.93); }
+#rematch:disabled { opacity: .6; cursor: default; }
+@media (max-height: 400px) and (orientation: landscape) {
+  #decision #actions[data-kind="end"] { gap: 4px; }
+  #actions[data-kind="end"] button, #actions[data-kind="end"] #rematch { min-height: 34px; }
+}

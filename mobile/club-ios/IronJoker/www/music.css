@@ -1,0 +1,61 @@
+/* The music picker uses the same modal shell and body text as the deck catalog. */
+.settings .musicRow { width:100%; min-width:0; text-align:left }
+.settings .musicRow .desc strong { font-size:1.04em }
+.musicRow>.ico { flex:none }
+#overlay .musicDialog { width:min(94cqw,31em); max-height:92cqh }
+.musicDialog .bar { flex:none }
+.musicDialog .poptext { padding:1em; gap:.9em }
+.musicDialog .plainbtn { min-height:44px }
+.trackList { display:grid; gap:.45em }
+.trackOption {
+ width:100%; display:flex; text-align:left; align-items:center;
+ gap:.79em; padding:.78em .85em; min-width:0; min-height:54px;
+ border:1px solid #e5c18124; border-radius:.9em; background:#fff1cf06;
+}
+.trackOption:hover { background-color:#f8d4940b }
+.trackOption.sel {
+ border-color:#ddb76cba; background:linear-gradient(112deg,#735a2e4f,#69573413);
+ box-shadow:inset 0 0 14px #f4cf7610;
+}
+.trackOption .desc strong { font-size:1.03em; overflow-wrap:anywhere; line-height:1.24 }
+.trackOption.sel .desc strong { color:#ffdd9e }
+.trackOption .desc small { font-size:.88em; margin-top:.15em }
+.trackOption .songTime { font-size:.85em; color:#d5d9c8; font-variant-numeric:tabular-nums }
+.trackOption .tick { flex:none; width:1.25em; color:#ffda8b; visibility:hidden }
+.trackOption .tick .ico { display:block; width:100%; height:auto; stroke-width:2.4 }
+.trackOption.sel .tick { visibility:visible }
+.musicDialog .musicStatus,.musicStatus { color:#f0d7a8; font-size:.92em; line-height:1.45 }
+.vinyl {
+ --label:#deb568; position:relative; flex:none; width:2.78em; aspect-ratio:1; border-radius:50%;
+ border:1px solid #e8cd843d; box-shadow:0 2px 6px #0006;
+ background:radial-gradient(circle,#151511 4%,var(--label) 6% 25%,#161613 26% 30%,transparent 31%),
+ repeating-radial-gradient(circle,#fff1ce19 0 1px,transparent 1px 3px),
+ conic-gradient(from 25deg,#060908 2%,#64665e 12%,#171c19 24%,#050606 47%,#474c47 59%,#0a0e0d 74%,#060908 100%);
+}
+.vinyl-secunda { --label:#a9c5e1 }
+.vinyl-sea { --label:#67c7c1 }
+.vinyl-komuz { --label:#e38053 }
+.vinyl-itch { --label:#cc748d }
+@container (max-width:355px) {
+ .musicDialog .poptext { padding:.7em }
+ .trackOption { gap:.48em; padding:.65em .55em }
+ .vinyl { width:2.35em }
+ .trackOption .songTime { display:none }
+}
+@container (max-height:500px) {
+ .musicDialog .bar { padding:.48em 1em }
+ .trackOption { padding:.56em .7em }
+ .musicDialog .poptext { padding:.7em }
+}
+@container (min-width:610px) and (max-height:520px) {
+ #overlay .musicDialog { width:min(94cqw,50em) }
+ .trackList { grid-template-columns:repeat(2,minmax(0,1fr)) }
+}
+#rules .tableMusic { min-width:0; display:block; font:510 .94rem/1.35 var(--ui); margin:4px 0 10px }
+#rules .tableMusic select {
+ color:var(--gold-light); font:inherit; width:100%; min-width:0; display:block;
+ min-height:44px; margin-top:5px; padding:6px 32px 6px 12px; border-radius:10px;
+ background:linear-gradient(45deg,transparent 50%,#e0c591 50%) right 17px center / 6px 6px no-repeat,
+ linear-gradient(135deg,#e0c591 50%,transparent 50%) right 11px center / 6px 6px no-repeat,#17241f;
+ border:1px solid #d5bd857a; appearance:none; -webkit-appearance:none; text-overflow:ellipsis;
+}

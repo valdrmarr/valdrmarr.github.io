@@ -1,0 +1,293 @@
+/* Horizontal screens outside the playing table. Use the same safe-area and
+   header measurements as the table. Small keyboards may shrink the viewport
+   below a usable height, so forms may still expand and scroll vertically. */
+@media (orientation: landscape) and (min-width: 540px) and (max-height: 840px) {
+  /* The settings drawer replaces the fan. Starting or continuing a match
+     stays within reach while a player changes the deck or screen mode. */
+  .lobby {
+    --edge: clamp(14px, 3.2vw, 48px);
+    --controls: clamp(268px, 47%, 418px);
+    --split: max(47%, calc(var(--controls) + var(--edge) * 2));
+    min-height: min(770px, var(--play-height));
+  }
+  .lobby-content {
+    width: var(--controls);
+    margin-left: var(--edge);
+    padding: clamp(14px, 3.4vh, 30px) 0;
+  }
+  .lobby-art { left: var(--split); }
+  .engraved-ring {
+    width: min(78%, calc(var(--play-height) * .66));
+    left: 50%;
+  }
+  .hero-cards .card { width: min(39%, calc(var(--play-height) * .33)); }
+  .lobby-format, .lobby .match-facts {
+    position: absolute;
+    left: var(--split);
+    right: 12px;
+    margin: 0;
+    justify-content: center;
+    text-align: center;
+  }
+  .lobby-format {
+    top: clamp(13px, 5vh, 42px);
+    font-size: clamp(1.07rem, 4.7vh, 1.65rem);
+  }
+  .lobby .match-facts {
+    bottom: clamp(14px, 5vh, 42px);
+    gap: 2px clamp(4px, 1vw, 10px);
+    font-size: clamp(.68rem, 1.78vw, .87rem);
+  }
+  .lobby .match-facts span + span::before { margin-right: clamp(4px, 1vw, 10px); }
+  .lobby h1 {
+    font-size: clamp(2.1rem, min(6.6vw, 11vh), 4.2rem);
+    margin: clamp(1px, 1vh, 10px) 0 clamp(8px, 2.8vh, 24px) -2px;
+  }
+  .lobby .room-field.solo-name, .table-settings { max-width: none; }
+  .lobby .room-field.solo-name { margin-bottom: clamp(5px, 1.4vh, 12px); }
+  .table-settings summary {
+    min-height: clamp(42px, 10vh, 55px);
+    grid-template-columns: auto minmax(0, 1fr) 15px;
+    line-height: 1.24;
+  }
+  .table-settings[open] .settings-reveal {
+    position: absolute;
+    z-index: 1;
+    top: 11px;
+    bottom: 11px;
+    left: var(--split);
+    right: 11px;
+    padding: 0 clamp(8px, 2vw, 28px);
+    border-left: 1px solid var(--line);
+    border-radius: 0 7px 7px 0;
+    background: linear-gradient(140deg, #1a2c25, #101c1b);
+    scrollbar-width: thin;
+    overscroll-behavior: contain;
+  }
+  .table-settings[open]:not(.is-sliding) .settings-reveal { overflow: auto; }
+  .settings-fields { padding: 10px 0 16px; }
+  .settings-fields .format-picker, .settings-fields .difficulty-hint, #pair-help { max-width: none; }
+  .settings-fields .format-picker label { min-width: 0; }
+  .settings-fields .format-picker label span {
+    display: grid;
+    place-items: center;
+    font-size: clamp(.74rem, 1.78vw, .86rem);
+    min-height: 42px;
+    padding: 4px 2px;
+    line-height: 1.2;
+  }
+  .settings-fields .table-preference { margin-top: 5px; }
+  .lobby .lobby-cta {
+    display: grid;
+    grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr);
+    gap: clamp(6px, 1.7vh, 12px);
+    margin-top: clamp(7px, 2.1vh, 18px);
+    max-width: none;
+  }
+  .lobby.has-save .lobby-cta #friends-open { grid-column: 1 / -1; }
+  .lobby .lobby-cta #start, .lobby .lobby-cta #continue, .lobby #friends-open {
+    min-width: 0;
+    align-self: stretch;
+    justify-content: center;
+    gap: 6px;
+    padding: 5px 4px;
+    min-height: clamp(42px, 10.8vh, 50px);
+    font-size: clamp(.76rem, 1.83vw, .92rem);
+    line-height: 1.18;
+  }
+
+  /* Keep the actions in the left column and options or code on the right.
+     The hidden attribute already distinguishes entry, invite and watch. */
+  .room-panel {
+    --room-gap: clamp(12px, 3vw, 38px);
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    align-content: center;
+    column-gap: var(--room-gap);
+    min-height: min(var(--play-height), 680px);
+    margin-bottom: 0;
+    padding: clamp(12px, 3vh, 36px) clamp(16px, 3vw, 44px);
+  }
+  .room-panel .room-back { min-height: 42px; margin: 0; }
+  .room-header { flex-wrap: nowrap; align-items: center; gap: 8px; }
+  .room-header > div { min-width: 0; }
+  .room-header h1 { font-size: clamp(1.5rem, 4vw, 2.8rem); }
+  #room-heading + p {
+    margin-top: 3px;
+    max-width: none;
+    font-size: clamp(.73rem, 1.58vw, .9rem);
+    line-height: 1.3;
+  }
+  #room-connection { max-width: 32%; }
+  #room-entry, #room-wait, #room-feedback, #room-retry { grid-column: 1 / -1; }
+  #room-entry, #room-wait {
+    display: grid;
+    margin-top: clamp(8px, 2.5vh, 22px);
+    column-gap: var(--room-gap);
+    row-gap: clamp(6px, 1.7vh, 14px);
+    grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr);
+  }
+  #room-deck { display: none; }
+  #room-form { display: contents; }
+  #room-entry { align-items: center; }
+  #room-resume, #room-profile, .room-mode, #room-submit {
+    grid-column: 1;
+    margin: 0;
+    width: 100%;
+  }
+  #room-resume { justify-content: center; gap: 3px 8px; }
+  #room-resume svg { margin-left: 0; }
+  .room-mode label span { min-height: 36px; padding: 4px; }
+  #room-code-field, #room-entry-note, #room-android { grid-column: 2; margin: 0; }
+  #room-code-field { grid-row: 1 / 3; }
+  #room-entry-note { grid-row: 3; line-height: 1.35; }
+  #room-android { grid-row: 4; }
+  #room-options {
+    grid-area: 1 / 2 / 5 / 3;
+    align-self: start;
+    max-height: max(185px, calc(var(--play-height) - 92px));
+    margin: 0;
+    padding: 5px 6px 6px clamp(10px, 2vw, 24px);
+    gap: 9px;
+    border-left: 1px solid var(--line);
+    overflow: auto;
+    scrollbar-width: thin;
+  }
+  .room-toggle legend { margin-bottom: 4px; }
+  .room-toggle label span { font-size: clamp(.75rem, 1.85vw, .86rem); line-height: 1.2; }
+  #room-options .room-toggle label { min-width: 0; }
+  #room-options .room-toggle label span { padding: 4px 2px; }
+  .lobby .penalties label span, #room-options .penalties label span {
+    line-height: 1.25;
+    padding: 5px 6px;
+    min-height: 46px;
+  }
+  .lobby .penalties small, #room-options .penalties small { font-size: clamp(.65rem, 1.55vw, .75rem); }
+  .lobby .deck-picker, #room-options .deck-picker { padding: 7px; gap: 7px; }
+  .lobby .deck-preview, #room-options .deck-preview { --card-width: 23px; }
+
+  /* Copying the invite, selecting a seat and starting are peers. A long
+     connection notice or explanation can extend the document below them. */
+  #room-wait {
+    grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr);
+    grid-template-areas: "invite seats" "start seats" "notice notice";
+    align-items: start;
+  }
+  .room-invite {
+    grid-area: invite;
+    grid-template-columns: minmax(0, 1fr);
+    align-self: center;
+  }
+  #room-copy-code { margin: 0 0 5px; min-height: 40px; }
+  #room-copy-code strong { font-size: clamp(1rem, 3.1vw, 2rem); }
+  #room-copy-link, #room-start { width: 100%; }
+  #room-copy-status:empty { display: none; }
+  .room-seating { grid-area: seats; min-width: 0; }
+  .room-start-line { grid-area: start; gap: 5px; }
+  #room-host-note { grid-area: notice; padding-top: 7px; }
+  #room-start-note, #room-host-note { font-size: clamp(.72rem, 1.6vw, .81rem); line-height: 1.32; }
+  .room-seats-head h2 { font-size: clamp(1.25rem, 3.2vw, 1.6rem); }
+  #room-seats { margin-top: 4px; }
+  #room-seats li {
+    min-height: clamp(41px, 11vh, 58px);
+    column-gap: 7px;
+    padding: 2px 0;
+    line-height: 1.22;
+  }
+  .room-seat-who strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .room-sit { min-height: 38px; }
+
+  /* At 568px a four-card row and all score columns still fit side by side. */
+  #watch-content {
+    grid-template-columns: minmax(0, 1.3fr) minmax(242px, 1fr);
+    min-height: min(650px, calc(var(--play-height) - 53px));
+  }
+  .watch-felt { min-height: 0; }
+  .watch-summary {
+    border-top: 0;
+    border-left: 1px solid #c8a45d30;
+  }
+  .watch-person > div { overflow: hidden; }
+  .watch-person small { text-align: left; }
+  .watch-summary th:first-child { width: 46%; }
+  .watch-summary th:last-child, .watch-summary td:last-child { width: 21%; }
+
+  /* When the cutout is on just one side the usable area is off-centre. */
+  :is(#rules, #deck-catalog, #avatar-catalog, #sheet, #sheet-export, #last-dialog, #room-leave-dialog)[open] {
+    inset: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+    margin: auto;
+  }
+
+  /* Give the deck gallery two columns and leave the close button in place
+     while the rules, deck list or score sheet scroll independently. */
+  #rules[open], #deck-catalog { width: min(800px, calc(var(--usable-width) - 24px)); }
+  #rules[open] { padding: 0 clamp(14px, 3vw, 28px) 14px; }
+  #rules .modal-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    padding: 7px 0;
+    margin: 0 0 7px;
+    background: #1d2725;
+    border-bottom: 1px solid var(--line);
+  }
+  #rules .rule-copy { max-width: 72ch; margin-inline: auto; }
+  #deck-catalog .modal-head { padding: 7px 14px; flex: none; }
+  #deck-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 9px; }
+  #deck-choices button {
+    position: relative;
+    gap: 10px;
+    grid-template-columns: auto minmax(0, 1fr);
+    padding: 8px;
+  }
+  #deck-choices button::after { position: absolute; top: 9px; right: 8px; width: 11px; height: 11px; }
+  #deck-choices strong { padding-right: 14px; font-size: clamp(.8rem, 1.65vw, .96rem); }
+  #deck-choices small { font-size: clamp(.69rem, 1.5vw, .8rem); line-height: 1.3; }
+  #deck-choices .deck-preview { --card-width: clamp(26px, 4.7vw, 42px); }
+  #deck-choices .deck-preview .card + .card { margin-left: calc(-.37 * var(--card-width)); }
+}
+
+@media (orientation: landscape) and (min-width: 540px) and (max-height: 540px) {
+  #watch-exit { min-height: 39px; }
+  #watch-content { min-height: calc(var(--play-height) - 42px); }
+  .watch-felt, .watch-summary { padding: 6px clamp(7px, 1.4vw, 14px); }
+  .watch-info { gap: 2px 4px; font-size: clamp(.68rem, 1.6vw, .8rem); }
+  .watch-place { width: min(100%, calc(var(--play-height) * .215), 100px); }
+  .watch-place small { line-height: 1.18; min-height: 1.18em; }
+  .watch-summary table { line-height: 1.2; }
+  .watch-summary tbody th, .watch-summary td { padding: 4px 0; font-size: .79rem; }
+  .watch-person span:not(.watch-avatar), .watch-name { font-size: .76rem; }
+  #watch-teams, .watch-note { line-height: 1.25; }
+  #sheet {
+    --pen-size: clamp(1.06rem, 2.6vw, 1.25rem);
+    --heading-height: 28px;
+    height: calc(var(--usable-height) - 24px);
+  }
+  #sheet .modal-head { padding: 9px 5px 4px; }
+  #sheet .modal-head > div { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; }
+  #sheet-round, #sheet #sheet-contenders { margin-top: 0; }
+  #sheet #sheet-contenders { max-height: 2.7em; overflow-y: auto; }
+  #sheet-team-result { padding: 4px; }
+  #sheet-team-result h3 { display: none; }
+  #sheet-team-result dt { gap: 0; }
+  #history tbody td, #history tbody th[scope="row"] { height: 24px; padding-block: 1px; }
+  #history .ledger-group th { padding-block: 2px; }
+  #last-dialog { padding: 12px 17px; }
+  #last-dialog .modal-head { margin: 0; }
+  #last-cards { margin: 8px 0; }
+  #last-cards .card { width: min(100%, 20vh, 78px); }
+}
+
+@media (orientation: landscape) and (min-width: 540px) and (max-height: 355px) {
+  .lobby.has-save .eyebrow { display: none; }
+  .lobby h1 { margin-block: 0 6px; font-size: 2rem; }
+  .lobby .room-field.solo-name { margin-bottom: 3px; }
+  .lobby .lobby-cta { margin-top: 6px; gap: 5px; }
+  .room-panel { padding-block: 10px; }
+  #room-wait { margin-top: 5px; }
+  #room-start { min-height: 41px; }
+  .watch-summary tbody th, .watch-summary td { padding-block: 3px; }
+  .watch-summary thead th { padding-block: 2px; }
+  .watch-note { display: none; }
+  #watch-action { font-size: 1.13rem; }
+}

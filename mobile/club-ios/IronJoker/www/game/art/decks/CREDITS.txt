@@ -1,0 +1,19 @@
+Ирон Джокер · Иллюстрации дополнительных колод
+
+«Атласная». Изображения карт и джокеров из серии Atlas deck Дмитрия Фомина
+по мотивам рисунков А. И. Шарлеманя, CC0 1.0.
+https://commons.wikimedia.org/wiki/File:Atlas_deck_queen_of_clubs.svg
+https://commons.wikimedia.org/wiki/File:Atlas_deck_joker_black.svg
+
+«Русский стиль». Портреты, тузы и рубашка из серии Dondorf GmbH 1911 года.
+Сканированные карты из собрания 21king.ru, общественное достояние.
+https://commons.wikimedia.org/wiki/Category:Russian_style_1911_playing_cards_deck
+Младшие карты и джокеры взяты из базового оформления «Ирон Джокера».
+
+«Пчёлка USA». Классические лица карт и джокеры
+из коллекции AustinGabriel, Public Domain Playing Cards, CC0 1.0.
+https://github.com/AustinGabriel/Public-Domain-and-CC0-Playing-Cards/tree/3765067c32fcef42a30e87022332db729658e7cd
+
+Изображения объединены по мастям и подготовлены для экрана в формате WebP.
+Рубашки «Пчёлки USA» и «Атласной» заново нарисованы в векторе по образцам.
+https://creativecommons.org/publicdomain/zero/1.0/

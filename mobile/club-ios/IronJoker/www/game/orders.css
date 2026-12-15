@@ -1,0 +1,343 @@
+/* Keep the labels still as the number of tricks changes. */
+.plaque small.order-stats {
+  display: flex;
+  align-items: baseline;
+  gap: .68em;
+  color: #c1ccc8;
+  font: 500 clamp(.68rem, 1.15vw, .81rem)/1.2 var(--ui);
+  font-variant-numeric: tabular-nums;
+}
+.order-stats > span { white-space: nowrap; }
+.order-stats b { font-size: 1.16em; font-weight: 720; color: #e3e7e5; }
+.stat-won[data-result="under"] { color: #d7a732; }
+.stat-won[data-result="exact"] { color: #62dd95; }
+.stat-won[data-result="over"] { color: #ff7975; }
+@media (max-width: 760px) {
+  .plaque small.order-stats { font-size: .68rem; gap: .47em; }
+}
+@media (max-width: 830px) {
+  .seat[data-seat="1"] .order-stats,
+  .seat[data-seat="3"] .order-stats {
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+  }
+}
+@media (orientation: landscape) and (max-height: 600px) {
+  .seat[data-seat="0"] .order-stats { display: grid; gap: 0; font-size: .64rem; }
+}
+
+/* The space for a decision is measured from the felt, excluding the hand. */
+#decision[data-panel] {
+  --u: var(--felt-unit, 1cqh);
+  --step: clamp(36px, calc(7 * var(--u)), 58px);
+  --rim: clamp(9px, calc(2 * var(--u)), 20px);
+  --room: calc(100% - var(--hand-bottom) - var(--hand-pad) - var(--hand-card) * 1.46 - 21px);
+  width: min(410px, 85%);
+  top: min(45%, calc(var(--room) * .61));
+  max-height: min(80%, var(--room));
+  padding: var(--rim);
+  isolation: isolate;
+}
+#decision[data-panel] #actions { margin-top: clamp(5px, calc(1.3 * var(--u)), 12px); }
+#decision[data-panel="bid"] {
+  --blue: #1c3268;
+  --rule: #233d723a;
+  color-scheme: light;
+  color: var(--blue);
+  border-radius: 6px 4px 7px 4px;
+  border: 1px solid #e8d2a4;
+  background:
+    radial-gradient(ellipse at 9% 1%, #d7b77850, transparent 37%),
+    radial-gradient(ellipse at 80% 105%, #c394472c, transparent 48%),
+    linear-gradient(110deg,#f3e7cb,#fffaeb 53%,#f2e5c7);
+  box-shadow: inset 0 0 17px #99652037, inset 0 0 3px #91612559,
+    0 1px #b3976f, 0 3px #e6d3ac, 0 6px 8px #0005, 0 16px 25px #02110d6b;
+}
+#decision[data-panel="bid"]::before, #decision[data-panel="bid"]::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+}
+#decision[data-panel="bid"]::before {
+  inset: 0;
+  background: var(--cloth);
+  opacity: .31;
+  mix-blend-mode: multiply;
+}
+#decision[data-panel="bid"]::after {
+  inset: 5px;
+  border: 1px solid #ad894a9e;
+  outline: 1px solid #a87d382f;
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+#decision[data-panel="bid"] #decision-title {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+.bid-script {
+  display: block;
+  height: clamp(30px, calc(6 * var(--u)), 51px);
+  width: auto;
+  max-width: 48%;
+  transform: rotate(-2deg);
+}
+html[data-motion="full"] .bid-script { animation: ink-bid .46s ease-out both; }
+@keyframes ink-bid { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+#decision[data-panel="bid"] #decision-title::before,
+#decision[data-panel="bid"] #decision-title::after {
+  content: "";
+  width: 18%;
+  height: 7px;
+  background: radial-gradient(closest-side, #997030 72%, transparent 82%) right center/7px 7px no-repeat,
+    linear-gradient(to left,#9d7136,transparent) center/100% 1px no-repeat;
+}
+#decision[data-panel="bid"] #decision-title::after { transform: scaleX(-1); }
+#decision[data-panel="bid"] #decision-hint {
+  color: #252f4b;
+  font: 550 clamp(.78rem, 1.6vw, .95rem)/1.22 var(--ui);
+  margin: 3px 0 0;
+}
+.bid-except { white-space: nowrap; color: #9c2a21; font-weight: 650; }
+#decision[data-panel="bid"] #actions {
+  gap: 0;
+  border-block: 1px solid var(--rule);
+}
+#decision #actions .bid-option {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  height: var(--step);
+  color: var(--blue);
+  border: none;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  text-decoration: none;
+  opacity: 1;
+  -webkit-text-fill-color: currentColor;
+}
+#decision #actions .bid-option:not(:nth-child(5n+1)) { border-left: 1px solid var(--rule); }
+#decision #actions .bid-option:nth-child(n+6) { border-top: 1px solid var(--rule); }
+#decision #actions .bid-option:focus-visible { outline: 2px solid #776128; outline-offset: -2px; }
+#decision #actions .bid-option:enabled:active { background: #ad7b3138; }
+@media (hover: hover) {
+  #decision #actions .bid-option:enabled:hover { background: #ad7b3124; }
+}
+.bid-option .pen-line {
+  display: block;
+  height: calc(var(--step) * .81);
+  width: 90%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.45;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.bid-option .bid-ban {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  height: 94%;
+  width: 94%;
+  color: #d02b1d;
+  stroke-width: 3.8;
+  filter: drop-shadow(0 1px 1px #67251633);
+}
+
+/* Read across the row to select both the declaration and its suit. */
+#decision[data-panel="joker"] {
+  width: min(447px, 91%);
+  background: linear-gradient(135deg,#203632,#101e1c 60%,#182b27);
+  border: 1px solid #c5a366c9;
+  box-shadow: inset 0 0 0 3px #13211e, inset 0 0 0 4px #d9b67035, 0 13px 26px #0007;
+  border-radius: 15px;
+}
+#decision[data-panel="joker"] #decision-title { color: #f2dbab; font-size: clamp(1.24rem, 3.9vw, 1.65rem); }
+#decision[data-panel="joker"] #actions { gap: clamp(5px, calc(1.3 * var(--u)), 10px); }
+#decision #actions .suit-row {
+  grid-template-columns: minmax(84px, 1.48fr) repeat(4, minmax(0, 1fr));
+  gap: clamp(4px, .75vw, 9px);
+  --mark: #95e9b7;
+}
+#decision #actions .suit-row[data-joker-mode="low"] { --mark: #ecc07d; }
+#decision #actions .joker-label {
+  color: var(--mark);
+  font: 700 clamp(.87rem, 1.65vw, 1rem)/1.2 var(--ui);
+}
+.joker-label small { display: block; margin-top: 3px; color: #e1e6e1; font-size: .73em; font-weight: 500; }
+#decision .joker-label::before { content: "↑ "; }
+#decision [data-joker-mode="low"] .joker-label::before { content: "↓ "; }
+#decision #actions .suit-row .suit-button {
+  background: linear-gradient(#fffbef,#e9e3d6);
+  color: #182126;
+  border: 1px solid #fff9e3;
+  box-shadow: 0 2px #a2947c, 0 4px 6px #0004;
+  border-radius: 8px;
+  height: calc(var(--step) + 4px);
+  min-height: 0;
+  padding: 0;
+  gap: 1px;
+}
+#decision #actions .suit-row .suit-1, #decision #actions .suit-row .suit-3 { color: #ac2530; }
+#decision .suit-row .suit-symbol { font-size: calc(var(--step) * .61); }
+#decision .suit-row .suit-name { font: 600 clamp(.59rem, 1.32vw, .72rem)/1.08 var(--ui); }
+#decision #actions .suit-row .suit-button:active { transform: translateY(2px); box-shadow: none; }
+#decision #actions .option { flex: 1; min-height: 37px; border-radius: 7px; }
+#decision #actions .undo { padding: 6px 5px; font-size: .78rem; min-height: 32px; }
+#decision #actions[data-call="lead"] .suit-row { order: -1; }
+#decision #actions[data-call="reply"] .undo { width: 100%; }
+
+@media (max-width: 600px) and (orientation: portrait) {
+  #decision[data-panel] { top: calc(62% - .8 * var(--hand-card) - 7px); --step: clamp(35px, calc(6.6 * var(--u)), 54px); }
+  #decision[data-panel="bid"] { width: min(390px, 92%); }
+  #decision[data-panel="joker"] { width: min(428px, 96%); }
+  #hand .card.selected, #hand button.available:active { translate: 0 -9px; }
+  .seat[data-seat="2"] .back-fan { margin-left: 2px; top: 50%; }
+  #decision[data-panel="bid"] #decision-hint { font-size: clamp(.71rem, 3.34vw, .9rem); }
+}
+@media (max-width: 360px), (max-height: 700px) {
+  #decision[data-panel] { --rim: 10px; }
+  #decision[data-panel] #actions { margin-top: 5px; }
+  #decision[data-panel="joker"] #actions { gap: 5px; }
+  #decision #actions .suit-row { grid-template-columns: 78px repeat(4, minmax(0, 1fr)); }
+  #decision #actions .joker-label { font-size: .8rem; }
+  #decision #actions .undo { font-size: .71rem; }
+}
+@media (max-height: 600px) and (orientation: landscape) {
+  #hand .card.selected, #hand button.available:active { translate: 0 -7px; }
+  #decision[data-panel] {
+    top: calc(var(--room) * .5 + 25px);
+    width: min(396px, 67%);
+    --step: clamp(30px, calc(11 * var(--u)), 46px);
+    --rim: 8px;
+  }
+  #decision[data-panel="bid"] #decision-hint { font-size: .73rem; margin-top: 1px; }
+  #decision[data-panel="joker"] #decision-title { font-size: 1.06rem; }
+  #decision[data-panel] { --room: calc(100% - var(--hand-card) * 1.46 - 28px); }
+  @container card-table (max-height: 310px) {
+    #decision[data-panel="joker"] #decision-title { display: none; }
+    #decision[data-panel] { --hand-card: min(var(--hand-width), 22cqh); }
+    #decision[data-panel="joker"] #actions { margin-top: 0; }
+    #decision[data-panel="bid"] #decision-title { float: left; width: 20%; }
+    #decision[data-panel="bid"] #decision-title::before, #decision[data-panel="bid"] #decision-title::after { display: none; }
+    .bid-script { max-width: 100%; }
+    #decision[data-panel="bid"] #decision-hint { margin-left: 21%; min-height: 23px; padding-top: 3px; }
+    #decision[data-panel="bid"] #actions { clear: both; margin-top: 3px; }
+  }
+  #decision[data-panel="joker"] .suit-name { display: none; }
+  #decision[data-panel="joker"] .suit-symbol { font-size: calc(var(--step) * .85); }
+  #decision #actions .suit-row .suit-button { height: var(--step); }
+  #decision #actions .option, #decision #actions .undo { min-height: 28px; padding-block: 3px; }
+  .bid-script { height: 24px; }
+}
+@media (max-height: 360px) and (orientation: landscape) {
+  #decision[data-panel] { --step: 28px; --rim: 7px; top: calc(var(--room) * .5 + 20px); }
+  #decision[data-panel="joker"] #decision-title { display: none; }
+  #decision[data-panel="joker"] #decision-hint { margin: 0; }
+  #decision[data-panel="bid"] #decision-title { float: left; width: 20%; }
+  #decision[data-panel="bid"] #decision-title::before, #decision[data-panel="bid"] #decision-title::after { display: none; }
+  .bid-script { max-width: 100%; height: 23px; }
+  #decision[data-panel="bid"] #decision-hint { margin: 0 0 0 21%; font-size: .69rem; min-height: 24px; padding-top: 4px; }
+  #decision[data-panel="bid"] #actions { clear: both; margin-top: 3px; }
+}
+
+/* Reserve two clear lanes above and below the paper on compact tables. */
+@media (max-width: 600px) and (orientation: portrait) {
+  @container card-table (max-height: 575px) {
+    .table-info { top: 6px; }
+    #suit-track { margin-top: 1px; }
+    .rotation-suit { min-height: 17px; }
+    .seat[data-seat="1"], .seat[data-seat="3"] { --py: max(124px, 25%); }
+    #decision[data-panel] { --rim: 9px; --step: clamp(32px, 6.7cqh, 38px); }
+    #decision[data-panel="joker"] #actions { margin-top: 3px; gap: 5px; }
+    #decision #actions .option, #decision #actions .undo { min-height: 27px; padding-block: 4px; }
+    #decision[data-panel="joker"] #decision-title { font-size: 1.06rem; }
+    #decision .suit-row .suit-symbol { font-size: calc(var(--step) * .58); }
+    #decision[data-panel="bid"] #decision-hint { font-size: .73rem; }
+    #decision[data-panel="bid"] #actions { margin-top: 4px; }
+  }
+  @container card-table (max-height: 490px) {
+    .seat[data-seat="1"] { --px: max(60px, 16%); }
+    .seat[data-seat="3"] { --px: min(100% - 60px, 84%); }
+    .seat[data-seat="1"], .seat[data-seat="3"] { --py: max(112px, 25%); }
+    .seat[data-seat="1"] .order-stats, .seat[data-seat="3"] .order-stats {
+      flex-direction: row;
+      align-items: baseline;
+      font-size: .63rem;
+      gap: .45em;
+    }
+    .seat[data-seat="1"] .back-fan { left: calc(50% + 24px); top: 12%; }
+    .seat[data-seat="3"] .back-fan { right: calc(50% + 24px); top: 12%; }
+    .seat[data-seat="2"] .back-fan { top: 58%; margin-left: 3px; }
+    .seat .plaque { margin-top: 2px; }
+    .seat .plaque small { margin-top: 1px; }
+    .seat .plaque strong { font-size: .95rem; }
+    #seats, .table-tools, .hand, #decision[data-panel] {
+      --hand-card: min(var(--hand-width), 14cqh);
+      --avatar: min(var(--avatar-width), 8cqh);
+    }
+    #decision[data-panel] { top: calc(61% - .8 * var(--hand-card) + 2px); --rim: 8px; }
+    #decision[data-panel="joker"] #decision-title { display: none; }
+    #decision[data-panel="joker"] #actions { margin-top: 0; gap: 4px; }
+    #decision[data-panel="bid"] #decision-title { float: left; width: 22%; }
+    #decision[data-panel="bid"] #decision-title::before, #decision[data-panel="bid"] #decision-title::after { display: none; }
+    .bid-script { width: 100%; max-width: 100%; height: 26px; }
+    #decision[data-panel="bid"] #decision-hint { margin: 0 0 0 24%; min-height: 26px; font-size: .68rem; }
+    #decision[data-panel="bid"] #actions { clear: both; margin-top: 2px; }
+  }
+}
+
+@media (max-width: 600px) and (orientation: portrait) {
+  @container card-table (max-height: 430px) {
+    #decision[data-panel="joker"] { --rim: 7px; --step: 30px; }
+    #decision[data-panel="joker"] .suit-name { display: none; }
+    #decision #actions .suit-row .suit-button { height: var(--step); }
+    #decision .suit-row .suit-symbol { font-size: 1.36rem; }
+    #decision[data-panel="joker"] #actions .option,
+    #decision[data-panel="joker"] #actions .undo { min-height: 27px; padding: 3px 4px; font-size: .73rem; }
+  }
+}
+
+/* On very short tables put cancel and quick play next to the suits. */
+@media (orientation: landscape) and (max-height: 600px) {
+  @container card-table (max-height: 240px) {
+    #decision[data-panel] { --step: clamp(26px, 13cqh, 30px); --rim: 7px; }
+    #decision[data-panel="joker"] #actions { gap: 3px 6px; }
+    #decision[data-panel="joker"] #actions .option,
+    #decision[data-panel="joker"] #actions .undo { min-height: 26px; }
+    #decision[data-panel="joker"] { top: calc(var(--room) * .5 + 21px); --step: 31px; }
+    #decision[data-panel="joker"] #actions[data-call="lead"] {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 78px;
+      gap: 5px 8px;
+    }
+    #decision #actions[data-call="lead"] .suit-row { grid-column: 1; }
+    #decision #actions[data-call="lead"] .option,
+    #decision #actions[data-call="lead"] .undo {
+      grid-column: 2;
+      grid-row: 1;
+      align-self: stretch;
+      white-space: normal;
+      padding: 1px 3px;
+      font-size: .69rem;
+      line-height: 1.1;
+    }
+    #decision #actions[data-call="lead"] .undo { grid-row: 1 / 3; }
+    #decision #actions[data-call="lead"] .option ~ .undo { grid-row: 2; }
+    .seat[data-seat="1"], .seat[data-seat="3"] { --py: 53%; }
+    .seat[data-seat="2"] .identity { top: 3px; }
+    .table-info strong { max-width: 15vw; font-size: .79rem; }
+    .table-info #round-count { font-size: .6rem; }
+    #suit-track { margin-top: 0; gap: 3px; }
+    .rotation-suit { min-width: 16px; min-height: 15px; }
+    #trump { right: 6px; padding-inline: 3px 4px; }
+  }
+}

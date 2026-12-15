@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ironclub:; style-src ironclub: 'unsafe-inline'; font-src ironclub: data:; img-src ironclub: data: blob:; media-src ironclub: blob: data:; connect-src ironclub: blob: data:; base-uri ironclub:; frame-src 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101916">
+<link rel="preload" href="art/round-1.webp" as="image" type="image/webp" fetchpriority="high">
+<link rel="preload" href="audio/card-play.mp3" as="fetch" crossorigin>
+<link rel="preload" href="audio/joker-hit.mp3" as="fetch" crossorigin>
+<script src="motion-settings.js?v=0.6.4"></script>
+<meta name="robots" content="noindex,nofollow">
+<title>Ирон Джокер · Игровой стол</title>
+<link rel="icon" href="/mountain.svg">
+<link rel="stylesheet" href="fonts.css?v=0.6.4">
+<link rel="stylesheet" href="table.css?v=0.6.4">
+<link rel="stylesheet" href="cards.css?v=0.6.4">
+<link rel="stylesheet" href="mode.css?v=0.6.4">
+<link rel="stylesheet" href="score-sheet.css?v=0.6.4">
+<link rel="stylesheet" href="motion.css?v=0.6.4">
+<link rel="stylesheet" href="rooms.css?v=0.6.4">
+<link rel="stylesheet" href="trump.css?v=0.6.4">
+<link rel="stylesheet" href="declarations.css?v=0.6.4">
+<link rel="stylesheet" href="table-options.css?v=0.6.4">
+<link rel="stylesheet" href="avatars.css?v=0.6.4">
+<link rel="stylesheet" href="reactions.css?v=0.6.4">
+<link rel="stylesheet" href="responsive.css?v=0.6.4">
+<link rel="stylesheet" href="orders.css?v=0.6.4">
+<link rel="stylesheet" href="hold.css?v=0.6.4">
+<link rel="stylesheet" href="turns.css?v=0.6.4">
+<link rel="stylesheet" href="rematch.css?v=0.6.4">
+<link rel="stylesheet" href="score-export.css?v=0.6.4">
+<link rel="stylesheet" href="watch.css?v=0.6.4">
+<link rel="stylesheet" href="orientation.css?v=0.6.4">
+<link rel="stylesheet" href="landscape-screens.css?v=0.6.4">
+<link rel="stylesheet" href="landscape-table.css?v=0.6.4">
+<link rel="stylesheet" href="quick-menu.css?v=0.6.4">
+<link rel="stylesheet" href="game-bridge.css">
+<script src="viewport.js?v=0.6.4"></script>
+<link rel="stylesheet" href="/music.css">
+</head>
+<body>
+<template id="turn-light">
+  <svg class="turn-ring" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+    <circle class="turn-base" cx="50" cy="50" r="50"/>
+    <circle class="turn-arc" cx="50" cy="50" r="50"
+      transform="rotate(-90 50 50)" pathLength="100" stroke-dasharray="100 100" stroke-dashoffset="0"/>
+  </svg>
+</template>
+<template id="bid-script">
+  <span class="sr">Заказ:</span>
+  <svg class="bid-script" viewBox="0 0 152 54" aria-hidden="true" focusable="false" fill="currentColor">
+    <g transform="translate(9 0) skewX(-13)">
+      <path d="M12 19C1 14 14 2 32 2C52 2 49 17 31 19C53 20 39 40 14 38C-4 36 2 22 17 25C21 26 23 29 20 30C18 31 17 29 18 27C8 23 1 34 15 36C36 38 44 18 26 20C19 23 16 19 23 18L28 18C41 16 45 4 31 4C17 4 5 15 15 16C23 17 30 9 23 9C20 9 18 11 17 12C18 8 26 5 27 10C29 15 16 21 12 19Z"/>
+      <path fill-rule="evenodd" d="M58 19Q58 16 62 16C61 23 56 41 66 30L67 31C61 39 55 38 55 31C48 40 38 39 41 28C43 20 54 12 58 19ZM56 20C51 13 40 35 46 35C51 35 58 22 56 20Z"/>
+      <path d="M66 19Q68 16 71 16L69 26C74 25 76 16 82 16C87 16 85 22 82 21C80 21 80 19 81 18C77 19 76 24 72 26C81 24 76 42 86 30L87 31C75 45 77 28 71 28L69 28L67 35L62 37Z"/>
+      <path fill-rule="evenodd" transform="translate(43 0)" d="M58 19Q58 16 62 16C61 23 56 41 66 30L67 31C61 39 55 38 55 31C48 40 38 39 41 28C43 20 54 12 58 19ZM56 20C51 13 40 35 46 35C51 35 58 22 56 20Z"/>
+      <path d="M107 23C115 10 134 16 119 26C130 30 116 53 99 51C90 50 96 40 115 34C119 28 115 27 112 28C108 30 107 26 113 26C128 18 115 14 108 24ZM114 36C98 41 92 50 101 49C106 48 111 42 114 36Z"/>
+      <circle cx="137" cy="21" r="2.9"/><circle cx="134" cy="34" r="2.9"/>
+    </g>
+    <path d="M12 48Q40 37 103 43Q40 40 12 48Z"/>
+  </svg>
+</template>
+<template id="bid-forbidden">
+  <svg class="bid-ban" viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="3.7" aria-hidden="true" focusable="false">
+    <circle cx="22" cy="22" r="19"/><path d="M9 9L35 35"/>
+  </svg>
+</template>
+<svg aria-hidden="true" class="icons" xmlns="http://www.w3.org/2000/svg"><defs>
+<symbol id="i-mark" viewBox="0 0 32 32"><path fill="currentColor" stroke="none" d="M16 1 29 14c6 8-4 16-11 9l2.5 6h-9l2.5-6C7 30-3 22 3 14Z"/><path d="m11 16 5-6 5 6-5 5Z" fill="#204036" stroke="none"/></symbol>
+<symbol id="i-rules" viewBox="0 0 24 24"><path d="M3 5.5c3-1.6 6-1.6 9 .5 3-2.1 6-2.1 9-.5v13c-3-1.4-6-1.4-9 .7-3-2.1-6-2.1-9-.7zM12 6v13"/></symbol>
+<symbol id="i-sheet" viewBox="0 0 24 24"><path d="M6 3.5h11.5l2 2V21H6zM9 8h7M9 12h7M9 16h4M4 6h3M4 10h3M4 14h3M4 18h3"/></symbol>
+<symbol id="i-trick" viewBox="0 0 24 24"><path d="m6 5 8-2 2 4M5 8l-2 1 3 12 4-1"/><rect x="9" y="7" width="11" height="14" rx="1.5"/><path d="m14.5 11 2.5 3-2.5 3-2.5-3z"/></symbol>
+<symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
+<symbol id="i-back" viewBox="0 0 24 24"><path d="M20 12H5m6-6-6 6 6 6"/></symbol>
+<symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+<symbol id="i-speaker" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/></symbol>
+<symbol id="i-friends" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M15 5a3 3 0 0 1 0 6m2 3a5 5 0 0 1 4 5v1"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15.5 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h3"/></symbol>
+<symbol id="i-link" viewBox="0 0 24 24"><path d="m9 15 6-6m-2.5-2.5 2-2a4.2 4.2 0 0 1 6 6l-4 4a4.2 4.2 0 0 1-6 0m1 3-2 2a4.2 4.2 0 0 1-6-6l4-4a4.2 4.2 0 0 1 6 0"/></symbol>
+</defs></svg>
+<main>
+<header class="top">
+  <div class="brand"><svg class="brand-symbol" aria-hidden="true"><use href="#i-mark"/></svg><span>Ирон Джокер</span></div>
+  <div class="nav-group">
+    <button id="profile-open" type="button" class="nav-button" aria-label="Профиль" aria-haspopup="dialog" title="Профиль" hidden></button>
+    <button id="sound-toggle" class="nav-button" type="button" aria-label="Звук" title="Звук" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#i-speaker"/><path class="sound-waves" d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/><path class="sound-off" d="m16 9 5 6m0-6-5 6"/></svg></button>
+    <button id="rules-open" class="nav-button" type="button" aria-label="Меню игры" title="Меню игры" aria-haspopup="dialog" aria-controls="rules">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><g stroke="none" fill="currentColor"><circle cx="4.5" cy="12" r="2.1"/><circle cx="12" cy="12" r="2.1"/><circle cx="19.5" cy="12" r="2.1"/></g></svg><span>Меню</span>
+    </button>
+  </div>
+</header>
+<section id="setup" class="lobby" aria-labelledby="setup-title">
+  <div class="lobby-art" aria-hidden="true"><div class="engraved-ring"></div><div id="lobby-deck" class="hero-cards"></div></div>
+  <div class="lobby-content">
+    <div class="eyebrow"><span class="lit-dot"></span> Игра с ботами</div>
+    <h1 id="setup-title">Ирон Джокер</h1>
+    <p class="lobby-format">Версия 0.7.0</p>
+    <div class="match-facts"><span><b>4</b> игрока</span><span><b>20</b> раздач</span><span>по <b>9</b> карт</span></div>
+    <div class="room-field solo-name player-profile">
+        <button type="button" class="avatar-choice" data-choose-avatar aria-label="Выбрать аватар" aria-haspopup="dialog" aria-controls="avatar-catalog">
+          <img alt="" width="42" height="42" src="art/avatars/flag.svg">
+          <svg aria-hidden="true" viewBox="0 0 16 16"><path d="m3 10 7-7 3 3-7 7-4 1Z M9 4l3 3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+        </button>
+        <label for="player-nick"><span class="sr">Ваше имя</span><input id="player-nick" name="player-nick" autocomplete="nickname" required enterkeyhint="done" placeholder="Как вас называть?"></label>
+      </div>
+    <details id="table-settings" class="table-settings">
+      <summary><span>Настройки стола</span><strong id="settings-summary">Каждый за себя · Штанга −500 · Любитель</strong><svg aria-hidden="true" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></summary>
+      <div class="settings-reveal"><div class="settings-fields">
+        <div class="orientation-setting">
+          <span>Ориентация экрана</span>
+          <div class="orientation-modes" role="group" aria-label="Ориентация экрана">
+            <button type="button" data-orientation-choice="auto" aria-pressed="true" aria-label="Автоповорот"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10a9 9 0 0 1 16-3l1 2m.5-5v5h-5M21 14a9 9 0 0 1-16 3l-1-2m-.5 5v-5h5"/></svg>Авто</button>
+            <button type="button" data-orientation-choice="portrait" aria-pressed="false" aria-label="Портретный, вертикальный"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5.5" y="2" width="13" height="20" rx="3"/><path d="M10 19h4"/></svg>Портретный</button>
+            <button type="button" data-orientation-choice="landscape" aria-pressed="false" aria-label="Ландшафтный, горизонтальный"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="5.5" width="20" height="13" rx="3"/><path d="M19 10v4"/></svg>Ландшафтный</button>
+          </div>
+          <div class="orientation-note" role="status" hidden></div>
+          <button type="button" class="orientation-full" hidden>Открыть на весь экран</button>
+        </div>
+        <fieldset class="format-picker"><legend>Формат партии</legend>
+          <label><input name="format" type="radio" value="solo" checked><span>Каждый за себя</span></label>
+          <label><input name="format" type="radio" value="pairs" aria-describedby="pair-help"><span>Пара на пару</span></label>
+        </fieldset>
+        <p id="pair-help" hidden>Ваш партнёр сядет напротив. Побеждает пара с большей суммой очков.</p>
+        <fieldset class="format-picker difficulty-picker" aria-describedby="difficulty-hint"><legend>Сложность ботов</legend>
+          <label><input name="difficulty" type="radio" value="novice"><span>Новичок</span></label>
+          <label><input name="difficulty" type="radio" value="amateur" checked><span>Любитель</span></label>
+          <label><input name="difficulty" type="radio" value="pro"><span>Профи</span></label>
+        </fieldset>
+        <p id="difficulty-hint" class="difficulty-hint">Оценивает силу руки и старается выполнить свой заказ.</p>
+        <fieldset class="penalties" id="penalty-picker"><legend>Штраф за штангу</legend></fieldset>
+        <button type="button" class="deck-picker" id="deck-picker" aria-haspopup="dialog" aria-controls="deck-catalog"></button>
+        <label class="table-preference motion-setting">Анимация карт
+          <select data-motion-choice><option value="full">Плавная</option><option value="reduced">Упрощенная</option></select>
+        </label>
+        <label class="table-preference"><input type="checkbox" data-card-hints> Подсвечивать доступные карты</label>
+      </div></div>
+    </details>
+    <div class="lobby-cta"><button type="button" id="start" class="gold-button">Новая игра <svg><use href="#i-arrow"/></svg></button><button type="button" id="continue" class="continue" hidden>Продолжить игру</button>
+      <a id="friends-open" href="./?v=0.6.4&amp;friends=1"><svg aria-hidden="true"><use href="#i-friends"/></svg><span id="friends-label">Играть с друзьями</span></a>
+    </div>
+  </div>
+</section>
+<section id="friends-room" class="room-panel" hidden aria-labelledby="room-heading">
+  <button id="room-back" type="button" class="room-back"><svg aria-hidden="true"><use href="#i-back"/></svg><span>В лобби</span></button>
+  <header class="room-header">
+    <div><h1 id="room-heading" tabindex="-1">Играть с друзьями</h1><p id="room-subtitle">Создайте стол или присоединитесь по приглашению.</p></div>
+    <span id="room-connection" hidden></span>
+  </header>
+  <div id="room-entry">
+    <div id="room-deck" aria-hidden="true"></div>
+    <button id="room-resume" class="room-resume" type="button" hidden>Вернуться за стол <strong id="room-resume-code"></strong><svg aria-hidden="true"><use href="#i-arrow"/></svg></button>
+    <form id="room-form">
+      <fieldset class="room-toggle room-mode"><legend class="sr">Вход в комнату</legend>
+        <label><input id="room-mode-create" name="room-mode" type="radio" value="create" checked><span>Создать стол</span></label>
+        <label><input id="room-mode-join" name="room-mode" type="radio" value="join"><span>Войти по коду</span></label>
+      </fieldset>
+      <div id="room-profile" class="room-field player-profile">
+        <button type="button" class="avatar-choice" data-choose-avatar aria-label="Выбрать аватар" aria-haspopup="dialog" aria-controls="avatar-catalog">
+          <img alt="" width="42" height="42" src="art/avatars/flag.svg">
+          <svg aria-hidden="true" viewBox="0 0 16 16"><path d="m3 10 7-7 3 3-7 7-4 1Z M9 4l3 3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+        </button>
+        <label for="room-nick"><span class="sr">Ваше имя</span><input id="room-nick" name="nick" autocomplete="nickname" required enterkeyhint="next" placeholder="Как вас называть?"></label>
+      </div>
+      <label id="room-code-field" class="room-field" for="room-code-input" hidden>Код или ссылка на стол<input id="room-code-input" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Код из приглашения" enterkeyhint="go"></label>
+      <p id="room-entry-note" role="status" hidden></p>
+      <div id="room-options">
+        <fieldset class="room-toggle"><legend>Формат партии</legend>
+          <label><input name="room-format" type="radio" value="solo" checked><span>Каждый за себя</span></label>
+          <label><input name="room-format" type="radio" value="pairs"><span>Пара на пару</span></label>
+        </fieldset>
+        <div>
+          <fieldset class="room-toggle difficulty-picker" aria-describedby="room-difficulty-hint"><legend>Сложность ботов</legend>
+            <label><input name="room-difficulty" type="radio" value="novice"><span>Новичок</span></label>
+            <label><input name="room-difficulty" type="radio" value="amateur" checked><span>Любитель</span></label>
+            <label><input name="room-difficulty" type="radio" value="pro"><span>Профи</span></label>
+          </fieldset>
+          <p id="room-difficulty-hint" class="difficulty-hint">Оценивает силу руки и старается выполнить свой заказ.</p>
+        </div>
+        <fieldset class="penalties" id="room-penalty-picker"><legend>Штраф за штангу</legend></fieldset>
+        <button type="button" class="deck-picker" id="room-deck-picker" aria-haspopup="dialog" aria-controls="deck-catalog"></button>
+      </div>
+      <button id="room-submit" type="submit" class="room-primary"><span>Создать стол</span><svg aria-hidden="true"><use href="#i-arrow"/></svg></button>
+      <a id="room-android" hidden>Открыть в приложении</a>
+    </form>
+  </div>
+  <div id="room-wait" hidden>
+    <div class="room-invite">
+      <span class="room-label">Код стола</span>
+      <button type="button" id="room-copy-code" title="Копировать код"><strong id="room-code"></strong><svg aria-hidden="true"><use href="#i-copy"/></svg></button>
+      <button type="button" id="room-copy-link" class="room-light"><svg aria-hidden="true"><use href="#i-link"/></svg>Скопировать ссылку</button>
+      <label id="room-manual-copy" class="room-field" hidden>Для копирования<input id="room-invite-text" readonly></label>
+      <span id="room-copy-status" role="status"></span>
+    </div>
+    <section class="room-seating" aria-labelledby="room-seats-heading">
+      <div class="room-seats-head"><h2 id="room-seats-heading">За столом</h2><span id="room-occupancy"></span></div>
+      <ol id="room-seats"></ol>
+    </section>
+    <div class="room-start-line"><button type="button" id="room-start" class="room-primary">Начать партию <svg aria-hidden="true"><use href="#i-arrow"/></svg></button><p id="room-start-note" aria-live="polite"></p></div>
+    <p id="room-host-note" class="room-host-note"></p>
+  </div>
+  <p id="room-feedback" role="status" aria-live="polite" hidden></p>
+  <button type="button" id="room-retry" class="room-light" hidden>Повторить подключение</button>
+</section>
+<section id="watch" hidden aria-label="Просмотр партии">
+  <header class="watch-head">
+    <button type="button" id="watch-exit" class="room-back"><svg aria-hidden="true"><use href="#i-back"/></svg>В лобби</button>
+    <span id="watch-code"></span>
+    <span id="watch-connection" role="status"></span>
+  </header>
+  <div id="watch-content" hidden>
+    <div class="watch-felt">
+      <div class="watch-info"><span id="watch-round"></span><strong id="watch-trump"></strong></div>
+      <div id="watch-board" aria-label="Карты на столе" role="group"></div>
+      <div class="watch-action" aria-live="polite" aria-atomic="true">
+        <strong id="watch-action"></strong><span id="watch-detail"></span>
+      </div>
+    </div>
+    <div class="watch-summary">
+      <h2>Счёт</h2>
+      <table>
+        <thead><tr><th scope="col">Игрок</th><th scope="col">Заказ</th><th scope="col">Взято</th><th scope="col">Очки</th></tr></thead>
+        <tbody id="watch-players"></tbody>
+      </table>
+      <p id="watch-teams" hidden></p>
+      <p class="watch-note">Вы смотрите партию. Карты на руках скрыты.</p>
+    </div>
+  </div>
+  <p id="watch-feedback" role="status" hidden></p>
+  <button type="button" id="watch-retry" class="room-light" hidden>Подключиться снова</button>
+</section>
+<section id="game" hidden aria-label="Игровой стол">
+  <div class="game-shell">
+    <div class="felt-body">
+      <div class="table-info"><span id="set-number" class="set-number"></span><div class="round-heading"><strong id="round"></strong><button type="button" id="set-help" hidden aria-label="Правило текущей пульки" title="Правило текущей пульки">?</button></div><small id="round-count"></small><ol id="suit-track" aria-label="Козыри четырёх раздач" hidden></ol></div>
+      <div id="trump-hud" class="trump-hud" hidden>
+        <div id="trump"><span id="trump-mark" aria-hidden="true"></span><span class="trump-copy"><small>Козырь</small><strong id="trump-name"></strong></span></div>
+        <div id="indicator" data-indicator role="group" aria-label="Открытая карта" hidden></div>
+      </div>
+      <div class="table-stamp" aria-hidden="true"><span>♠</span></div>
+      <div data-deck aria-hidden="true"></div>
+      <div id="seats"><div id="lottery-table" class="slot lottery-pile" role="group" aria-label="Карта стола"></div></div>
+      <button type="button" id="set-intro" aria-label="Пропустить заставку пульки" hidden>
+        <span class="intro-light" aria-hidden="true"></span>
+        <span class="intro-panel">
+          <span class="intro-plate" aria-hidden="true"><span class="intro-art"></span></span>
+          <span class="intro-copy">
+            <span class="intro-number"></span>
+            <strong class="intro-title"></strong>
+            <span class="intro-rule"></span>
+            <span class="intro-skip" aria-hidden="true">Пропустить</span>
+          </span>
+        </span>
+      </button>
+      <span class="sr" id="set-announcement" role="status"></span>
+      <div id="player-hand" class="hand" aria-label="Ваша рука"><div id="hand"></div><span id="hand-count" class="sr"></span></div>
+      <div id="decision" class="decision" hidden>
+        <div class="decision-head"><h2 id="decision-title"></h2><p id="decision-hint"></p></div>
+        <div id="actions"></div>
+      </div>
+      <div class="table-tools"><button id="sheet-open" type="button" title="Лист счёта" aria-label="Лист счёта"><svg><use href="#i-sheet"/></svg><b id="sheet-total">0</b><span class="sheet-link-label">Счёт</span></button><button id="last-open" type="button" title="Последняя взятка" aria-label="Последняя взятка"><svg><use href="#i-trick"/></svg><span>Взятка</span></button></div>
+    </div>
+    <dl id="team-hud" aria-label="Общий счёт пар и взятки в текущей сдаче" hidden>
+      <div class="team-side">
+        <dt data-team-name="0"></dt>
+        <dd class="team-points"><b id="team-us-points">0</b> <small>очк.</small></dd>
+        <dd class="team-tricks" title="Взято / заказано за сдачу"><small>Взятки</small><span id="team-us"></span></dd>
+      </div>
+      <div class="team-side">
+        <dt data-team-name="1"></dt>
+        <dd class="team-points"><b id="team-them-points">0</b> <small>очк.</small></dd>
+        <dd class="team-tricks" title="Взято / заказано за сдачу"><small>Взятки</small><span id="team-them"></span></dd>
+      </div>
+    </dl>
+    <footer class="status-dock"><i class="turn-dot" aria-hidden="true"></i><div aria-live="polite" aria-atomic="true"><strong id="status"></strong><span id="hint"></span><span id="bid-balance" hidden></span></div><span id="turn-clock" role="timer" title="Осталось до автоматического хода Новичка" hidden></span><div id="dock-actions"></div></footer>
+  </div>
+</section>
+<noscript>Для игры включите JavaScript в браузере.</noscript>
+</main>
+<dialog id="room-leave-dialog" aria-labelledby="room-leave-heading" aria-describedby="room-leave-info">
+  <div class="modal-head"><h2 id="room-leave-heading">Выйти из комнаты?</h2></div>
+  <p id="room-leave-info"></p><div class="dialog-actions"><button type="button" data-close autofocus>Остаться</button><button type="button" id="room-leave-confirm" class="gold-button">Выйти</button></div>
+</dialog>
+<dialog id="rules" aria-labelledby="rules-title" data-page="main">
+<div class="modal-head">
+  <button type="button" id="menu-back" class="close" aria-label="Назад в меню" hidden><svg aria-hidden="true"><use href="#i-back"/></svg></button>
+  <h2 id="rules-title" tabindex="-1" autofocus>Меню игры</h2>
+  <button class="close" type="button" data-close aria-label="Закрыть меню"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+</div>
+<div data-menu-page="main">
+  <p id="menu-online" hidden>Онлайн-партия продолжается. Время хода идёт.</p>
+  <div class="menu-links">
+    <button type="button" id="sound-open" data-menu-target="sound">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><use href="#i-speaker"/><path d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg>Звук
+    </button>
+    <button type="button" id="display-open" data-menu-target="display">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M6 9h12M6 15h12M10 7v4m4 2v4"/></svg>Экран и карты
+    </button>
+    <button type="button" id="book-open" data-menu-target="book">
+      <svg aria-hidden="true"><use href="#i-rules"/></svg>Правила
+    </button>
+  </div>
+  <div class="menu-actions">
+    <button id="restart" type="button" hidden><svg aria-hidden="true"><use href="#i-back"/></svg>В лобби</button>
+    <button id="resume-game" class="gold-button" type="button" data-close>Вернуться в игру</button>
+  </div>
+</div>
+<div data-menu-page="sound" hidden>
+  <div class="mixer-level">
+    <label for="effects-level">Звуковые эффекты</label><output for="effects-level" data-volume-value="effects"></output>
+    <input id="effects-level" type="range" min="0" max="100" step="1" value="100" data-volume="effects">
+  </div>
+  <div class="mixer-level">
+    <label for="music-enabled">Фоновая музыка</label><output for="music-enabled" data-volume-value="music"></output>
+    <input id="music-enabled" type="range" min="0" max="100" step="1" value="100" data-volume="music">
+  </div>
+  <label class="tableMusic"><span>Композиция</span>
+    <select data-club-track aria-label="Фоновая музыка"></select>
+  </label>
+  <div class="musicStatus" role="status" data-music-status hidden></div>
+  <button type="button" data-mute-toggle>Выключить звук</button>
+</div>
+<div class="table-preferences" data-menu-page="display" hidden>
+<label class="table-preference motion-setting">Анимация карт
+  <select data-motion-choice><option value="full">Плавная</option><option value="reduced">Упрощенная</option></select>
+</label>
+<div class="orientation-setting">
+  <span>Ориентация экрана</span>
+  <div class="orientation-modes" role="group" aria-label="Ориентация экрана">
+    <button type="button" data-orientation-choice="auto" aria-pressed="true" aria-label="Автоповорот"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10a9 9 0 0 1 16-3l1 2m.5-5v5h-5M21 14a9 9 0 0 1-16 3l-1-2m-.5 5v-5h5"/></svg>Авто</button>
+    <button type="button" data-orientation-choice="portrait" aria-pressed="false" aria-label="Портретный, вертикальный"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5.5" y="2" width="13" height="20" rx="3"/><path d="M10 19h4"/></svg>Портретный</button>
+    <button type="button" data-orientation-choice="landscape" aria-pressed="false" aria-label="Ландшафтный, горизонтальный"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="5.5" width="20" height="13" rx="3"/><path d="M19 10v4"/></svg>Ландшафтный</button>
+  </div>
+  <div class="orientation-note" role="status" hidden></div>
+  <button type="button" class="orientation-full" hidden>Открыть на весь экран</button>
+</div>
+<label class="table-preference"><input type="checkbox" data-card-hints> Подсвечивать доступные карты</label>
+</div>
+<div class="rule-copy" data-menu-page="book" hidden><h3>Пять пулек</h3><p>В каждой по четыре раздачи, всегда по девять карт. При начале партии за свободные места садятся случайные боты. Все занимают свои места до конца партии. При жеребьёвке первая карта ложится в центр стола. Даже если это туз, жеребьёвка продолжается. Игрок, первым получивший туза, сдаёт и заказывает последним. Дальше каждый сдаёт один раз за пульку. Ход идёт по часовой стрелке.</p>
+<ol><li><b>Показ козыря.</b> Когда у каждого по три карты, сдающий достаёт карту из середины колоды и показывает её всем. Её масть становится козырем. Если открыт джокер, играют без козыря. Сдающий возвращает карту в колоду рубашкой вверх и раздаёт ещё по шесть карт.</li>
+<li><b>Выбор козыря.</b> Игрок слева от сдающего смотрит первые три карты и выбирает одну из четырёх мастей или «Без козыря». Выбор действует до конца этой раздачи.</li>
+<li><b>Парад слонов.</b> Когда у каждого по три карты, сдающий открывает следующую карту колоды. Её масть становится козырем. Открытый джокер означает бескозырку. Каждый заказывает три взятки. За ровно три игрок получает <span data-elephant-reward>400</span> очков. За другой положительный результат — по 20 очков за взятку.</li>
+<li><b>Бескозырка.</b> Все четыре раздачи играют без козыря.</li>
+<li><b>Козыри по очереди.</b> Козырь меняется по порядку — ♥ сердце, ♣ крест, ♦ кирпич, ♠ пики.</li></ol>
+<h3>Заказ и ход</h3><p>Выберите число взяток от 1 до 9 или нажмите на чёрточку, чтобы спасовать. Последний игрок выбирает заказ так, чтобы сумма заказов отличалась от девяти. В «Параде слонов» заказ у всех уже равен трём.</p>
+<p>После раздачи карты сохраняют свой порядок. Можно заранее поднять карту и удерживать её над столом. Отпустите в свой ход, чтобы сыграть. Если передумали, верните карту к остальным и отпустите. Если отпустить раньше или выбрать недоступную карту, она вернётся в руку.</p>
+<p>Если на девять взяток заказали десять, под столом появится «Отнимается 1». Если заказали семь, появится «Пихается 2».</p>
+<h3>Пара на пару</h3><p>Партнёры сидят напротив. <span id="rules-pairs"></span>Каждый выполняет свой заказ. Под столом видны общий счёт каждой пары и её взятки за текущую сдачу. Очки партнёров складываются с учётом премий и вычёркиваний. Побеждает пара с большей суммой очков за партию. При равной сумме — ничья.</p>
+<p>Давайте в масть. При её отсутствии дайте козырь, если он есть. Джокера можно сыграть всегда. Победитель взятки ходит следующим.</p>
+<h3>Джокер</h3><p>Две чёрные шестёрки играют роль джокеров. Выберите «Сверху» или «Снизу». Если открываете взятку джокером, укажите масть. При ходе «Сверху» игрок с этой мастью кладёт свою самую сильную карту масти, при ходе «Снизу» — любую карту масти. В обоих случаях можно сыграть вторым джокером.</p>
+<p>Из двух джокеров, сыгранных «Сверху», выигрывает последний. Если первый ход был «Сверху» с заказом некозырной масти, его можно перебить козырем. Джокер, открывший взятку «Снизу», берёт её, если никто не дал заказанную масть, козырь или джокера «Сверху».</p>
+<p><b>Досрочный ход.</b> Если в руке остался один джокер, нажмите «Сверху», не дожидаясь очереди. Если остались два джокера, кнопка «Сверху оба» выкладывает их вместе и сразу отдаёт вам обе взятки. Чтобы сыграть только одного, нажмите на него в руке. При быстром ходе с первой карты автоматически запрашивается старший козырь, в бескозырке — старшая пика. Если второй джокер у соперника, он сохраняет право хода. Победитель определяется в обычном порядке.</p>
+<h3>Боты и время на ход</h3><p id="rules-bots"></p><p>Боты видят свою руку и открытые карты. «Профи» оценивает возможные расклады по уже сыгранным картам.</p><p>Нажмите на свой аватар, чтобы послать эмоцию или короткую реплику. Боты иногда реагируют на сыгранные взятки.</p><p>Светящееся кольцо вокруг аватара показывает, чей сейчас ход. В игре с друзьями кольцо убывает по мере отсчёта времени. За пять секунд до конца вашего хода прозвучит короткий сигнал, если включены звуковые эффекты. В последние три секунды кольцо становится красным.</p><p>За столом с друзьями на выбор козыря, заказ и розыгрыш карты даётся по 15 секунд. Если время вышло, «Новичок» сделает один ход. При потере связи появится отметка «Офлайн». Бот ходит за отключившегося игрока без ожидания таймера, пока тот не вернётся.</p>
+<h3>Возврат и просмотр</h3><p>Партия за новым столом продолжается, даже если его создатель закрыл вкладку. Если отключатся все игроки, сервер поставит игру на паузу.</p><p>Откройте приглашение в том же браузере или приложении и нажмите «Вернуться за стол». Место привязано к данным на этом устройстве. После очистки данных вернуть место по одному имени нельзя.</p><p>Если игра уже началась, новый гость может смотреть партию по приглашению. Зрители видят счёт и открытые карты. Делитесь ссылкой только с теми, кого хотите пригласить.</p>
+<h3>Очки и штанга</h3><p>Точный заказ приносит 50 очков плюс 50 за взятку, точный заказ всех девяти — 900. При промахе начисляется по 10 очков за взятку, в «Параде слонов» — по 20. Если игрок заказал хотя бы одну взятку и не взял ни одной, он получает штангу. <span id="rules-penalty"></span></p>
+<h3>Результаты и новая партия</h3><p>Чтобы сохранить все пять пулек одним изображением, откройте «Счёт» и нажмите на стрелку вниз. После завершения партии ведущий может нажать «Сыграть ещё раз». Оставайтесь за столом, чтобы сохранить место. В новой партии можно скачать и предыдущий лист счёта.</p>
+<h3>Премия за пульку</h3><p>Звезда рядом с аватаром отмечает тех, кто с первой сдачи пульки точно выполняет заказы. Нажмите на звезду, чтобы проверить результат в листе счёта.</p>
+<p>На премию выходит игрок, который точно выполнил все четыре заказа. Точный пас тоже считается. К очкам за четвёртую сдачу прибавляют лучший результат этого игрока за любую из четырёх сдач. Например, при результатах 150, 200, 100 и 100 в последнюю строку записывают 300.</p>
+<p>Если премиант один, он получает прибавку и вычёркивает у каждого соперника по одной записи. Из первых трёх сдач выбирают самый дорогой точно выполненный заказ хотя бы на одну взятку. При равенстве вычёркивают более раннюю запись. Пас, неточный заказ и четвёртая сдача сохраняются.</p>
+<p>Если премиантов несколько, роли определяет порядок колонок листа слева направо. Первый получает прибавку, второй вычёркивает. Третий сохраняет свои очки. Записи всех премиантов защищены. В парной игре защищён и напарник того, кто вычёркивает.</p>
+</div></dialog>
+<dialog id="set-details" aria-labelledby="intro-title" aria-describedby="intro-rule">
+  <p id="intro-number"></p><h2 id="intro-title"></h2><p id="intro-rule"></p>
+  <button type="button" id="intro-continue" class="gold-button" data-close autofocus>К столу</button>
+</dialog>
+<dialog id="restart-dialog" aria-labelledby="restart-title"><div class="modal-head"><h2 id="restart-title">Начать новую партию?</h2></div><p>Текущая партия и её счёт будут сброшены.</p><div class="dialog-actions"><button type="button" data-close>Отмена</button><button id="confirm" type="button" class="gold-button">Новая игра</button></div></dialog>
+<dialog id="avatar-catalog" aria-labelledby="avatar-title">
+  <div class="modal-head">
+    <h2 id="avatar-title">Ваш аватар</h2>
+    <button class="close" type="button" data-close aria-label="Закрыть выбор аватара"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+  </div>
+  <div class="avatar-grid"></div>
+</dialog>
+<dialog id="deck-catalog" aria-labelledby="deck-catalog-title">
+  <div class="modal-head">
+    <h2 id="deck-catalog-title">Колода стола</h2>
+    <button class="close" type="button" data-close aria-label="Закрыть выбор колоды"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+  </div>
+  <div id="deck-choices"></div>
+</dialog>
+<dialog id="sheet" class="notebook" aria-labelledby="sheet-title">
+  <div class="modal-head">
+    <div><h2 id="sheet-title">Лист счёта</h2><p id="sheet-round"></p><p id="sheet-contenders" hidden></p></div>
+    <button class="close" type="button" data-close aria-label="Закрыть лист счёта" autofocus><svg><use href="#i-close"/></svg></button>
+  </div>
+  <section id="sheet-team-result" aria-labelledby="sheet-pairs-title" hidden>
+    <h3 id="sheet-pairs-title">Общий счёт пар</h3>
+    <dl>
+      <div><dt><small>Ваша пара</small><span data-team-name="0"></span></dt><dd id="sheet-us-points">0</dd></div>
+      <div><dt><small>Соперники</small><span data-team-name="1"></span></dt><dd id="sheet-them-points">0</dd></div>
+    </dl>
+  </section>
+  <div id="sheet-scroll" tabindex="0" role="region" aria-label="История счета по пулькам">
+    <table id="history" aria-label="Заказ и очки игроков по раздачам"></table>
+    <div class="sheet-notes">
+      <p>З. — заказ взяток. В строках «Итог» и «Всего» личные очки записаны в сотнях. В строке «Пары» указаны полные очки. При равных личных очках места определяет начальная рассадка по часовой стрелке, начиная с первого сдающего.</p>
+      <details id="score"><summary>Текущая сдача</summary><div class="score-scroll"><table><thead><tr><th>Игрок</th><th>Заказ</th><th>Взято</th><th>Очки</th><th>Всего</th></tr></thead><tbody id="results"></tbody></table></div></details>
+      <p id="penalty-note"></p>
+    </div>
+  </div>
+</dialog>
+<dialog id="last-dialog" aria-labelledby="last-title"><div class="modal-head"><h2 id="last-title">Последняя взятка</h2><button class="close" type="button" data-close aria-label="Закрыть последнюю взятку"><svg><use href="#i-close"/></svg></button></div><div id="last-cards"></div><p id="last-winner"></p></dialog>
+<script src="card-suits.js?v=0.6.4"></script>
+<script src="engine.js?v=0.6.4"></script>
+<script src="net-game.js?v=0.6.4"></script>
+<script data-relay="https://iron-joker.youngcarp32.chatgpt.site" src="rooms.js?v=0.6.4"></script>
+<script src="server-rooms.js?v=0.6.4"></script>
+<script src="back-art.js?v=0.6.4"></script>
+<script src="cards.js?v=0.6.4"></script>
+<script src="foley.js?v=0.6.4"></script>
+<script src="/music.js"></script>
+<script src="feedback.js?v=club5"></script>
+<script src="motion.js?v=0.6.4"></script>
+<script src="mode.js?v=0.6.4"></script>
+<script src="score-sheet.js?v=0.6.4"></script>
+<script src="table-options.js?v=0.6.4"></script>
+<script src="avatars.js?v=0.6.4"></script>
+<script src="/account.js"></script>
+<script src="game-bridge.js"></script>
+<script src="app.js?v=0.6.4"></script>
+<script src="score-export.js?v=0.6.4"></script>
+<script src="watch.js?v=0.6.4"></script>
+<script src="rooms-ui.js?v=0.6.4"></script>
+<script src="reactions.js?v=0.6.4"></script>
+<script src="orientation.js?v=0.6.4"></script>
+
+</body>
+</html>

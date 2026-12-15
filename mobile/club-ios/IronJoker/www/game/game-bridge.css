@@ -1,0 +1,12 @@
+/* The club owns the lobby. Preserve the old layout for the native fan animation. */
+#setup,body:not([data-screen]) .top,body[data-screen="lobby"] .top {visibility:hidden}
+#room-android{display:none!important}
+#avatar-catalog .avatar-grid {grid-template-columns:repeat(5,minmax(0,1fr));gap:clamp(4px,1.3vw,10px)}
+#avatar-catalog .avatar-grid button{padding:5px}
+#avatar-catalog .avatar-grid img{width:100%;height:auto}
+img[src^="/faces/"]{object-fit:cover}
+img:is([src="/faces/1.jpg"],[src="/faces/2.jpg"]){object-position:50% 7%}
+img[src="/faces/5.jpg"]{object-position:50% 53%}
+img[src="/faces/6.jpg"]{object-position:50% 13%}
+img[src="/faces/11.jpg"]{object-position:50% 35%}
+img:is([src="/faces/13.jpg"],[src="/faces/18.jpg"]){object-position:50% 23%}

@@ -1,0 +1,62 @@
+name: Ирон Джокер 0.7.0 · iOS
+on:
+  push:
+    branches: ['qa/iron-joker-ios-070-421ea19']
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: mobile/club-ios
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: mobile/club-ios
+      - name: Validate the project and choose an iPhone
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          xcodebuild -version
+          python3 verify.py
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; devices=[d for group in json.load(sys.stdin)["devices"].values() for d in group if d["name"].startswith("iPhone")];d=max(devices,key=lambda d: ("Pro Max" in d["name"], d["name"]));print(d["udid"]);print(d["name"],file=sys.stderr)')
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
+          xcrun simctl boot "$device"
+      - name: Build the release version for Simulator
+        run: |
+          set -euo pipefail
+          xcodebuild -quiet -project IronJoker.xcodeproj -scheme IronJoker -configuration Release -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+          app=build/Build/Products/Release-iphonesimulator/IronJoker.app
+          diff -qr IronJoker/www "$app/www"
+          codesign --force --deep --sign - "$app"
+          codesign --verify --deep "$app"
+          ditto -c -k --sequesterRsrc --keepParent "$app" out/Iron-Joker-0.7.0-Simulator.zip
+      - name: Install and reopen on iPhone
+        run: |
+          set -euo pipefail
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcrun simctl install "$DEVICE" build/Build/Products/Release-iphonesimulator/IronJoker.app
+          id=io.github.valdrmarr.ironjoker
+          for shot in launch restart; do
+            pid=$(xcrun simctl launch "$DEVICE" "$id" | awk '{print $NF}')
+            sleep 10
+            xcrun simctl io "$DEVICE" screenshot "out/iphone-$shot.png"
+            ps -p "$pid" -o comm=
+            xcrun simctl terminate "$DEVICE" "$id"
+          done
+      - name: Archive the unsigned device build
+        if: always() && !cancelled()
+        run: |
+          set -euo pipefail
+          xcodebuild -quiet -project IronJoker.xcodeproj -scheme IronJoker -configuration Release -destination 'generic/platform=iOS' -archivePath "$PWD/IronJoker.xcarchive" CODE_SIGNING_ALLOWED=NO archive
+          diff -qr IronJoker/www IronJoker.xcarchive/Products/Applications/IronJoker.app/www
+          ditto -c -k --sequesterRsrc --keepParent IronJoker.xcarchive out/Iron-Joker-0.7.0-unsigned.xcarchive.zip
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always() && !cancelled()
+        with:
+          name: club-ios
+          path: mobile/club-ios/out/
+          retention-days: 3

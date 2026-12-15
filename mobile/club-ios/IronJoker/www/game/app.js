@@ -1,0 +1,1537 @@
+"use strict";
+
+const $ = id => document.getElementById(id);
+const signs = TableSuits.signs;
+const suits = TableSuits.names;
+const rankWords = {11:"валет", 12:"дама", 13:"король", 14:"туз"};
+const jokerModes = {high:"Сверху", low:"Снизу"};
+const sets = ["Показ козыря", "Выбор козыря", "Парад слонов", "Бескозырка", "Козыри по очереди"];
+const phases = {
+  lottery:"Тянем до первого туза", deal:"Раздача карт", trump:"Открываем козырь",
+  bid:"Заказ взяток", play:"Розыгрыш взятки", trick:"Взятка сыграна", score:"Подсчёт очков"
+};
+const saveKey = "trick-table.match.v1";
+const difficultyNames = {novice:"Новичок", amateur:"Любитель", pro:"Профи"};
+const difficultyHints = {
+  novice:"Играет по простым правилам и иногда берёт лишнюю взятку.",
+  amateur:"Оценивает силу руки и старается выполнить свой заказ.",
+  pro:"Запоминает сыгранные карты и сравнивает возможные расклады соперников."
+};
+let state = null;
+let displayedState = null;
+let pendingJoker = null;
+let playingFrames = false;
+let generation = 0;
+let advanceTimer;
+let online = null;
+let soloBeforeRoom = null;
+let onlineRequest = null;
+let clockTick, timedSeat, warnedDecision;
+const deferredRoomUpdates = [];
+const seatViews = [];
+const handViews = new Map();
+const fanPositions = new WeakMap();
+let dealFan = null;
+
+// Reusing the same node is important while a card is held or a label
+// is animating. Do not invalidate the table for unchanged text/attributes.
+function setText(node, value) {
+  if (node.textContent !== value) node.textContent = value;
+}
+function setAttr(node, name, value) {
+  if (node.getAttribute(name) !== value) node.setAttribute(name,value);
+}
+function setHidden(node, hidden) {
+  if (node.hidden !== hidden) node.hidden = hidden;
+}
+
+function cardLabel(card) {
+  return card.suit === -1 ? "Джокер" : (rankWords[card.rank] || card.rank) + ", " + suits[card.suit];
+}
+function face(card, interactive = false) {
+  return TableCards.create(card, {interactive, label:cardLabel(card)});
+}
+function countText(n) { return n + (n === 1 ? " карта" : n >= 2 && n <= 4 ? " карты" : " карт"); }
+function scoreText(n) { return n > 0 ? "+" + n : String(n).replace("-", "−"); }
+function namedSuit(suit) {
+  const name = suits[suit];
+  return name[0].toUpperCase() + name.slice(1) + " " + signs[suit];
+}
+function jokerDeclaration(entry, leading, trump) {
+  if (!leading || !Number.isInteger(entry.suit)) {
+    return {mode:jokerModes[entry.mode], instruction:"Без заказа масти"};
+  }
+  const suit = entry.suit;
+  const isTrump = suit === trump;
+  const name = isTrump ? "козырь" : suits[suit];
+  if (entry.mode === "high") {
+    const highest = isTrump ? "Высший" : ["Высшие", "Высшее", "Высший", "Высший"][suit];
+    return {mode:"Сверху", instruction:highest + " " + name + " " + signs[suit]};
+  }
+  const takes = !isTrump && suit === 0 ? "забирают" : "забирает";
+  return {mode:"Заказ", instruction:name[0].toUpperCase() + name.slice(1) + " " + takes + " " + signs[suit]};
+}
+function suitChoice(container, suit, action, label = suits[suit]) {
+  const control = button(container, "", action, "suit-button suit-" + suit);
+  const symbol = make("b","suit-symbol",signs[suit]);
+  symbol.setAttribute("aria-hidden", "true");
+  control.append(symbol, make("span","suit-name",suits[suit]));
+  control.setAttribute("aria-label", label);
+  control.title = label;
+}
+function playPrompt(view) {
+  const lead = view.trick[0];
+  if (!lead) return ["Ваш ход", "Вы открываете взятку"];
+  if (lead.card.suit !== -1) return ["Ваш ход", "Масть хода · " + namedSuit(lead.card.suit)];
+  const call = jokerDeclaration(lead, true, view.trump);
+  const title = "Ваш ход · " + call.mode + " · " + call.instruction;
+  const options = JokerGame.legalCards(view);
+  const otherJoker = options.some(card => card.suit === -1);
+  const suited = options.filter(card => card.suit !== -1);
+  if (!suited.length) return [title, "Сыграйте джокером."];
+  const alternative = otherJoker ? " или сыграйте джокером." : ".";
+  if (suited.some(card => card.suit === lead.suit)) {
+    const rank = lead.mode === "high" ? "старшую карту" : "любую карту";
+    return [title, "Положите " + rank + " объявленной масти" + alternative];
+  }
+  if (view.trump !== null && suited.some(card => card.suit === view.trump)) {
+    return [title, "Масти нет. Положите козырь (" + namedSuit(view.trump) + ")" + alternative];
+  }
+  return [title, "Масти нет. Можно сыграть любой картой."];
+}
+function make(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+function say(title, hint = "") {
+  if ($("status").textContent !== title) $("status").textContent = title;
+  if ($("hint").textContent !== hint) $("hint").textContent = hint;
+}
+function button(container, title, handle, cls) {
+  const b = make("button", cls, title);
+  b.type = "button";
+  b.onclick = handle;
+  container.append(b);
+  return b;
+}
+function readSave() {
+  try {
+    const saved = localStorage.getItem(saveKey);
+    return saved ? JokerGame.restore(JSON.parse(saved)) : null;
+  } catch { return null; }
+}
+function storeGame() { try { localStorage.setItem(saveKey, JSON.stringify(state)); } catch {} }
+const nicknameKey = "iron-joker.nickname";
+function savedPlayerName() {
+  try { return localStorage.getItem(nicknameKey) || ""; } catch { return ""; }
+}
+function confirmPlayerName(input) {
+  const name = input.value.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "").trim();
+  input.setCustomValidity(!name ? "Введите своё имя." : [...name].length > 24 ? "Имя может содержать до 24 символов." : "");
+  if (!input.reportValidity()) return "";
+  $("player-nick").value = $("room-nick").value = name;
+  try { localStorage.setItem(nicknameKey, name); } catch {}
+  return name;
+}
+const originalPortraits = new Map([
+  ["Попо", "art/seat-1.webp"], ["Шапир", "art/seat-2.webp"], ["Робе", "art/seat-3.webp"]
+]);
+// Row-major positions in the portrait sheet. The player's name is also its key in old saves.
+const portraitTiles = ["Малхаз", "Вазген", "Доменти", "Кока", "Сандро", "Цупик", "Пцык", "Сос",
+  "Вало", "Эбу", "Бубу", "Хох", "Чико"];
+function showRoster(view) {
+  TableFormat.showPlayers(view);
+  paintPresence(view.online ? online?.room : null);
+  seatViews.forEach(({profile}, seat) => {
+    const player = view.players[seat];
+    const human = view.humanSeats.includes(seat) || player.takenOver;
+    const portrait = profile.querySelector(".avatar img");
+    const tile = human ? -1 : portraitTiles.indexOf(player.name);
+    portrait.classList.toggle("portrait-tile", tile >= 0);
+    if (tile >= 0) {
+      portrait.style.setProperty("--portrait-x", -25 * (tile % 4) + "%");
+      portrait.style.setProperty("--portrait-y", -25 * Math.floor(tile / 4) + "%");
+      portrait.src = "art/bot-portraits.webp";
+    } else {
+      portrait.src = human ? TableAvatars.url(player.avatar) : originalPortraits.get(player.name) || "art/seat-0.webp";
+    }
+  });
+}
+function paintPresence(room) {
+  // The DOM position changes with the deal. The player index is always
+  // relative to this client, and the room roster is in absolute seat order.
+  seatViews.forEach(({seat,offline}, i) => {
+    const absent = room?.seats[(room.seat + i) % 4]?.online === false;
+    seat.classList.toggle("is-offline",absent);
+    setHidden(offline,!absent);
+  });
+}
+function enterGame() {
+  dealFan = null;
+  window.TableReactions?.reset();
+  window.ScoreExport?.remember(online?.previousSheet || null);
+  if (!state.online) window.TableRoomUI?.enteredSolo?.();
+  TableCards.setDeck(state.deckId);
+  if (!seatViews.length) setupSeats();
+  showRoster(state);
+  TableMotion.closeLobbyFan();
+  document.body.dataset.screen = "game";
+  $("setup").hidden = true;
+  $("game").hidden = false;
+  if (!state.online) window.TableReactions?.solo(state);
+  $("restart").hidden = false;
+  $("penalty-note").textContent = TableOptions.penaltyNote(state.penalty) + " Колода «" + TableOptions.name(state.deckId) + "».";
+}
+function lobby() {
+  window.TableReactions?.reset();
+  window.ScoreExport?.remember(null);
+  cardGesture?.cancel();
+  generation++;
+  deferredRoomUpdates.length = 0;
+  window.clearTimeout(advanceTimer);
+  TableFormat.cancelIntro();
+  TableMotion.cancel();
+  playingFrames = false;
+  pendingJoker = null;
+  document.body.dataset.screen = "lobby";
+  hideTurnClock();
+  $("game").hidden = true;
+  $("restart").hidden = true;
+  $("setup").hidden = false;
+  TableCards.setDeck(TableOptions.deckId);
+  updateTableSettings();
+  updateContinueButton();
+  TableMotion.openLobbyFan();
+}
+function updateContinueButton() {
+  const solo = !!state && state.phase !== "end";
+  const room = window.TableRoomUI?.resumeTarget?.(solo);
+  const control = $("continue");
+  control.hidden = !solo && !room;
+  control.textContent = room ? "Вернуться за стол" : "Продолжить игру";
+  control.title = room ? "Вернуться за стол «" + room.name + "»" : "Продолжить игру с ботами";
+  $("setup").classList.toggle("has-save", !control.hidden);
+}
+function leaveTable() {
+  cardGesture?.cancel();
+  if (online) window.TableRoomUI.leave();
+  else lobby();
+}
+function start() {
+  const penalty = Number(document.querySelector('input[name="penalty"]:checked').value);
+  const format = document.querySelector('input[name="format"]:checked').value;
+  const difficulty = document.querySelector('input[name="difficulty"]:checked').value;
+  state = JokerGame.create(penalty, undefined, format, [$("player-nick").value, null, null, null], difficulty, TableOptions.deckId);
+  state.players[0].avatar = TableAvatars.selected;
+  enterGame();
+  runTimeline();
+}
+function menu() {
+  $("actions").replaceChildren();
+  $("dock-actions").replaceChildren();
+  $("decision").hidden = true;
+  delete $("decision").dataset.panel;
+  delete $("actions").dataset.call;
+}
+function choice(title, hint = "") {
+  $("decision-title").textContent = title;
+  $("decision-hint").textContent = hint;
+  $("decision").hidden = false;
+}
+function scheduleAdvance() {
+  window.clearTimeout(advanceTimer);
+  if (!state || $("game").hidden || playingFrames) return;
+  if (online) {
+    if (online.room.server || !online.room.host || !onlineReady()) return;
+  } else if (document.hidden || document.querySelector("dialog[open]")) return;
+  const delay = {lottery:240, reveal:TableMotion.revealPause(state), trick:490}[state.phase];
+  if (delay) advanceTimer = window.setTimeout(advance, TableMotion.gameDuration(delay));
+}
+function advance() {
+  if (playingFrames || $("game").hidden || (online && (online.room.server || !online.room.host || !onlineReady()))) return;
+  takeAction({type:"next"});
+}
+function onlineReady() {
+  return online?.status === "ready" && !online.pending && !onlineRequest;
+}
+// Draw a guest's choice immediately, using only the cards already visible on
+// this device. The host still owns the turn, the opponents and the result.
+function guestFrame(action) {
+  if ((!online.room.server && online.room.host) || state.turn !== 0 || state.phase !== action.type ||
+      document.hidden || deferredRoomUpdates.length) return null;
+  const me = state.players[0];
+  const frame = {type:action.type, seat:0, state:{...state}};
+  if (action.type === "trump" && state.set === 2 && [0,1,2,3,null].includes(action.suit)) {
+    frame.suit = frame.state.trump = action.suit;
+    frame.state.phase = "reveal";
+    frame.state.turn = null;
+  } else if (action.type === "bid" && JokerGame.legalBids(state).includes(action.amount)) {
+    frame.bid = action.amount;
+    frame.state.players = [{...me, bid:action.amount}, ...state.players.slice(1)];
+  } else if (action.type === "play") {
+    const card = JokerGame.legalCards(state).find(c => c.id === action.cardId);
+    if (!card) return null;
+    const entry = {seat:0, card, mode:action.mode ?? null, suit:action.suit ?? null};
+    frame.card = card;
+    frame.state.trick = [...state.trick, entry];
+    frame.state.players = [{...me, hand:me.hand.filter(c => c.id !== card.id)}, ...state.players.slice(1)];
+  } else return null; // An early joker can resolve other seats or two tricks.
+  return frame;
+}
+function sameGuestFrame(local, host) {
+  if (!host || host.type !== local.type || host.seat !== 0 || host.automatic ||
+      host.state.round !== local.state.round) return false;
+  if (local.type === "bid") return local.bid === host.bid;
+  if (local.type === "trump") return local.suit === host.suit;
+  const sent = local.state.trick.at(-1);
+  const played = host.state.trick.at(-1);
+  return host.card?.id === sent.card.id && played?.seat === 0 &&
+    played.mode === sent.mode && played.suit === sent.suit;
+}
+async function submitOnline(action, release) {
+  if (!onlineReady()) return;
+  const preview = guestFrame(action);
+  const revision = online.room.gameRevision;
+  // Keep the drop position local. The host renders its own room update,
+  // whereas a guest animates immediately, before the reply arrives.
+  const request = {release};
+  onlineRequest = request;
+  if (!preview) present();
+  let message;
+  try {
+    const sent = TableRooms.act(action, revision);
+    if (preview && onlineRequest === request && online?.status === "ready" &&
+        online.room.gameRevision === revision && !playingFrames) {
+      await animateTable([preview], null, sent, release);
+    }
+    await sent;
+  }
+  catch (error) { message = error.message || "Не удалось передать ход"; }
+  finally {
+    if (onlineRequest === request) {
+      onlineRequest = null;
+      if (online && !playingFrames) {
+        present();
+        if (message) say("Ход не принят", message);
+      }
+    }
+  }
+}
+function takeAction(action, release = null) {
+  if (playingFrames || $("game").hidden) return;
+  clearTimeout(advanceTimer);
+  pendingJoker = null;
+  if (online) { submitOnline(action, release); return; }
+  const collectSeat = state.phase === "trick" ? state.winner : null;
+  switch (action.type) {
+    case "next": JokerGame.next(state); break;
+    case "trump": JokerGame.chooseTrump(state, action.suit); break;
+    case "bid": JokerGame.bid(state, action.amount); break;
+    case "play": JokerGame.play(state, action.cardId, action.mode, action.suit); break;
+    case "slam": JokerGame.slam(state, action.cardId, action.all); break;
+  }
+  runTimeline(collectSeat, release);
+}
+function runTimeline(collectSeat = null, release = null) {
+  storeGame();
+  return animateTable(JokerGame.takeTimeline(state), collectSeat, null, release);
+}
+async function animateTable(frames, collectSeat, submission = null, release = null) {
+  const turn = ++generation;
+  const confirmed = submission?.then(() => true, () => {
+    if (turn === generation) TableMotion.cancel();
+    return false;
+  });
+  playingFrames = true;
+  hideTurnClock();
+  const guest = online && (online.room.server || !online.room.host);
+  menu();
+  try {
+    if (frames[0]?.type === "lottery" && frames[0].state.lottery.length === 1) {
+      paint({...frames[0].state, lottery:[], firstDealer:null, dealer:null, leader:null, chooser:null});
+    }
+    // Only a live opening deal has these frames. A saved table resumes without replaying the title.
+    const opening = frames[0]?.state;
+    if (!document.hidden && opening?.round % 4 === 0 && opening.phase === "dealing" && TableMotion.startsFreshDeck(frames)) {
+      if (opening.set === 1) {
+        say("Партия началась", TableFormat.dealerLine(opening));
+      } else say("Начинается пулька", sets[opening.set - 1]);
+      TableFormat.introduce(opening, () => {
+        paint({...opening, players:opening.players.map(player => ({...player, hand:[]}))});
+      });
+    }
+    if (TableFormat.activeIntro) {
+      await TableFormat.activeIntro;
+      if (turn !== generation) return;
+    }
+    // The animation sees the announced joker immediately. The rules still see
+    // the true leader's suit and resolve all cards in clockwise order.
+    const visibleFrames = frames.map(event => event.state.earlyHigh
+      ? {...event, state:onFelt(event.state)} : event);
+    await TableMotion.run(visibleFrames, event => {
+      if (turn !== generation) return;
+      paint(event.state, event);
+      window.TableReactions?.observe(event);
+      if ((event.type === "play" || event.type === "trick") && !event.state.finishHigh) offerSlam(event.state);
+      if (event.type === "bidThinking") {
+        say("Обдумывает заказ", event.state.players[event.seat].name);
+      } else if (event.type === "trump" && event.state.set === 2 && event.seat != null) {
+        say(event.suit === null ? "Без козыря" : "Козырь · " + namedSuit(event.suit),
+          (event.automatic ? "Автоход · " : "") + event.state.players[event.seat].name);
+      } else if (event.type === "sweep") {
+        say(sweepResult(event.state), "Сверху оба");
+      } else if (event.type === "lottery" && event.seat == null) {
+        say("Первая карта — столу", "Сдаёт тот, кто первым получит туза");
+      } else if (event.type === "play" && event.card.suit === -1) {
+        const trick = event.state.trick;
+        const entry = trick.find(play => play.seat === event.seat);
+        const call = jokerDeclaration(entry, entry === trick[0], event.state.trump);
+        say(event.state.players[event.seat].name + " · Джокер", (event.automatic ? "Автоход · " : "") + call.mode + " · " + call.instruction);
+      } else {
+        if (event.automatic) say("Автоход · Новичок",event.state.players[event.seat].name);
+        else say(phases[event.type], event.type === "play" || event.type === "bid" ? event.state.players[event.seat].name : "");
+      }
+    }, {collectSeat, holdOpenTrump:guest, release});
+    if (confirmed) {
+      // Keep the card on the felt even if the flight finishes before the
+      // response. The host sends its state before acknowledging the command.
+      const accepted = await confirmed;
+      if (turn !== generation) return;
+      const revision = online.room.gameRevision;
+      const i = deferredRoomUpdates.findIndex(u => u.room.gameRevision !== revision);
+      if (i !== -1) {
+        const next = deferredRoomUpdates[i];
+        if (accepted && next.room.gameRevision === revision + 1 && sameGuestFrame(frames[0], next.events?.[0])) {
+          // Consume exactly our own animation, keeping all replies, scoring
+          // events and subsequent turns in their original order.
+          deferredRoomUpdates[i] = {...next, events:next.events.slice(1)};
+        } else paint(state); // Restore the hand before an authoritative auto-play.
+      }
+    }
+  } finally {
+    if (turn === generation) {
+      playingFrames = false;
+      if (deferredRoomUpdates.length) {
+        // A faster device may already have bid or played. Finish each visible
+        // batch before starting the next one or enabling the local controls.
+        while (!playingFrames && deferredRoomUpdates.length) receiveOnline(deferredRoomUpdates.shift());
+      } else present();
+    }
+  }
+}
+function onFelt(view) {
+  const early = view.earlyHigh;
+  if (!early || view.trick.some(e => e.seat === early.seat)) return view;
+  const players = view.players.slice();
+  const player = players[early.seat];
+  const hand = player.hand.slice();
+  const i = hand.findIndex(c => c?.id === early.card.id);
+  hand.splice(Math.max(i,0), 1); // a projected opponent has only face-down cards
+  players[early.seat] = {...player, hand};
+  return {...view, players, trick:[...view.trick, early]};
+}
+
+function slamJoker(card, all) {
+  if (!state || $("game").hidden || (online && !onlineReady()) || deferredRoomUpdates.length ||
+      !JokerGame.slamSize(state) || !state.players[0].hand.some(c => c.id === card.id)) return;
+  if (playingFrames) {
+    // Local bots may have already decided their plays. Skip only their visual
+    // delay, leaving the committed cards and their order intact.
+    stopTableAnimations();
+    paint(state);
+  }
+  takeAction({type:"slam", cardId:card.id, all});
+}
+function offerSlam(view) {
+  const size = JokerGame.slamSize(state);
+  if (!size || pendingJoker || (online && !onlineReady()) || deferredRoomUpdates.length ||
+      view.round !== state.round || view.players[0].hand.length !== size ||
+      !["play", "trick"].includes(view.phase)) return;
+  const dock = $("dock-actions");
+  if (dock.querySelector(".slam-action")) return;
+  const card = state.players[0].hand[0];
+  const control = button(dock, size === 2 ? "Сверху оба" : "Сверху",
+    () => slamJoker(card, size === 2), "slam-action");
+  control.title = size === 2 ? "Сыграть обоих джокеров сверху" : "Сразу положить джокера сверху";
+}
+function sweepResult(view) {
+  return view.sweep.seat === 0 ? "Вы забираете обе взятки" : view.players[view.sweep.seat].name + " забирает обе взятки";
+}
+function choose(card, release = null) {
+  if (playingFrames || (online && !onlineReady()) || state.phase !== "play") return;
+  const quick = card.suit === -1 && JokerGame.slamSize(state) && state.players[0].hand.some(c => c.id === card.id);
+  if (!quick && (state.turn !== 0 || !JokerGame.legalCards(state).some(c => c.id === card.id))) return;
+  if (card.suit === -1) {
+    pendingJoker = card;
+    present();
+  } else takeAction({type:"play", cardId:card.id}, release);
+}
+
+// The guest receives fresh projections on every play. Keep the actual button
+// under the finger across those paints, never a command to play on a later turn.
+let cardGesture;
+function turnHasReachedFelt() {
+  if (!playingFrames) return true;
+  // The engine can already be three bot moves ahead of the visible table.
+  // Only the flight of the final visible card (or our own pickup) can end
+  // early. Never queue a release for a turn that has not reached us yet.
+  if (!displayedState || displayedState.round !== state.round) return false;
+  if (!state.trick.length) return displayedState === state ||
+    (displayedState.phase === "trick" && displayedState.winner === 0);
+  if (displayedState === state || displayedState.phase !== "play") return false;
+  const shown = onFelt(displayedState).trick, committed = onFelt(state).trick;
+  return shown.length === committed.length && shown.every((entry, i) =>
+    entry.seat === committed[i].seat && entry.card.id === committed[i].card.id);
+}
+function canDropCard(card) {
+  return !deferredRoomUpdates.length && (!online || onlineReady()) &&
+    !pendingJoker && !document.hidden && !$("game").hidden && !document.querySelector("dialog[open]") &&
+    state.phase === "play" && state.turn === 0 && turnHasReachedFelt() &&
+    JokerGame.legalCards(state).some(c => c.id === card.id);
+}
+function bindCard(node, card) {
+  let drag = null;
+  let returning, suppressClick = false;
+  node.onclick = event => {
+    if (node.classList.contains("available") && (!suppressClick || event.detail === 0)) choose(card);
+  };
+  function reset(cancelled) {
+    if (!drag) return;
+    if (drag.frame != null) cancelAnimationFrame(drag.frame);
+    suppressClick = cancelled || drag.moved || drag.waiting;
+    if (cancelled && drag.moved && node.isConnected && !TableMotionPrefs.reduced() && typeof node.animate === "function") {
+      returning = node.animate([{transform:node.style.transform},{transform:drag.transform || "none"}],
+        {duration:170,easing:"ease-out"});
+    }
+    drag = null;
+    cardGesture = null;
+    node.classList.remove("dragging");
+    node.style.removeProperty("transform");
+    node.disabled = !node.classList.contains("available") && !node.classList.contains("preparable");
+    $("game").classList.remove("aiming");
+    window.removeEventListener("pointermove", movePointer, true);
+    window.removeEventListener("pointerup", endPointer, true);
+    window.removeEventListener("pointercancel", cancelPointer, true);
+    window.removeEventListener("blur", cancel);
+    window.removeEventListener("orientationchange", cancel);
+    document.removeEventListener("visibilitychange", cancel);
+    document.removeEventListener("touchstart", checkContacts, true);
+  }
+  function cancel() { reset(true); }
+  function checkContacts(event) {
+    if (event.touches.length > 1) cancel();
+  }
+  function begin(id, point, touch) {
+    cardGesture?.cancel();
+    returning?.cancel();
+    suppressClick = false;
+    const round = displayedState.round;
+    const ids = new Set(onFelt(displayedState).players[0].hand.map(c => c.id));
+    function sameHand(view) {
+      if (!view || view.round !== round || !["play", "trick"].includes(view.phase)) return false;
+      const hand = onFelt(view).players[0].hand;
+      return hand.length === ids.size && hand.every(c => ids.has(c.id));
+    }
+    if (!sameHand(state) || pendingJoker || (online && !onlineReady()) || document.querySelector("dialog[open]")) return false;
+    const height = node.getBoundingClientRect().height;
+    cardGesture = drag = {id, touch, node, cancel, sameHand, aim,
+      x:point.clientX, y:point.clientY, moved:false, waiting:!node.classList.contains("available"),
+      transform:"translateY(" + node.style.getPropertyValue("--drop") + ")",
+      table:$("seats").getBoundingClientRect(), handTop:$("hand").getBoundingClientRect().top,
+      lift:Math.max(12, Math.min(24, height * .20))};
+    if (drag.waiting) node.classList.add("dragging");
+    window.addEventListener("blur", cancel);
+    window.addEventListener("orientationchange", cancel);
+    document.addEventListener("visibilitychange", cancel);
+    document.addEventListener("touchstart", checkContacts, {capture:true, passive:true});
+    return true;
+  }
+  // A short deliberate lift works even when gripping the bottom of a card.
+  // After taking it clear of the fan, crossing back into the fan cancels it
+  // regardless of where on the original card the finger started.
+  function onTable({clientX:x, clientY:y}) {
+    const {left, right, top} = drag.table;
+    if (y < drag.handTop) drag.clearedHand = true;
+    if (x < left || x > right || y < top || y > drag.y - 8) return false;
+    return drag.clearedHand ? y < drag.handTop : y <= drag.y - drag.lift;
+  }
+  function aim() {
+    $("game").classList.toggle("aiming", !!drag?.overTable && canDropCard(card));
+  }
+  function drawDrag() {
+    drag.frame = null;
+    if (drag.dx === drag.drawnX && drag.dy === drag.drawnY) return;
+    drag.drawnX = drag.dx;
+    drag.drawnY = drag.dy;
+    node.style.setProperty("transform", "translate3d(" + drag.dx + "px," + drag.dy + "px,0) " + drag.transform, "important");
+  }
+  function move(point, final = false) {
+    const dx = point.clientX - drag.x, dy = point.clientY - drag.y;
+    const first = !drag.moved;
+    if (first) {
+      if (dx*dx + dy*dy < 64) return;
+      drag.moved = true;
+      if (!drag.waiting) node.classList.add("dragging");
+    }
+    // Track every crossing back into the fan even on high-rate touchscreens.
+    // Recheck legality on a crossing, a table repaint, and always on release.
+    const over = onTable(point);
+    if (over !== drag.overTable) {
+      drag.overTable = over;
+      aim();
+    }
+    drag.dx = dx;
+    drag.dy = dy;
+    if (first || final) {
+      if (drag.frame != null) cancelAnimationFrame(drag.frame);
+      drawDrag();
+    } else if (drag.frame == null) drag.frame = requestAnimationFrame(drawDrag);
+  }
+  function finish(point, event) {
+    move(point,true);
+    // Let ordinary taps (including the early Joker menu) use the native click.
+    if (!drag.moved && !drag.waiting) { reset(false); return; }
+    if (event.cancelable) event.preventDefault();
+    if (!node.isConnected || (drag.moved && !drag.overTable) || !drag.sameHand(state) || !canDropCard(card)) {
+      cancel();
+      return;
+    }
+    // Measure the card itself, including the off-centre grip and CSS lift,
+    // before cancelling any preceding flight or clearing the drag transform.
+    const release = drag.moved && card.suit !== -1 ? TableMotion.releasePose(node) : null;
+    reset(false);
+    if (playingFrames) stopTableAnimations(false, false, state);
+    choose(card, release);
+  }
+  function movePointer(event) {
+    if (event.pointerId === drag?.id) move(event);
+  }
+  function endPointer(event) {
+    if (event.pointerId === drag?.id) finish(event, event);
+  }
+  function cancelPointer(event) {
+    if (event.pointerId === drag?.id) cancel();
+  }
+  node.onpointerdown = event => {
+    if (!event.isPrimary || event.button !== 0 || node.disabled) return;
+    if (!begin(event.pointerId, event, false)) return;
+    if (event.pointerType !== "touch" && node.setPointerCapture && event.isTrusted) node.setPointerCapture(event.pointerId);
+    window.addEventListener("pointermove", movePointer, true);
+    window.addEventListener("pointerup", endPointer, true);
+    window.addEventListener("pointercancel", cancelPointer, true);
+  };
+  // WebKit can lose pointer capture during a drag. A touch keeps its original
+  // target even outside the button, so follow that contact instead.
+  node.addEventListener("touchstart", event => {
+    if (event.touches.length !== 1) { cardGesture?.cancel(); return; }
+    if (node.disabled) return;
+    const touch = event.changedTouches[0];
+    // Browsers producing both event streams start with pointerdown.
+    begin(touch.identifier, touch, true);
+  }, {passive:true});
+  function contact(event) {
+    if (!drag?.touch) return;
+    const touches = event.changedTouches;
+    for (let i=0; i<touches.length; i++) if (touches[i].identifier === drag.id) return touches[i];
+  }
+  node.addEventListener("touchmove", event => {
+    const point = contact(event);
+    if (!point) return;
+    if (event.touches.length > 1) { cancel(); return; }
+    move(point);
+    if (drag.moved && event.cancelable) event.preventDefault();
+  }, {passive:false});
+  node.addEventListener("touchend", event => {
+    const point = contact(event);
+    if (point) finish(point, event);
+  }, {passive:false});
+  node.addEventListener("touchcancel", cancel);
+}
+function jokerChoices() {
+  const card = pendingJoker;
+  const actions = $("actions");
+  $("decision").dataset.panel = "joker";
+  actions.dataset.kind = "joker";
+  const size = JokerGame.slamSize(state);
+  if (state.turn !== 0) {
+    actions.dataset.call = "early";
+    choice("Ход вне очереди", "Можно сыграть сразу или дождаться хода.");
+    button(actions, "Сверху", () => slamJoker(card, false), "option").dataset.jokerMode = "high";
+  } else if (state.trick.length) {
+    actions.dataset.call = "reply";
+    choice("Ответ джокером", "Масть хода сохраняется");
+    for (const [mode, title] of Object.entries(jokerModes)) {
+      const option = button(actions, title, () => size && mode === "high"
+        ? slamJoker(card, false) : takeAction({type:"play", cardId:card.id, mode}), "option");
+      option.dataset.jokerMode = mode;
+      option.title = "Сыграть джокером " + title.toLowerCase();
+    }
+  } else {
+    actions.dataset.call = "lead";
+    choice("Ход джокером");
+    if (size === 1) {
+      button(actions, "Сверху", () => slamJoker(card, false), "option").dataset.jokerMode = "high";
+    }
+    for (const [mode, title] of Object.entries(jokerModes)) {
+      const row = make("div","suit-row");
+      row.dataset.jokerMode = mode;
+      const label = make("span","joker-label",title);
+      label.append(make("small","",mode === "high" ? "Хочу старшую" : "Масть берёт"));
+      row.append(label);
+      signs.forEach((_, suit) => {
+        const call = jokerDeclaration({mode,suit}, true, state.trump);
+        suitChoice(row, suit, () => takeAction({type:"play", cardId:card.id, mode, suit}), title + " · " + call.instruction);
+      });
+      actions.append(row);
+    }
+  }
+  if (size === 2) {
+    button(actions, "Сверху оба", () => slamJoker(card,true), "option slam-both").dataset.jokerMode = "high";
+  }
+  button(actions,"Вернуться к картам",() => { pendingJoker = null; present(); },"undo");
+}
+function prompts() {
+  menu();
+  const actions = $("actions");
+  actions.dataset.kind = state.phase;
+  const dock = $("dock-actions");
+  const canAdvance = !online || (!online.room.server && online.room.host);
+  if (online && !onlineReady()) {
+    if (online.status === "ready") say("Передаём ход");
+    else say("Связь со столом прервана", online.error || "Ждём восстановления соединения");
+  } else if (pendingJoker && state.turn !== 0) {
+    say("Досрочный ход", "Джокер сверху");
+    jokerChoices();
+  } else if (online && ["bid","trump","play"].includes(state.phase) && state.turn !== 0) {
+    const player = state.players[state.turn];
+    const verbs = {bid:"Заказывает взятки", trump:"Выбирает козырь", play:"Ходит"};
+    const absoluteSeat = (online.room.seat + state.turn) % 4;
+    const absent = online.room.seats[absoluteSeat]?.online === false;
+    say(absent ? "Ходит бот" : verbs[state.phase], player?.name || "");
+    if (absent && online.room.host && !online.room.server) {
+      button(dock, "Заменить ботом", async () => {
+        if (!window.confirm("Заменить игрока «" + player.name + "» ботом до конца партии?")) return;
+        try { await TableRooms.releaseOffline(absoluteSeat); }
+        catch (error) { say("Замена не выполнена", error.message); }
+      });
+    }
+  } else if (pendingJoker) {
+    if (state.trick.length) say(...playPrompt(state));
+    else say("Ваш ход", JokerGame.slamSize(state) ? "Можно сыграть сразу" : "Объявите масть джокера");
+    jokerChoices();
+  } else if (state.phase === "lottery") {
+    say(state.dealer === 0 ? "Первый туз у вас" : "Первый туз — " + state.players[state.dealer].name, "Определён сдающий");
+    if (canAdvance) button(dock,"К раздаче",advance);
+  } else if (state.phase === "reveal") {
+    say(state.trump === null ? "Без козыря" : "Козырь — " + suits[state.trump], "Досдаём ещё по шесть карт");
+    if (canAdvance) button(dock,"Досдать",advance);
+  } else if (state.phase === "trump") {
+    say("Ваш выбор", "Выберите масть или играйте без козыря");
+    $("decision").dataset.panel = "trump";
+    choice("Выберите козырь");
+    signs.forEach((_, suit) => suitChoice(actions, suit, () => takeAction({type:"trump", suit})));
+    if (state.set === 2) button(actions, "Без козыря", () => takeAction({type:"trump", suit:null}), "no-trump");
+  } else if (state.phase === "bid") {
+    const legal = JokerGame.legalBids(state);
+    const forbidden = Array.from({length:state.count + 1}, (_,i) => i).find(i => !legal.includes(i));
+    say("Ваш заказ", "Посмотрите карты в руке");
+    $("decision").dataset.panel = "bid";
+    choice("", state.players[0].name + ", сделайте заказ");
+    $("decision-title").append($("bid-script").content.cloneNode(true));
+    if (forbidden !== undefined) {
+      $("decision-hint").append(" ", make("span","bid-except","(кроме " + (forbidden || "паса") + ")"));
+    }
+    for (let i = 0; i <= state.count; i++) {
+      const b = button(actions,"",() => takeAction({type:"bid", amount:i}),"bid-option");
+      b.dataset.bid = i;
+      GameScoreSheet.ink(b, i || "—", i);
+      b.disabled = !legal.includes(i);
+      b.setAttribute("aria-label", (i ? "Заказ " + i : "Пас") + (b.disabled ? " недоступен" : ""));
+      if (b.disabled) b.append($("bid-forbidden").content.cloneNode(true));
+    }
+  } else if (state.phase === "play") {
+    say(...playPrompt(state));
+  } else if (state.phase === "trick") {
+    say(state.sweep ? sweepResult(state) : state.winner === 0 ? "Вы забираете взятку" : state.players[state.winner].name + " забирает взятку");
+    if (canAdvance && !JokerGame.slamSize(state)) button(dock,state.players[0].hand.length ? "Дальше" : "Посчитать очки",advance);
+  } else if (state.phase === "round") {
+    const pairs = state.format === "pairs";
+    const p = pairs ? TableFormat.teamResults(state)[0] : state.players[0];
+    const next = state.round % 4 === 3 ? "Следующая пулька" : "Следующая раздача";
+    const automatic = online?.room.nextDealAt != null;
+    say(automatic ? next : "Раздача завершена", automatic || canAdvance
+      ? "Взято " + p.won + " из " + p.bid + " заказанных" : "Ждём ведущего");
+    const premium = state.history.at(-1)?.premium;
+    const withBonus = premium?.bonus > 0 && (pairs ? premium.winner % 2 === 0 : premium.winner === 0);
+    const earned = pairs ? p.name + " · очки за сдачу" : "Ваши очки за сдачу";
+    choice("Итоги раздачи", withBonus ? earned + " с премией" : earned);
+    actions.append(make("b","score-delta",scoreText(p.delta)));
+    if (canAdvance && !automatic) button(actions,next,advance,"gold-button");
+  } else if (state.phase === "end") {
+    const host = online?.room.host;
+    const connected = host && online.room.seats.slice(1).some(member => member?.online);
+    say("Партия завершена", !online ? "" : !host ? "Новую партию запускает ведущий"
+      : connected ? "Места и пары сохранятся" : "Ждём возвращения друзей");
+    if (state.format === "pairs") {
+      const teams = TableFormat.teamResults(state);
+      choice(TableFormat.resultTitle(teams), teams.map(team => team.name + " · " + scoreText(team.points) + " очк.").join("  /  "));
+    } else {
+      const best = Math.max(...state.players.map(p => p.points));
+      const leaders = state.players.filter(player => player.points === best);
+      choice(leaders.length > 1 ? "Ничья" : leaders[0] === state.players[0] ? "Вы победили" : "Победитель — " + leaders[0].name, leaders.map(player => player.name).join(", ") + " · " + best + " очков");
+    }
+    if (host) {
+      const revision = online.room.gameRevision;
+      const again = button(actions,"Сыграть ещё раз",async () => {
+        if (playingFrames || !onlineReady() || state.phase !== "end" || online.room.gameRevision !== revision) return;
+        again.disabled = true;
+        try { await TableRooms.rematch(revision); }
+        catch (error) {
+          if (online?.room.gameRevision === revision) {
+            again.disabled = false;
+            say("Не удалось начать партию",error.message);
+          }
+        }
+      },"gold-button");
+      again.id = "rematch";
+      again.insertAdjacentHTML("afterbegin",'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8.25 8.25 0 1 1 1.6 7M4 4v6h6"/></svg>');
+      again.disabled = !connected;
+    }
+    button(actions,"Лист счёта",() => openDialog("sheet"),"option");
+    button(actions,online ? host && !online.room.server ? "Закрыть стол" : "Выйти" : "В лобби",leaveTable,online ? "option" : "gold-button");
+  }
+  offerSlam(state);
+}
+function setupSeats() {
+  state.players.forEach((_, i) => {
+    const seat = make("div","seat");
+    seat.dataset.seat = i;
+    seat.dataset.player = i;
+    const profile = make("div","identity");
+    profile.dataset.team = i % 2;
+    const avatar = make("div","avatar");
+    const crop = make("span","portrait-crop");
+    const img = make("img"); img.alt = ""; crop.append(img); avatar.append(crop);
+    avatar.append($("turn-light").content.cloneNode(true));
+    const arc = avatar.querySelector(".turn-arc");
+    const offline = make("span","offline-label","Офлайн");
+    offline.title = "До возвращения игрока за него ходит бот";
+    offline.hidden = true;
+    avatar.append(offline);
+    const premium = button(avatar, "✦", () => openDialog("sheet"), "premium-chip");
+    premium.hidden = true;
+    premium.setAttribute("aria-haspopup", "dialog");
+    const plaque = make("div","plaque");
+    const stat = make("small");
+    const nameLabel = make("strong");
+    plaque.append(nameLabel,stat);
+    profile.append(avatar,plaque);
+    const dealer = make("span","dealer-chip","D");
+    dealer.title = "Сдающий"; dealer.setAttribute("aria-label","Сдающий");
+    profile.append(dealer);
+    const hiddenHand = make("div","back-fan");
+    if (i !== 0) hiddenHand.setAttribute("data-hand-source","");
+    hiddenHand.setAttribute("aria-hidden","true");
+    for (let j = 0; j < 5; j++) hiddenHand.append(TableCards.back());
+    if (i !== 0) profile.append(hiddenHand);
+    const slot = make("div","slot");
+    const bubble = make("span","bubble");
+    const call = make("span","joker-call");
+    const modeLabel = make("b");
+    const suitLabel = make("span");
+    call.hidden = true;
+    call.append(modeLabel,suitLabel);
+    profile.append(call);
+    seat.append(profile,slot,bubble);
+    $("seats").append(seat);
+    seatViews.push({seat,profile,arc,offline,nameLabel,stat,slot,bubble,dealer,premium,hiddenHand,call,modeLabel,suitLabel});
+  });
+}
+function showCard(slot, card, faceDown = false) {
+  const current = slot.firstElementChild;
+  if (!card) {
+    if (current) slot.replaceChildren();
+    return;
+  }
+  if (slot.childElementCount === 1 && current?.dataset.cardId === card.id && !current.classList.contains("lottery-card") &&
+      current.classList.contains("card-back") === faceDown) return;
+  const next = faceDown ? TableCards.back() : face(card);
+  if (faceDown) {
+    next.dataset.cardId = card.id;
+    next.setAttribute("aria-label", cardLabel(card) + " рубашкой вверх");
+  }
+  slot.replaceChildren(next);
+}
+function showSweep(slot, cards) {
+  if (slot.childElementCount === 2 && cards.every((c,i) => slot.children[i].dataset.cardId === c.id)) return;
+  slot.replaceChildren(...cards.map(card => face(card)));
+}
+function showLotteryPile(slot, draws, player, tablePosition) {
+  let depth = 0;
+  draws.forEach(({seat, card}, order) => {
+    if (seat !== player) return;
+    const previous = slot.children[depth];
+    if (previous?.dataset.cardId !== card.id || previous.style.zIndex !== String(order + 1) ||
+        !previous.classList.contains("lottery-card")) {
+      const dealt = face(card);
+      dealt.classList.add("lottery-card");
+      dealt.style.zIndex = String(order + 1);
+      dealt.style.setProperty("--pile-depth", depth);
+      dealt.style.setProperty("--pile-angle", TableMotion.landingAngle(card, tablePosition) + "deg");
+      if (previous) previous.replaceWith(dealt);
+      else slot.append(dealt);
+    }
+    depth++;
+  });
+  while (slot.childElementCount > depth) slot.lastElementChild.remove();
+}
+function paintOrders(view) {
+  const completed = view.history.filter(deal => deal.set === view.set);
+  const remaining = view.count - view.players.reduce((sum, p) => sum + p.won, 0);
+  view.players.forEach((player, seat) => {
+    const marker = seatViews[seat].premium;
+    const missed = player.bid !== null && (player.won > player.bid || player.won + remaining < player.bid);
+    setHidden(marker,!completed.length || completed.length === 4 || missed || completed.some(deal => {
+      const {bid, won} = deal.players[seat];
+      return bid !== won;
+    }));
+    if (!marker.hidden) {
+      setAttr(marker,"title",player.name + " идёт на премию · точных заказов " + completed.length + " из 4");
+      setAttr(marker,"aria-label", marker.title + ". Открыть лист счёта");
+    }
+  });
+  const balance = $("bid-balance");
+  setHidden(balance,view.phase === "end" || view.players.some(p => p.bid === null));
+  if (balance.hidden) return;
+  const ordered = view.players.reduce((sum, p) => sum + p.bid, 0);
+  const difference = ordered - view.count;
+  const label = difference > 0 ? "Отнимается " + difference
+    : difference < 0 ? "Пихается " + (-difference)
+    : "Поровну · заказано " + ordered + " из " + view.count;
+  setAttr(balance,"title","Заказано " + ordered + " · в сдаче " + view.count);
+  if (balance.textContent !== label) balance.textContent = label;
+}
+function seatOrderStats(stat, bid, won) {
+  const result = won < bid ? "under" : won === bid ? "exact" : "over";
+  if (!stat.classList.contains("order-stats")) {
+    const ordered = make("span","","Заказ: ");
+    const taken = make("span","","Взято: ");
+    ordered.append(make("b","stat-bid"));
+    taken.append(make("b","stat-won"));
+    stat.replaceChildren(ordered," ",taken);
+    stat.classList.add("order-stats");
+  }
+  const ordered = stat.firstElementChild.lastElementChild;
+  const taken = stat.lastElementChild.lastElementChild;
+  if (ordered.textContent !== String(bid)) ordered.textContent = bid;
+  if (taken.textContent !== String(won)) taken.textContent = won;
+  if (taken.dataset.result !== result) taken.dataset.result = result;
+}
+function paintSeats(view, event) {
+  const lottery = view.phase === "lottery";
+  showLotteryPile($("lottery-table"), lottery ? view.lottery : [], null, 0);
+  const resolved = view.phase === "trick" || view.phase === "round" || view.phase === "end";
+  // Drawing cards and announcing a trick winner are not player decisions.
+  const turn = event ? (["bidThinking","bid","play"].includes(event.type) ? event.seat : null)
+    : ["trump","bid","play"].includes(view.phase) ? view.turn : null;
+  JokerGame.seatOrder(view).forEach((i, tablePosition) => {
+    const p = view.players[i];
+    const {seat,stat,slot,bubble,dealer,hiddenHand,call,modeLabel,suitLabel} = seatViews[i];
+    if (seat.dataset.seat !== String(tablePosition)) seat.dataset.seat = tablePosition;
+    setHidden(dealer,view.dealer !== i);
+    const active = !resolved && turn === i;
+    seat.classList.toggle("active", active);
+    if (active) setAttr(seat,"aria-current","true");
+    else seat.removeAttribute("aria-current");
+    seat.classList.toggle("winner", resolved && view.winner === i || lottery && view.dealer === i);
+    const count = p.hand.length;
+    stat.toggleAttribute("data-deal-count",p.bid === null && !lottery);
+    if (lottery || p.bid === null) {
+      stat.classList.toggle("order-stats",false);
+      setText(stat,lottery ? (view.dealer === i ? "Сдающий" : "За столом") : countText(count));
+    } else seatOrderStats(stat,p.bid,p.won);
+    setAttr(stat,"title",p.bid === null ? "" : "Взято " + p.won + " · заказано " + p.bid);
+    setHidden(hiddenHand,lottery || !count);
+    const fanCount = Math.min(5,count);
+    if (seatViews[i].fanCount !== fanCount) {
+      seatViews[i].fanCount = fanCount;
+      for (let j=0; j<hiddenHand.children.length; j++) setHidden(hiddenHand.children[j],j >= fanCount);
+    }
+    const position = view.trick.findIndex(v => v.seat === i);
+    const entry = view.trick[position];
+    const pair = view.sweep?.seat === i && view.phase === "trick";
+    const under = !lottery && entry?.card.suit === -1 && entry.mode === "low";
+    if (entry) slot.style.setProperty("--landing-angle", TableMotion.landingAngle(entry.card, tablePosition) + "deg");
+    // A card pushed underneath becomes the new bottom. Awarding the trick
+    // highlights its winner without physically lifting their card through the pile.
+    slot.style.zIndex = lottery ? "auto" : pair ? "10" : String(under ? 4 - position : 5 + position);
+    slot.classList.toggle("sweep-pair", pair);
+    slot.classList.toggle("tucked", under);
+    slot.classList.toggle("lottery-pile", lottery);
+    if (lottery) showLotteryPile(slot, view.lottery, i, tablePosition);
+    else if (pair) showSweep(slot, view.sweep.cards);
+    else showCard(slot,view.phase === "round" || view.phase === "end" ? null : entry?.card,under);
+    slot.classList.toggle("winning", lottery ? view.dealer === i : view.phase === "trick" && view.winner === i && !!entry);
+    let text = "";
+    if (event?.type === "bid" && turn === i) text = event.bid ? "Беру " + event.bid : "Пас";
+    setHidden(call,!(entry?.card.suit === -1 && !lottery && ["play","trick"].includes(view.phase)));
+    if (!call.hidden) {
+      const leading = !pair && position === 0;
+      const declaration = jokerDeclaration(entry, leading, view.trump);
+      setAttr(call,"data-mode",entry.mode);
+      setAttr(call,"data-leading",String(leading));
+      const label = pair ? "Сверху оба" : leading ? declaration.mode : "Джокер " + declaration.mode.toLowerCase();
+      if (modeLabel.textContent !== label) modeLabel.textContent = label;
+      setHidden(suitLabel,!leading);
+      if (suitLabel.textContent !== declaration.instruction) suitLabel.textContent = declaration.instruction;
+      setAttr(call,"title",p.name + " · " + label + (leading ? " · " + declaration.instruction : " без объявления масти"));
+    }
+    setText(bubble,text);
+    setHidden(bubble,!text);
+  });
+}
+// Sort only the visible fan. Bots and previously saved deals keep their own card order.
+function orderedHand(hand, trump) {
+  const groups = new Map();
+  for (const card of hand) {
+    if (!groups.has(card.suit)) groups.set(card.suit, []);
+    groups.get(card.suit).push(card);
+  }
+  for (const group of groups.values()) group.sort((a, b) => b.rank - a.rank);
+  const priority = suit => suit === -1 ? 2 : suit === trump ? 1 : 0;
+  return [...groups.values()].sort((a, b) => {
+    const first = priority(b[0].suit) - priority(a[0].suit);
+    if (first) return first;
+    if (a[0].rank !== b[0].rank) return b[0].rank - a[0].rank;
+    if (a.length !== b.length) return b.length - a.length;
+    for (let i = 1; i < a.length; i++) {
+      if (a[i].rank !== b[i].rank) return b[i].rank - a[i].rank;
+    }
+    return a[0].suit - b[0].suit;
+  }).flat();
+}
+// Once all cards are dealt, removing a high card must not move its suit.
+// Keep only the original IDs locally. Rebuild them from our own public plays
+// if the first view comes from a save or a room joined halfway through a deal.
+function cardsInDealOrder(view) {
+  const hand = view.players[0].hand;
+  if (!hand.length) return [];
+  if (hand.length < view.count && !["play", "trick"].includes(view.phase)) {
+    return orderedHand(hand, view.trump);
+  }
+  const remaining = new Map(hand.map(card => [card.id, card]));
+  if (dealFan?.round !== view.round || dealFan.trump !== view.trump ||
+      hand.some(card => !dealFan.ids.includes(card.id))) {
+    const original = new Map(remaining);
+    if (hand.length < view.count) {
+      const addPlay = entry => {
+        if (entry.seat === 0) original.set(entry.card.id, entry.card);
+      };
+      for (const trick of view.roundTricks || []) trick.cards.forEach(addPlay);
+      view.trick.forEach(addPlay);
+    }
+    dealFan = {round:view.round, trump:view.trump,
+      ids:orderedHand(original.values(), view.trump).map(card => card.id)};
+  }
+  return dealFan.ids.map(id => remaining.get(id)).filter(Boolean);
+}
+function paintHand(view, visible = view) {
+  const cards = cardsInDealOrder(visible);
+  const hand = $("hand");
+  if (cardGesture && (pendingJoker || !cardGesture.sameHand(view) || !cardGesture.sameHand(state))) cardGesture.cancel();
+  const isPlay = view.phase === "play" && !playingFrames && view.turn === 0 && (!online || onlineReady());
+  const mayHold = !isPlay && !pendingJoker && (!online || onlineReady()) && ["play","trick"].includes(view.phase);
+  const legal = isPlay ? new Set(JokerGame.legalCards(view).map(card => card.id)) : new Set();
+  if (!playingFrames && view.phase === "play" && (!online || onlineReady()) && JokerGame.slamSize(view)) {
+    for (const card of cards) legal.add(card.id);
+  }
+  for (const [id,node] of handViews) {
+    if (!cards.some(c => c.id === id)) { node.remove(); handViews.delete(id); }
+  }
+  cards.forEach((card, i) => {
+    let node = handViews.get(card.id);
+    if (!node) {
+      node = face(card,true);
+      bindCard(node,card);
+      handViews.set(card.id,node);
+    }
+    if (hand.children[i] !== node) hand.insertBefore(node,hand.children[i] || null);
+    const pos = i - (cards.length - 1) / 2;
+    if (fanPositions.get(node) !== pos) {
+      fanPositions.set(node,pos);
+      node.style.setProperty("--tilt", (pos * .9) + "deg");
+      node.style.setProperty("--drop", (.24 * pos * pos) + "px");
+    }
+    // Native disabled buttons swallow touchstart on iOS. Only playable cards
+    // are click/keyboard actions. A held card must still receive its release
+    // even if an opponent's lead has since made it illegal.
+    const available = legal.has(card.id) && !pendingJoker;
+    node.toggleAttribute("disabled",!available && !mayHold && cardGesture?.node !== node);
+    setAttr(node,"tabindex",available ? "0" : "-1");
+    setAttr(node,"aria-disabled", String(!available));
+    node.classList.toggle("available", available);
+    node.classList.toggle("preparable", mayHold && !available);
+    node.classList.toggle("illegal",isPlay && !legal.has(card.id));
+    node.classList.toggle("selected", pendingJoker?.id === card.id);
+  });
+  hand.style.setProperty("--intervals", String(Math.max(1,cards.length - 1)));
+  setText($("hand-count"),countText(cards.length));
+  cardGesture?.aim();
+}
+function paint(view, event) {
+  displayedState = view;
+  TableFormat.paint(view);
+  const lottery = view.phase === "lottery";
+  setAttr($("game"),"data-phase",view.phase);
+  setText($("round"),lottery ? "Жеребьёвка" : sets[view.set - 1]);
+  setText($("set-number"),lottery ? "Начало партии" : "Пулька " + view.set + " / 5");
+  setText($("round-count"),lottery ? "Первый туз сдаёт" : "Сдача " + (view.round % 4 + 1) + " / 4");
+  const suitKnown = Number.isInteger(view.trump);
+  // The hand grows past three only after the second set's choice is final.
+  // In that second pass a null suit is an explicit no-trump declaration.
+  const beforeChoice = view.phase === "trump" || (view.phase === "dealing" &&
+    (view.set !== 2 || view.players.every(p => p.hand.length <= 3)));
+  const awaiting = !suitKnown && !view.indicator && view.set <= 3 && beforeChoice;
+  const hud = $("trump-hud");
+  setHidden(hud,lottery);
+  setAttr(hud,"data-suit",suitKnown ? String(view.trump) : "");
+  const trumpName = suitKnown ? TableSuits.names[view.trump] : awaiting
+    ? (view.set === 2 ? "Выбор козыря" : "Ждём козырь") : "Без козыря";
+  if ($("trump-name").textContent !== trumpName) $("trump-name").textContent = trumpName;
+  const mark = suitKnown ? TableSuits.signs[view.trump] : "";
+  if ($("trump-mark").textContent !== mark) $("trump-mark").textContent = mark;
+  const openCard = view.phase === "reveal" ? view.indicator : null;
+  showCard($("indicator"),openCard);
+  setHidden($("indicator"),!openCard);
+  setHidden($("player-hand"),lottery);
+  $("last-open").toggleAttribute("disabled",!view.lastTrick);
+  setText($("sheet-total"),String(view.players[0].points).replace("-", "−"));
+  setAttr($("sheet-open"),"aria-label", view.format === "pairs" ? "Открыть лист счёта пар и игроков" : "Лист счёта. У вас " + view.players[0].points + " очков");
+  document.querySelector("[data-deck]").classList.toggle("empty", !lottery && !view.remaining.length);
+  paintOrders(view);
+  if ($("sheet").open) scoreSheet();
+  const visible = onFelt(view);
+  paintSeats(visible,event);
+  paintHand(view,visible);
+}
+function hideTurnClock() {
+  clearTimeout(clockTick);
+  $("turn-clock").hidden=true;
+  if (timedSeat) {
+    timedSeat.arc.setAttribute("stroke-dashoffset","0");
+    delete timedSeat.seat.dataset.urgency;
+    timedSeat = null;
+  }
+}
+function paintTurnClock() {
+  hideTurnClock();
+  const nextDeal=state?.phase==="round" && online?.room.nextDealAt!=null;
+  const clock=nextDeal ? {until:online.room.nextDealAt} : online?.room.turnClock;
+  if (!clock || online.status!=="ready" || playingFrames || $("game").hidden || online.room.paused) return;
+  if (!nextDeal && (clock.offline || online.room.seats[clock.seat]?.online === false)) return;
+  if (clock.until!=null && !clock.waiting) {
+    const node=$("turn-clock");
+    node.title=nextDeal ? "До начала следующей раздачи" : "Осталось до автоматического хода Новичка";
+    node.hidden=false;
+    // The room clock uses absolute seats. The view and the avatar array are
+    // already rotated to this viewer, even for the guest opposite the host.
+    if (!nextDeal && state.humanSeats.includes(state.turn) &&
+        clock.revision === online.room.gameRevision &&
+        clock.seat === (state.turn + online.room.seat) % 4) {
+      timedSeat = seatViews[state.turn];
+    }
+    const duration = clock.durationMs || window.TableRooms?.turnLength || 15000;
+    // Repainting, reconnecting or another player's early joker can change
+    // the revision without changing this decision. Warn the local player once.
+    const decision = timedSeat && state.turn === 0 && !online.room.spectator ?
+      [online.room.code, online.room.matchNumber, clock.seat, state.round, state.phase, state.roundTricks.length].join("/") : null;
+    let lastSeconds;
+    function tick() {
+      const left = Math.max(0, clock.until - Date.now());
+      const remaining = nextDeal ? left : Math.min(duration, left);
+      const seconds = Math.ceil(remaining / 1000);
+      if (lastSeconds !== seconds) {
+        lastSeconds = seconds;
+        node.textContent = seconds + " с";
+        node.setAttribute("aria-label",node.title+" "+seconds+" с");
+        if (timedSeat) setAttr(timedSeat.seat,"data-urgency",seconds <= 3 ? "urgent" : seconds <= 5 ? "soon" : "calm");
+        if (seconds === 5 && decision && decision !== warnedDecision && onlineReady() &&
+            !document.hidden && navigator.onLine !== false) {
+          warnedDecision = decision;
+          TableFeedback.turnWarning();
+        }
+      }
+      if (timedSeat) {
+        const spent = Math.max(0, 1 - remaining / duration);
+        timedSeat.arc.setAttribute("stroke-dashoffset", String(Math.round(spent * 1000) / 10));
+      }
+      if (remaining > 0) {
+        const nextSecond = (remaining - 1) % 1000 + 1;
+        const interval = timedSeat && !document.hidden ? (TableMotionPrefs.reduced() ? 100 : 50) : 1000;
+        clockTick = setTimeout(tick, Math.min(interval, nextSecond));
+      }
+    }
+    tick();
+  }
+  if (clock.waiting && onlineReady()) window.TableRooms?.presentTurn?.(online.room.gameRevision);
+}
+function present() {
+  paint(state);
+  prompts();
+  scheduleAdvance();
+  paintTurnClock();
+}
+function stopTableAnimations(keepIntro = false, discardQueue = true, nextView = null) {
+  if (cardGesture && !cardGesture.sameHand(nextView)) cardGesture.cancel();
+  generation++;
+  if (discardQueue) deferredRoomUpdates.length = 0;
+  clearTimeout(advanceTimer);
+  TableMotion.cancel();
+  if (!keepIntro) TableFormat.cancelIntro();
+  playingFrames = false;
+}
+function receiveOnline(update) {
+  if (update.room?.spectator) return;
+  if (!update.room?.started) {
+    if (online) {
+      online = null;
+      onlineRequest = null;
+      state = soloBeforeRoom;
+      soloBeforeRoom = null;
+      displayedState = null;
+      for (const id of ["rules","set-details","sheet-export","sheet","last-dialog"]) {
+        if ($(id)?.open) $(id).close();
+      }
+      lobby();
+    }
+    return;
+  }
+  if (!update.view && !online) return;
+  if ((update.events?.length || playingFrames) && !document.hidden) {
+    window.TableRooms?.presentingTurn?.(update.room.gameRevision);
+  }
+  const first = !online || online.room.code !== update.room.code || online.room.seat !== update.room.seat;
+  const previous = first ? null : state;
+  const rematch = !first && update.view && (update.room.matchNumber !== online.room.matchNumber ||
+    (previous.phase === "end" && update.view.phase !== "end"));
+  const changed = first || rematch || update.room.gameRevision !== online.room.gameRevision;
+  const rosterChanged = !first && update.view && update.view.players.some((player, seat) =>
+    player.name !== previous.players[seat].name || player.avatar !== previous.players[seat].avatar ||
+    update.view.humanSeats.includes(seat) !== previous.humanSeats.includes(seat));
+  if (playingFrames && !first && !document.hidden && update.status === "ready" &&
+      update.view && (changed || rosterChanged || deferredRoomUpdates.length)) {
+    deferredRoomUpdates.push(update);
+    return;
+  }
+  if (!online) soloBeforeRoom = state;
+  // The host announces a turn and starts its clock separately. Do not
+  // rebuild the bid dialog (or disturb a held card) for just the clock.
+  const clockOnly = !changed && !rosterChanged && state === update.view &&
+    update.status === "ready" && online.status === "ready" &&
+    !update.pending && !online.pending && !onlineRequest && !playingFrames &&
+    !!update.room.turnClock && !update.events?.length &&
+    (state.turn === 0 || update.room.seats.every((seat,i) => seat?.online === online.room.seats[i]?.online));
+  online = update;
+  if (!first && !rematch) paintPresence(online.room);
+  if (clockOnly) { paintTurnClock(); return; }
+  if ((!changed && !rosterChanged) || !update.view) {
+    if (online.status !== "ready") {
+      stopTableAnimations();
+      pendingJoker = null;
+    }
+    if (!playingFrames) present();
+    return;
+  }
+  stopTableAnimations(!first && !rematch && previous.set === update.view.set, first || document.hidden,
+    !first && !rematch && !document.hidden && update.status === "ready" ? update.view : null);
+  pendingJoker = null;
+  state = update.view;
+  if (rematch) {
+    onlineRequest = null;
+    hideTurnClock();
+    // Keep an already rendered PNG available while the new deal starts.
+    for (const id of ["set-details","sheet","last-dialog"]) if ($(id).open) $(id).close();
+  }
+  if (first || rematch) {
+    enterGame();
+    if (!update.events?.length) paint(state);
+  } else if (rosterChanged) showRoster(state);
+  const collectSeat = changed && !rematch && previous?.phase === "trick" ? previous.winner : null;
+  if (update.events?.length || Number.isInteger(collectSeat) || TableFormat.activeIntro) {
+    animateTable(update.events || [], collectSeat, null, online.room.host && !online.room.server ? onlineRequest?.release : null);
+  } else present();
+}
+function scoreSheet() {
+  const view = displayedState || state;
+  const names = view.players.map(player => player.name);
+  const p = view.players;
+  const premium = view.history.at(-1)?.round === view.round ? view.history.at(-1).premium : null;
+  $("sheet-round").textContent = "Пулька " + view.set + " из 5 · сдача " + (view.round % 4 + 1) + " из 4";
+  const contenders = GameScoreSheet.columnOrder(view).filter(seat => !seatViews[seat].premium.hidden);
+  $("sheet-contenders").hidden = !contenders.length;
+  $("sheet-contenders").textContent = "✦ На премию · " + contenders.map(seat => names[seat]).join(", ");
+  $("results").replaceChildren(...GameScoreSheet.columnOrder(view).map(i => {
+    const player = p[i];
+    const tr = make("tr");
+    [names[i], player.bid ?? "—", player.won].forEach(value => tr.append(make("td","",value)));
+    const earned = tr.insertCell();
+    if (["round","end"].includes(view.phase)) {
+      GameScoreSheet.writeScore(earned, player, names[i], scoreText(player.delta), {
+        bonus: premium?.winner === i ? premium.bonus : undefined
+      });
+    } else earned.textContent = "—";
+    tr.append(make("td","",player.points));
+    return tr;
+  }));
+  GameScoreSheet.render($("history"), view, names, sets);
+}
+function lastTrick() {
+  const view = displayedState || state;
+  const last = view.lastTrick;
+  if (!last) return;
+  const lastTrump = last.round === view.round ? view.trump : view.history.find(deal => deal.round === last.round)?.trump;
+  $("last-cards").replaceChildren(...last.cards.map((entry, position) => {
+    const {card, seat, mode} = entry;
+    const column = make("div",seat === last.winner ? "last winning" : "last");
+    column.append(face(card),make("b","",view.players[seat].name));
+    if (mode) {
+      const call = jokerDeclaration(entry, position === 0, lastTrump);
+      column.append(make("small","last-call",call.mode + " · " + call.instruction));
+    }
+    return column;
+  }));
+  $("last-winner").textContent = last.winner === 0 ? "Вы взяли взятку" : "Взятку взял " + view.players[last.winner].name;
+  let note = $("last-declaration");
+  if (!note) {
+    note = make("p","last-declaration");
+    note.id = "last-declaration";
+    $("last-winner").before(note);
+  }
+  const lead = last.cards[0];
+  const responseJoker = last.cards.slice(1).some(entry => entry.card.suit === -1);
+  const notes = [];
+  if (lead.card.suit === -1) {
+    const requirement = lead.mode === "high" ? "старшей картой этой масти" : "любой картой этой масти";
+    notes.push("При наличии масти «" + namedSuit(lead.suit) + "» игрок отвечал " + requirement + " или джокером.");
+  }
+  if (responseJoker) notes.push("Джокер, сыгранный в ответ, сохранил масть хода.");
+  note.hidden = !notes.length;
+  note.textContent = notes.join(" ");
+}
+function openDialog(id) {
+  cardGesture?.cancel();
+  clearTimeout(advanceTimer);
+  if (id === "rules") {
+    const activeMatch = $("game").hidden ? null : state;
+    menuPage("main");
+    $("resume-game").textContent = activeMatch ? "Вернуться в игру" : "Готово";
+    $("menu-online").hidden = !activeMatch || !online || activeMatch.phase === "end";
+    $("rules-bots").textContent = activeMatch
+      ? "Сложность ботов в этой партии — «" + difficultyNames[activeMatch.difficulty ?? "amateur"] + "»."
+      : "Уровень ботов выбирают в настройках стола до начала партии.";
+    document.querySelector("[data-elephant-reward]").textContent = JokerGame.elephantReward(activeMatch);
+    $("rules-penalty").textContent = activeMatch
+      ? TableOptions.penaltyNote(activeMatch.penalty)
+      : "Размер штрафа выбирают в настройках стола до начала партии.";
+    $("rules-pairs").textContent = activeMatch?.format === "pairs" ?
+      "Составы в этой партии — " + TableFormat.teamResults(activeMatch).map(team => team.name).join(" и ") + ". " : "";
+  }
+  if (id === "sheet") scoreSheet();
+  if (id === "last-dialog") lastTrick();
+  $(id).showModal();
+  if (online) scheduleAdvance();
+  if (id === "sheet") GameScoreSheet.scrollToSet(displayedState || state);
+}
+$("player-nick").value = savedPlayerName();
+for (const input of [$("player-nick"), $("room-nick")]) {
+  input.addEventListener("input", () => {
+    const other = input === $("player-nick") ? $("room-nick") : $("player-nick");
+    other.value = input.value;
+    other.setCustomValidity("");
+    input.setCustomValidity("");
+  });
+}
+$("player-nick").addEventListener("keydown", event => {
+  if (event.key === "Enter" && !event.isComposing) $("start").click();
+});
+$("start").onclick = () => {
+  if (!confirmPlayerName($("player-nick"))) return;
+  if (state && state.phase !== "end") openDialog("restart-dialog");
+  else start();
+};
+$("confirm").onclick = () => { $("restart-dialog").close(); start(); };
+$("continue").onclick = () => {
+  const solo = !!state && state.phase !== "end";
+  const room = window.TableRoomUI?.resumeTarget?.(solo);
+  if (room) window.TableRoomUI.resumeSaved(room.code);
+  else if (solo) { enterGame(); present(); }
+};
+// Keep the same modal open between sections. Closing a modal resumes solo play.
+function menuPage(page) {
+  const menu = $("rules");
+  const previous = menu.dataset.page;
+  const link = name => menu.querySelector('[data-menu-target="' + name + '"]');
+  menu.dataset.page = page;
+  for (const section of menu.querySelectorAll("[data-menu-page]")) {
+    section.hidden = section.dataset.menuPage !== page;
+  }
+  $("menu-back").hidden = page === "main";
+  $("rules-title").textContent = page === "main" ? "Меню игры" : link(page).textContent.trim();
+  menu.scrollTop = 0;
+  if (menu.open) {
+    const focus = page === "main" ? link(previous) : $("rules-title");
+    focus?.focus({preventScroll:true});
+  }
+}
+for (const tab of $("rules").querySelectorAll("[data-menu-target]")) {
+  tab.onclick = () => menuPage(tab.dataset.menuTarget);
+}
+$("menu-back").onclick = () => menuPage("main");
+$("rules").addEventListener("cancel", event => {
+  if ($("rules").dataset.page !== "main") {
+    event.preventDefault();
+    menuPage("main");
+  }
+});
+$("restart").onclick = () => {
+  $("rules").close();
+  leaveTable();
+};
+$("rules-open").onclick = () => openDialog("rules");
+$("set-help").onclick = () => TableFormat.showDetails(displayedState || state);
+function updateTableSettings() {
+  const pairs = document.querySelector('input[name="format"][value="pairs"]').checked;
+  const penalty = Number(document.querySelector('input[name="penalty"]:checked').value);
+  const difficulty = document.querySelector('input[name="difficulty"]:checked').value;
+  $("pair-help").hidden = !pairs;
+  const base = JokerGame.penaltyForSet(penalty, 1);
+  const amounts = base === penalty ? "−" + base : "−" + base + "/−" + penalty;
+  $("settings-summary").textContent = (pairs ? "Пара на пару" : "Каждый за себя") + " · Штанга " + amounts + " · " + difficultyNames[difficulty];
+}
+function bindDifficulty() {
+  const key = "iron-joker.bot-difficulty";
+  const controls = document.querySelectorAll('input[name="difficulty"], input[name="room-difficulty"]');
+  function apply(value) {
+    for (const control of controls) control.checked = control.value === value;
+    $("difficulty-hint").textContent = $("room-difficulty-hint").textContent = difficultyHints[value];
+    updateTableSettings();
+  }
+  let initial = state?.difficulty;
+  try { initial = localStorage.getItem(key) ?? initial; } catch {}
+  apply(Object.hasOwn(difficultyNames, initial) ? initial : "amateur");
+  for (const control of controls) {
+    control.addEventListener("change", () => {
+      apply(control.value);
+      try { localStorage.setItem(key, control.value); } catch {}
+    });
+  }
+}
+function bindCardHints() {
+  const key = "iron-joker.card-hints";
+  const toggles = document.querySelectorAll("input[data-card-hints]");
+  function apply(enabled) {
+    $("hand").classList.toggle("show-card-hints", enabled);
+    toggles.forEach(input => { input.checked = enabled; });
+  }
+  let enabled = false;
+  try { enabled = localStorage.getItem(key) === "1"; } catch {}
+  apply(enabled);
+  for (const input of toggles) {
+    input.addEventListener("change", () => {
+      apply(input.checked);
+      try { localStorage.setItem(key, input.checked ? "1" : "0"); } catch {}
+    });
+  }
+}
+bindCardHints();
+function bindTableSettings() {
+  const details = $("table-settings");
+  const summary = details.querySelector("summary");
+  const panel = details.querySelector(".settings-reveal");
+  const arrow = summary.querySelector("svg");
+  let frame = 0;
+  let progress;
+  let opening;
+
+  function draw(value) {
+    progress = value;
+    panel.style.gridTemplateRows = "minmax(0," + value + "fr)";
+    arrow.style.transform = "rotate(" + value * 180 + "deg)";
+  }
+  function finish() {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    details.open = opening;
+    details.classList.remove("is-sliding");
+    panel.style.removeProperty("grid-template-rows");
+    panel.inert = false;
+    arrow.style.removeProperty("transform");
+    summary.removeAttribute("aria-expanded");
+  }
+  summary.addEventListener("click", event => {
+    if (event.defaultPrevented) return;
+    if (!frame && TableMotionPrefs.reduced()) return;
+    event.preventDefault();
+    const from = frame ? progress : Number(details.open);
+    opening = frame ? !opening : !details.open;
+    cancelAnimationFrame(frame);
+    const to = Number(opening);
+    if (from === to || TableMotionPrefs.reduced()) { finish(); return; }
+    details.classList.add("is-sliding");
+    details.open = true;
+    panel.inert = !opening;
+    summary.setAttribute("aria-expanded", String(opening));
+    draw(from);
+    const start = performance.now();
+    const duration = 320 * Math.sqrt(Math.abs(to - from));
+    function tick(now) {
+      const t = Math.max(0, Math.min(1, (now - start) / duration));
+      draw(from + (to - from) * t * t * (3 - 2 * t));
+      if (t < 1) frame = requestAnimationFrame(tick);
+      else finish();
+    }
+    frame = requestAnimationFrame(tick);
+  });
+  window.addEventListener("tablemotionchange", () => { if (frame && TableMotionPrefs.reduced()) finish(); });
+  window.addEventListener("pagehide", () => { if (frame) finish(); });
+  details.addEventListener("change", updateTableSettings);
+}
+bindTableSettings();
+$("sheet-open").onclick = () => openDialog("sheet");
+$("last-open").onclick = () => openDialog("last-dialog");
+document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => b.closest("dialog").close());
+document.querySelectorAll("dialog").forEach(d => {
+  d.addEventListener("close",scheduleAdvance);
+  d.addEventListener("click", e => {
+    if (e.target !== d) return;
+    const r = d.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close();
+  });
+});
+document.addEventListener("visibilitychange",scheduleAdvance);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && online && !playingFrames) paintTurnClock();
+});
+$("lobby-deck").append(
+  TableCards.back(),
+  face({id:"lobby-king", suit:0, rank:13}),
+  face({id:"lobby-joker", suit:-1, rank:15})
+);
+document.querySelector("[data-deck]").append(TableCards.back());
+state = readSave();
+TableOptions.init(state);
+if (state) {
+  document.querySelector('input[name="format"][value="' + state.format + '"]').checked = true;
+}
+bindDifficulty();
+lobby();
+if (typeof TableRooms !== "undefined") TableRooms.on(receiveOnline);
+window.addEventListener("pagehide", () => stopTableAnimations());
+window.addEventListener("pageshow", event => {
+  if (!event.persisted) return;
+  for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
+  lobby();
+});
+

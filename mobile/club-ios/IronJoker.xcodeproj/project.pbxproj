@@ -1,0 +1,246 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+		AA0000000000000000000001 = {
+			isa = PBXProject;
+			attributes = { LastUpgradeCheck = 1600; BuildIndependentTargetsInParallel = YES; };
+			buildConfigurationList = AA0000000000000000000004;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = ru;
+			hasScannedForEncodings = 0;
+			knownRegions = (ru, Base, );
+			mainGroup = AA000000000000000000000A;
+			productRefGroup = AA000000000000000000000C;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = ( AA0000000000000000000002, );
+		};
+		AA0000000000000000000002 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AA0000000000000000000005;
+			buildPhases = ( AA000000000000000000000E, AA000000000000000000000F, AA0000000000000000000010, );
+			buildRules = ();
+			dependencies = ();
+			name = IronJoker;
+			productName = IronJoker;
+			productReference = AA0000000000000000000003;
+			productType = "com.apple.product-type.application";
+		};
+		AA0000000000000000000003 = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			includeInIndex = 0;
+			path = IronJoker.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		AA0000000000000000000004 = {
+			isa = XCConfigurationList;
+			buildConfigurations = ( AA0000000000000000000006, AA0000000000000000000007, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AA0000000000000000000005 = {
+			isa = XCConfigurationList;
+			buildConfigurations = ( AA0000000000000000000008, AA0000000000000000000009, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AA0000000000000000000006 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = "NO";
+				CLANG_ENABLE_MODULES = "YES";
+				CLANG_ENABLE_OBJC_ARC = "YES";
+				COPY_PHASE_STRIP = "NO";
+				DEBUG_INFORMATION_FORMAT = "dwarf";
+				ENABLE_TESTABILITY = "YES";
+				SDKROOT = "iphoneos";
+				IPHONEOS_DEPLOYMENT_TARGET = "16.0";
+				SWIFT_COMPILATION_MODE = "singlefile";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+			};
+			name = Debug;
+		};
+		AA0000000000000000000007 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = "NO";
+				CLANG_ENABLE_MODULES = "YES";
+				CLANG_ENABLE_OBJC_ARC = "YES";
+				COPY_PHASE_STRIP = "NO";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_TESTABILITY = "NO";
+				SDKROOT = "iphoneos";
+				IPHONEOS_DEPLOYMENT_TARGET = "16.0";
+				SWIFT_COMPILATION_MODE = "wholemodule";
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited)";
+			};
+			name = Release;
+		};
+		AA0000000000000000000008 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
+				CODE_SIGN_STYLE = "Automatic";
+				CURRENT_PROJECT_VERSION = "7000";
+				GENERATE_INFOPLIST_FILE = "NO";
+				INFOPLIST_FILE = "IronJoker/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = "0.7.0";
+				PRODUCT_BUNDLE_IDENTIFIER = "io.github.valdrmarr.ironjoker";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = "NO";
+				SWIFT_VERSION = "5.0";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		AA0000000000000000000009 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
+				CODE_SIGN_STYLE = "Automatic";
+				CURRENT_PROJECT_VERSION = "7000";
+				GENERATE_INFOPLIST_FILE = "NO";
+				INFOPLIST_FILE = "IronJoker/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = "0.7.0";
+				PRODUCT_BUNDLE_IDENTIFIER = "io.github.valdrmarr.ironjoker";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = "NO";
+				SWIFT_VERSION = "5.0";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		AA000000000000000000000A = {
+			isa = PBXGroup;
+			children = ( AA000000000000000000000B, AA000000000000000000000C, );
+			sourceTree = "<group>";
+		};
+		AA000000000000000000000B = {
+			isa = PBXGroup;
+			children = ( AA0000000000000000000014, AA0000000000000000000015, AA0000000000000000000016, AA0000000000000000000017, AA0000000000000000000018, AA0000000000000000000019, AA000000000000000000001A, AA000000000000000000001B, AA000000000000000000001C, );
+			path = IronJoker;
+			sourceTree = "<group>";
+		};
+		AA000000000000000000000C = {
+			isa = PBXGroup;
+			children = ( AA0000000000000000000003, );
+			name = Products;
+			sourceTree = "<group>";
+		};
+		AA000000000000000000000E = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ( AA000000000000000000001E, AA000000000000000000001F, AA0000000000000000000020, AA0000000000000000000021, );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AA000000000000000000000F = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ( );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AA0000000000000000000010 = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ( AA0000000000000000000022, AA0000000000000000000023, AA0000000000000000000024, AA0000000000000000000025, );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AA0000000000000000000014 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = "App.swift";
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000015 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = "Club.swift";
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000016 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = "GameController.swift";
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000017 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = "LocalAssets.swift";
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000018 = {
+			isa = PBXFileReference;
+			lastKnownFileType = folder.assetcatalog;
+			path = "Assets.xcassets";
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000019 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.javascript;
+			path = "Native.js";
+			sourceTree = "<group>";
+		};
+		AA000000000000000000001A = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.xml;
+			path = "PrivacyInfo.xcprivacy";
+			sourceTree = "<group>";
+		};
+		AA000000000000000000001B = {
+			isa = PBXFileReference;
+			lastKnownFileType = folder;
+			path = "www";
+			sourceTree = "<group>";
+		};
+		AA000000000000000000001C = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.xml;
+			path = "Info.plist";
+			sourceTree = "<group>";
+		};
+		AA000000000000000000001E = {
+			isa = PBXBuildFile;
+			fileRef = AA0000000000000000000014;
+		};
+		AA000000000000000000001F = {
+			isa = PBXBuildFile;
+			fileRef = AA0000000000000000000015;
+		};
+		AA0000000000000000000020 = {
+			isa = PBXBuildFile;
+			fileRef = AA0000000000000000000016;
+		};
+		AA0000000000000000000021 = {
+			isa = PBXBuildFile;
+			fileRef = AA0000000000000000000017;
+		};
+		AA0000000000000000000022 = {
+			isa = PBXBuildFile;
+			fileRef = AA0000000000000000000018;
+		};
+		AA0000000000000000000023 = {
+			isa = PBXBuildFile;
+			fileRef = AA0000000000000000000019;
+		};
+		AA0000000000000000000024 = {
+			isa = PBXBuildFile;
+			fileRef = AA000000000000000000001A;
+		};
+		AA0000000000000000000025 = {
+			isa = PBXBuildFile;
+			fileRef = AA000000000000000000001B;
+		};
+	};
+	rootObject = AA0000000000000000000001;
+}

@@ -1,0 +1,575 @@
+(()=>{
+'use strict';
+const $=id=>document.getElementById(id);
+const app=$('app'),box=$('overlay'),game=$('game');
+const icons={
+sound:'M3 9h4l6-6v18l-6-6H3z M17 7q5 5 0 10M20 4q7 8 0 16',
+mute:'M3 9h4l6-6v18l-6-6H3z M17 9l6 6M23 9l-6 6',
+book:'M12 6Q8 2 1.5 4v16q5.5-2 10.5 1 5-3 10.5-1V4Q16 2 12 6v15',
+settings:'M10 2h4l.6 2.4 2 .8 2.2-1.1 2.9 2.8-1.2 2.3.8 1.9 2.1.5v3.8l-2.4.7-.7 1.9 1 2-2.7 2.9-2.2-1.2-1.9.9-.5 2.3h-4l-.6-2.4-2-.8-2.2 1.1L2.4 20l1.1-2.2-.8-1.9-2.2-.6v-3.8l2.3-.6.8-2-1.1-2.1 2.8-2.8 2.2 1.1 1.9-.8Z M16 13.2a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
+home:'M2 11L12 2l10 9M4.2 9v12h5.3v-6.7h5V21h5.3V9',
+rank:'M2.5 13h4.8v8H2.5zM9.6 8h4.8v13H9.6zM16.8 3h4.8v18h-4.8z',
+friends:'M14 7.5a4.5 4.5 0 1 1-9 0 4.5 4.5 0 1 1 9 0 M1 21a8.5 7.2 0 0 1 17 0zM16.2 3.8a4.1 4.1 0 1 1 0 7.6 M16 13.8q7 .9 7 7h-5',
+medals:'M8 10L3 2h18l-5 8M9 2l4.4 7 M19 15.6a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M12 12.6l.9 2 2.2.3-1.6 1.5.4 2.1-1.9-1-1.9 1 .4-2.1-1.6-1.5 2.2-.3z',
+profile:'M16.4 7a4.4 4.4 0 1 1-8.8 0 4.4 4.4 0 1 1 8.8 0 M2.8 21a9.2 7.4 0 0 1 18.4 0z',
+spark:'M12 1C13.7 8.3 15.7 10.3 23 12 15.7 13.7 13.7 15.7 12 23 10.3 15.7 8.3 13.7 1 12 8.3 10.3 10.3 8.3 12 1Z',
+back:'M21 12H3M11 4l-8 8 8 8', arrow:'M3 12h18m-8-8 8 8-8 8',chev:'M9 5l7 7-7 7',
+x:'M5 5l14 14m-14 0L19 5', check:'M4 13l5 5L21 6',copy:'M9 8h12v13H9zM15 5V3H4v12h2',
+edit:'M15 5l4 4M4 16L17 3Q19 1 22 6L9 20l-6 1Z',
+quick:'M14 1L4 14h7l-1 9L21 9h-8z',cards:'M4 5l8-3 2 4H8v12l-4-13zm4 1h13v16H8z M14.5 10l3 4-3 4-3-4z',
+cup:'M6 3H18V9Q18 15 12 15T6 9Z M6 5H2Q2 12 7 12M18 5h4q0 7-5 7M12 15v6M7 21h10',
+add:'M12 4v16M4 12h16',mail:'M2 5h20v14H2zM2 5l10 8L22 5',
+eye:'M2 12Q12 -2 22 12Q12 26 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+lock:'M5 10h14v11H5ZM8 10V7a4 4 0 0 1 8 0v3M12 14v3',
+search:'M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0M16 16l6 6',device:'M6 2h12v20H6zM10 19h4',clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 6v6l4 2',globe:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2C5 7 5 17 12 22 19 17 19 7 12 2',
+download:'M12 3v12M6 10l6 6 6-6M3 16v5h18v-5',
+};
+const ico=(n,extra='')=>'<svg aria-hidden="true" class="ico'+(extra?' '+extra:'')+'" viewBox="'+(n==='settings'?'-1 0 26 26':'0 0 24 24')+'"><path '+(n==='spark'?'fill="currentColor" ':'')+'d="'+icons[n]+'"/></svg>';
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const btn=(a,t,c='plainbtn',attributes='')=>'<button type="button" class="'+c+'" data-a="'+a+'" '+attributes+'>'+t+'</button>';
+const ib=(n,a,label,c='hotkey')=>btn(a,ico(n),c,'aria-label="'+label+'" title="'+label+'"');
+const gem='<div class="gem" aria-hidden="true"><svg viewBox="0 0 62 44" fill="none" stroke="currentColor" stroke-width="2.7"><path d="M5 22l8-8 8 8-8 8ZM23 10l8-8 8 8-8 8ZM23 34l8-8 8 8-8 8ZM41 22l8-8 8 8-8 8ZM17 22L31 8l14 14-14 14Z"/></svg></div>';
+
+const key='iron-joker.club-settings', statKey='iron-joker.club-stats';
+const themes=[
+ {id:'club',name:'Горный клуб'},
+ {id:'fan',name:'Веер'},
+ {id:'trick',name:'Фокус Сырдона'},
+ {id:'flight',name:'Полёт карт'}
+];
+const levels=['novice','amateur','pro'], penalties=[400,800,500,1000], orientations=['auto','landscape','portrait'];
+// Same editions and preview suits as the 0.6.4 table catalog.
+const deckCatalog={
+ default:{name:'Ирон Джокер',king:0,queen:1,
+  description:'Тёплая бумага, строгая гравюра и два джокера в золоте и серебре. На тёмной рубашке тонкий латунный узор.'},
+ bee:{name:'Пчёлка USA',king:0,queen:1,
+  description:'Синяя ромбовидная сетка и две встречные пчёлы на рубашке. Фигуры в традиционном американском стиле.'},
+ atlas:{name:'Атласная · 1863',king:3,queen:2,
+  description:'Герои с эскизов Адольфа Шарлеманя в оттенках охры, синего и алого. Знакомые русские буквы и розовая рубашка.'},
+ russian:{name:'Русский стиль · 1911',king:1,queen:2,
+  description:'Портреты с исторических карт в парадных нарядах. Детали костюмов перекликаются с золотым орнаментом рубашки.'}
+};
+const decks=Object.keys(deckCatalog);
+function savedDeck(id,fallback='default'){
+ return id==='standard'?'bee':valid(id,decks,fallback)
+}
+const read=k=>{try{return localStorage.getItem(k)}catch{return null}};
+const json=k=>{try{return JSON.parse(read(k))||{}}catch{return {}}};
+const valid=(val,list,fallback)=>list.includes(val)?val:fallback;
+const natural=value=>Number.isSafeInteger(value)&&value>=0?value:0;
+const cleanNick=n=>String(n||'').replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,'').trim().slice(0,24);
+const stored=json(key), tablePrefs=json('iron-joker.table-options'), counts=json(statKey);
+const state={
+ theme:valid(stored.theme,themes.map(t=>t.id),themes[0].id),
+ nickname:cleanNick(read('iron-joker.nickname')||stored.nick),
+ face:valid(stored.avatar,Array.from({length:19},(_,i)=>i),0),flag:typeof stored.flag==='string'?stored.flag:'',
+ ai:levels.indexOf(valid(read('iron-joker.bot-difficulty')||stored.difficulty,levels,'amateur')),
+ pairs:stored.format==='pairs',penalty:valid(tablePrefs.penalty??stored.penalty,penalties,500),
+ deckId:savedDeck(tablePrefs.deckId,savedDeck(stored.deckId)),orient:valid(read('iron-joker.orientation.v1'),orientations,'auto'),
+ hints:read('iron-joker.card-hints')==='1',reduced:read('iron-joker.card-motion')==='reduced',vibe:stored.vibe!==false,
+ played:natural(counts.played),hits:natural(counts.hits),taken:natural(counts.taken),matches:natural(counts.matches),
+ best:Number.isFinite(counts.best)?counts.best:null,last:Array.isArray(counts.last)?counts.last:null
+};
+const person=()=>state;
+Object.defineProperty(state,'name',{get(){return state.nickname},set(n){state.nickname=n}});
+const me=()=>esc(state.nickname||'Гость');
+function save(){
+ try{
+  localStorage.setItem(key,JSON.stringify({...json(key),nick:state.nickname,avatar:state.face,flag:state.flag,theme:state.theme,
+    difficulty:levels[state.ai],format:state.pairs?'pairs':'solo',penalty:state.penalty,deckId:state.deckId,vibe:state.vibe}));
+  if(state.nickname)localStorage.setItem('iron-joker.nickname',state.nickname);
+  localStorage.setItem('iron-joker.table-options',JSON.stringify({deckId:state.deckId,penalty:state.penalty}));
+  localStorage.setItem('iron-joker.bot-difficulty',levels[state.ai]);
+  localStorage.setItem('iron-joker.orientation.v1',state.orient);
+  localStorage.setItem('iron-joker.card-hints',state.hints?'1':'0');
+  localStorage.setItem('iron-joker.card-motion',state.reduced?'reduced':'full');
+  ClubAccount.schedule();return true
+ }catch{toast('Чтобы сохранить настройки, разреши хранение данных сайта.');return false}
+}
+function hasSavedTable(){
+ const solo=json('trick-table.match.v1');
+ if(solo.phase&&solo.phase!=='end'&&solo.players?.length===4)return true;
+ try{
+  const prefix='iron-joker.server-seat.v1.';
+  for(let i=0;i<localStorage.length;i++){
+   const k=localStorage.key(i);
+   if(!k?.startsWith(prefix))continue;
+   const seat=json(k);
+   if(Number.isFinite(seat.seen)&&Date.now()-seat.seen<86400000&&k===prefix+seat.code)return true;
+  }
+ }catch{}
+ return false;
+}
+let view='home',trail=[],modal='',toastTimer,editAvatar=0,achieve=0,nextMode='';
+
+const avatar=i=>{
+ const n=i===-1?person().face:i;
+ return '<span class="avatar face'+(Number.isInteger(n)&&n>=0&&n<19?n:0)+'"></span>'
+};
+const av=(i=-1,live=false)=>'<span class="ava'+(live?' online':'')+'">'+avatar(i)+'</span>';
+const mark=()=>'<span class="mark" role="img" aria-label="Горная пика"></span>';
+const navs=[['home','Главная'],['rank','Рейтинг'],['friends','Друзья'],['medals','Достижения'],['profile','Профиль']];
+function nav(inner=false){return '<nav class="nav '+(inner?'inner':'')+'">'+navs.map(([id,n])=>btn('go:'+id,ico(id)+n,id===view?'active':'')).join('')+'</nav>'}
+function toast(text){$('toast').textContent=text;$('toast').className='on';clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').className='',2600)}
+function setOrient(){game.className=state.orient==='auto'?'':state.orient}
+function hideModal(){modal='';box.hidden=true;box.innerHTML='';app.inert=false}
+
+const peak='<img class="peak" alt="" src="/mountain.svg">';
+let releaseDepth=null;
+function themeArt(){
+ const club=state.theme==='club',trick=state.theme==='trick';
+ const label=club?'Раздвинуть карты':trick?'Раскрутить Джокера':'Повторить анимацию карт';
+ const scene='<button type="button" class="depthStage pending" disabled aria-label="'+label+'"'+
+   (club?' aria-pressed="false"':'')+'><img alt="" src="/themes/'+state.theme+'-still.webp"><canvas hidden></canvas></button>';
+ if(club)return '<div class="green"><div class="pack"></div>'+scene+'</div>';
+ if(trick)return '<div class="black"><div class="prints"></div><div class="fall"></div>'+scene+'</div>';
+ const fan=state.theme==='fan';
+ const lamp=fan?'<div class="glow"></div><div class="beam"></div>':'';
+ return '<div class="'+(fan?'red':'cascade')+'">'+lamp+scene+'</div>'
+}
+
+function lobby(){
+ const active=hasSavedTable();
+ const profile=btn('go:profile','<span class="ava">'+avatar(-1)+(myFlag()?flagIcon(myFlag()):'')+'</span><span class="homeName"><strong>'+me()+'</strong><small>'+
+   (person().name?'Профиль':'Выбрать имя')+ico('chev')+'</small></span>','homeProfile','aria-label="Открыть профиль"');
+ const tools='<div class="homeTools"><span id="soundSlot"></span>'+ib('book','go:rules','Правила')+ib('settings','go:settings','Настройки')+'</div>';
+ const title='<div class="heading"><div class="badge"><i></i>'+peak+'<span>Горный клуб</span><i></i></div><h1>Ирон <em>Джокер</em></h1></div>';
+ const summary=active?btn('go:play',ico('add')+'Новая партия','homeNew'):
+   '<span>4 игрока</span><i></i><span>20 раздач</span><i></i><span>по 9 карт</span>';
+ const primary=btn(active?'resume':'go:play',ico('cards','cards')+'<span>'+(active?(state.theme==='fan'?'Вернуться':'Вернуться за стол'):'Играть')+'</span>'+ico('arrow','arrow'),'primary',active?'aria-label="Вернуться за стол"':'');
+ const secondary=btn('launch:friends',ico('friends')+'<span>С друзьями</span>'+ico('arrow','arrow'),'invite');
+ const links=navs.slice(1,4).map(([id,name])=>btn('go:'+id,ico(id==='rank'?'cup':id)+name,'homeLink')).join('');
+ return '<div class="lobby '+state.theme+(state.reduced?'':' live')+(active?' hasMatch':'')+'" data-theme="'+state.theme+'">'+
+  '<div class="homeSafe"><header>'+profile+tools+'</header>'+
+  '<div class="homeStage"><div class="homeArt">'+themeArt()+'</div>'+title+
+  '<div class="summary">'+summary+'</div><div class="startButtons">'+primary+secondary+'</div></div>'+
+  '<footer aria-label="Разделы клуба">'+links+'</footer></div><div class="dust" aria-hidden="true"></div></div>'
+}
+
+// Artwork and buttons share the same design coordinates. The header and navigation
+// use the physical safe area, including the game's manually selected orientation.
+function sizeHome(){
+ const safe=app.querySelector('.homeSafe');
+ if(!safe)return;
+ const w=safe.clientWidth,h=safe.clientHeight;
+ const wide=w>=h*1.12;
+ const short=!wide&&h<1.91*w;
+ const scale=wide?Math.min(w/810,h/390):Math.min(w/390,h/(short?764:844));
+ const lobby=safe.parentElement;
+ lobby.classList.toggle('ls',wide);
+ lobby.classList.toggle('shortHome',short);
+ lobby.classList.toggle('compactHome',scale<.83);
+ lobby.classList.toggle('roomyHome',wide?w>875*scale:w>413*scale);
+ lobby.style.setProperty('--homeScale',String(scale));
+}
+const homeSize=typeof ResizeObserver==='function'?new ResizeObserver(sizeHome):null;
+if(!homeSize)window.addEventListener('resize',sizeHome);
+
+function themePicker(){
+ const choices=themes.map(({id,name})=>{
+  const selected=id===state.theme;
+  return btn('theme:'+id,'<img alt="" src="/themes/'+id+'-thumb.webp"><span>'+name+'</span>'+(selected?ico('check'):''),
+   'themeOption'+(selected?' sel':''),'aria-pressed="'+selected+'"')
+ }).join('');
+ dialog('Темы','<div class="themeOptions">'+choices+'</div>'+info('Выбери тему, чтобы открыть главное меню. Оформление игрового стола останется прежним.'));
+ box.querySelector('.pop').classList.add('themeDialog');
+}
+
+function paint(){
+ releaseDepth?.();releaseDepth=null;
+ homeSize?.disconnect();
+ setOrient();
+ document.querySelector('meta[name=theme-color]').content=view==='home'?
+  ({club:'#041b13',fan:'#190610',trick:'#030303',flight:'#f0dfc0'})[state.theme]:'#0f2d22';
+ if(view==='home'){
+  app.innerHTML=lobby();
+  sizeHome();
+  homeSize?.observe(app.querySelector('.homeSafe'));
+  const stage=app.querySelector('.depthStage');
+  if(stage){
+   if(typeof ClubDepth!=='undefined')releaseDepth=ClubDepth.mount(stage,state.theme);
+   else stage.classList.remove('pending')
+  }
+  return
+ }
+ const [title,content]=pages[view]();
+ const navVisible=navs.some(n=>n[0]===view);
+ app.innerHTML='<div class="scene"></div><div class="page '+(navVisible?'section ':'')+'v-'+view+'"><div class="panel"><div class="bar">'+ib('back','back','Назад','circle')+'<h1>'+title+'</h1>'+(view==='settings'?ib('home','go:home','На главную','circle'):ib('settings','go:settings','Настройки','circle'))+'</div><div class="scroll" id="scroll">'+content+'</div></div>'+(navVisible?nav(true):'')+'</div>'
+}
+
+function refresh(){let top=$('scroll')?.scrollTop||0;render();if($('scroll'))$('scroll').scrollTop=top}
+function dialog(title,content){
+ clearTimeout(toastTimer);$('toast').className='';
+ modal=title;app.inert=true;box.innerHTML='<section class="pop" role="dialog" aria-modal="true" aria-label="'+title+'"><div class="bar"><h2>'+title+'</h2>'+ib('x','close','Закрыть','circle')+'</div><div class="poptext">'+content+'</div></section>';box.hidden=false;
+ const first=box.querySelector('input:not([readonly])');
+ if(first&&first.id!=='nickname'&&(first.id!=='flagQuery'||matchMedia('(pointer:fine)').matches))first.focus();
+ else box.querySelector('.sel, .bar button')?.focus({preventScroll:true})
+}
+function confirm(title,desc,yes,act,no='close',decline='Отмена'){dialog(title,'<p>'+desc+'</p><div class="actions">'+btn(act,yes,'goldbtn')+btn(no,decline)+'</div>')}
+const segments=(which,items,index)=>'<div class="tabs">'+items.map((s,i)=>btn(which+':'+i,s,i===index?'pressed':'','aria-pressed="'+(i===index)+'"')).join('')+'</div>';
+const one=(title,desc,icon,act,extra='')=>btn(act,'<span class="symbol">'+ico(icon)+'</span><span class="desc"><strong>'+title+'</strong><small>'+desc+'</small></span>'+(extra||ico('chev')),'choice');
+const master=(title,text)=>'<aside class="guide"><div class="gmsg"><div class="kicker">Мастер игры</div><h2>'+title+'</h2><p>'+text+'</p></div></aside>';
+const info=s=>'<p class="hint">'+s+'</p>';
+const two=(left,right)=>'<div class="split">'+left+'<div class="right">'+right+'</div></div>';
+const listing=html=>'<div class="listing">'+html+'</div>';
+const mode=(name,txt,icon,act)=>one(name,txt,icon,act);
+const toggle=(field,label,help='')=>btn('flip:'+field,'<span>'+label+(help?'<small>'+help+'</small>':'')+'</span><span class="switch"></span>','toggleRow','role="switch" aria-checked="'+state[field]+'"');
+const startBots=()=>mode('С ботами','Полная партия · 20 раздач','cards','launch:bots');
+const friendsGame=()=>mode('С друзьями','Создать стол или войти по коду','friends','launch:friends');
+
+const countries=window.clubCountries;
+const flagMap=new Map(countries.map(v=>[v.code,v]));
+const knownFlag=code=>flagMap.has(code)?code:'';
+const myFlag=()=>knownFlag(person().flag);
+let draftName='',draftFlag='',returnToEdit=false;
+const flagIcon=code=>{
+ const f=flagMap.get(code);
+ if(!f)return ico('globe');
+ return '<span class="flag" role="img" aria-label="'+esc(f.name)+'" style="--column:'+(f.index%16)+';--row:'+Math.floor(f.index/16)+'"></span>'
+};
+function flagButton(code,from){
+ const name=code?flagMap.get(code).name:'Выбрать флаг';
+ return btn('chooseFlag:'+from,flagIcon(code)+'<span>'+esc(name)+'</span>'+ico('chev'),'flagButton','aria-label="Флаг профиля. '+esc(name)+'"')
+}
+function settingsLanguages(){
+ return '<div class="langGroup">'+segments('language',[['RU','Русский'],['GB','English'],['OS','Ирон']].map(([code,text])=>flagIcon(code)+'<span>'+text+'</span>'),0)+'</div>'
+}
+function flagPicker(from){
+ returnToEdit=from==='edit';
+ if(returnToEdit)draftName=$('nickname').value;
+ const current=returnToEdit?draftFlag:myFlag();
+ const top=[...new Set([current,'OS','AB','RU','GB'])].filter(Boolean);
+ const base=[...top.map(code=>flagMap.get(code)),...countries.filter(f=>!top.includes(f.code))];
+ const aliases={OS:'ирон алания осетия ossetia осетинский',AB:'абхазия апсны abkhazia',RU:'рф россия russia россия российская федерация',GB:'англия великобритания uk english британия',US:'сша штаты америка usa',AE:'оаэ',KR:'корея южная',GE:'грузия georgia',BY:'белоруссия беларусь',CN:'китай кнр'};
+ function item(code,name){
+  const active=code===current;
+  return btn('pickFlag:'+code,(code?flagIcon(code):ico('x'))+'<span>'+esc(name)+'</span>'+(active?ico('check'):''),'flagChoice','aria-pressed="'+active+'"')
+ }
+ dialog('Флаг профиля','<div class="flagPicker"><label class="search">'+ico('search')+'<input autocomplete="off" id="flagQuery" type="search" aria-label="Найти флаг" placeholder="Поиск по названию или коду" maxlength="60"></label><div class="flagGrid" id="flagGrid"></div></div>');
+ box.querySelector('.pop').classList.add('flagDialog');
+ const list=$('flagGrid'),input=$('flagQuery');
+ const clean=s=>s.toLowerCase().replace(/ё/g,'е').replace(/[^a-zа-яӕæ0-9]/g,'');
+ function fill(){
+  const q=clean(input.value);
+  const exact=q&&base.find(f=>f.code.toLowerCase()===q||clean(f.name)===q||(aliases[f.code]||"").split(" ").includes(q));
+  const items=exact?[exact]:base.filter(f=>!q||clean(f.name).includes(q)||f.code.toLowerCase()===q||clean(aliases[f.code]||'').includes(q));
+  list.innerHTML=(!q?item('','Без флага'):'')+items.map(f=>item(f.code,f.name)).join('') || '<p class="hint">Флаг не найден. Попробуй другое название.</p>';
+  list.scrollTop=0
+ }
+ input.addEventListener('input',fill);
+ input.addEventListener('keydown',e=>{if(!e.isComposing&&e.key==='Enter'){e.preventDefault();if(list.childElementCount===1)list.querySelector('button')?.click()}});
+ fill()
+}
+function flagChosen(code){
+ if(code&&!flagMap.has(code))return;
+ if(returnToEdit){draftFlag=code;edit();return}
+ person().flag=code;save();hideModal();refresh();
+ app.querySelector('[data-a="chooseFlag:profile"]')?.focus({preventScroll:true})
+}
+function closeDialog(){
+ if($('flagQuery')&&returnToEdit){edit();return}
+ hideModal()
+}
+
+const stat=(value,title)=>'<div class="bigstat"><strong>'+value+'</strong><span>'+title+'</span></div>';
+const mini=(s,a)=>btn(a,s,'textAction');
+const pName=(t,s)=>'<div class="desc"><strong>'+t+'</strong><small>'+s+'</small></div>';
+const lead=(t,s)=>'<div class="lead"><h2>'+t+'</h2>'+info(s)+'</div>';
+
+const rules=[
+['Партия','За столом четверо. Полная партия состоит из пяти пулек по четыре раздачи. В каждой раздаче у игрока девять карт. В личной игре побеждает игрок с наибольшим счётом. В парной игре партнёры сидят напротив и складывают очки.'],
+['Заказ','Назови число взяток от 1 до 9 или скажи «пас» для нуля. Сдающий заказывает последним. Сумма заказов не должна равняться девяти. В «Параде слонов» у каждого автоматически заказано по три взятки.'],
+['Ход и взятка','Ходи в масть первой карты. Если такой масти нет, играй козырем. Без козыря и нужной масти можно выбрать любую карту. Взятку забирает старший козырь или старшая карта масти хода. Победитель начинает следующую взятку.'],
+['Джокеры','Шестёрка пик и шестёрка треф — джокеры. Их можно сыграть всегда. Открывая взятку джокером, задай масть. «Сверху» требует старшую карту этой масти, «Снизу» — любую карту масти. Второй джокер «Сверху» бьёт первого. Если ведущий джокер «Сверху» запросил некозырную масть, его можно перебить козырем.'],
+['Подсчёт очков','Точный заказ приносит 50 очков плюс 50 за каждую взятку. Точный пас даёт 50, заказ и взятие всех девяти — 900. За промах получаешь по 10 за взятку. Если заказал больше нуля и ничего не взял, это «штанга» — обычно минус 500. В «Параде слонов» ровно три взятки дают 400, иначе по 20 за взятку.'],
+['Пять пулек','Сначала козырь показывают, затем его выбирает по первым трём картам игрок слева от сдающего. Дальше идут «Парад слонов», игра без козыря и четыре раздачи с козырями по очереди — червы, трефы, бубны, пики.'],
+['Премия','За четыре точных заказа в пульке, включая пас, полагается премия. Первый премиант по порядку колонок повторяет свою лучшую запись. Второй вычёркивает лучшую точную ненулевую запись соперников из первых трёх раздач. Если премиант один, у него оба права. Премианты и партнёр вычёркивающего защищены.']];
+
+const awards=[
+['У стола','Завершить первую раздачу'],['Точный расчёт','Выполнить один заказ'],['В яблочко','Выполнить десять заказов'],['На высоте','Взять 50 взяток'],['Знаток клуба','Завершить 50 раздач'],['Постоянный гость','Завершить 100 раздач'],
+['Верное слово','Выполнить 50 заказов'],['Сотня','Взять 100 взяток'],['Без промаха','Выполнить 100 заказов'],['Над облаками','Взять 250 взяток'],['Долгий путь','Завершить 250 раздач'],['Покоритель вершин','Взять 500 взяток']
+];
+const goals=[['played',1],['hits',1],['hits',10],['taken',50],['played',50],['played',100],['hits',50],['taken',100],['hits',100],['taken',250],['played',250],['taken',500]];
+const progress=i=>Math.min(goals[i][1],person()[goals[i][0]]);
+const unlocked=i=>progress(i)===goals[i][1];
+function achievements(){
+ const n=awards.filter((_,i)=>unlocked(i)).length;
+ const cards=awards.map(([name,req],i)=>{
+  let done=unlocked(i);
+  if(achieve===1&&!done||achieve===2&&done)return '';
+  return '<div class="award '+(done?'done':'')+'"><div class="medal">'+ico(['medals','spark','cup','cards'][i%4])+'</div><div>'+pName(name,req)+'<div class="track"><span style="width:'+100*progress(i)/goals[i][1]+'%"></span></div></div><b>'+(done?ico('check'):progress(i)+' / '+goals[i][1])+'</b></div>'
+ }).join('');
+ return ['Достижения','<div class="sectionHead"><span class="count">'+ico('medals')+n+' из '+awards.length+'</span>'+segments('achieve',['Все','Получены','В процессе'],achieve)+'</div><div class="awards">'+(cards||info('Здесь появятся твои награды.'))+'</div>'+info('Прогресс сохраняется в этом браузере.')]
+}
+
+const faceNames=['Маска','Король пик','Дама пик','Тигр','Аполлон','Кот у моря','Шлем','Силуэт','Гений','Странник','Великан','Генерал','Лев','Джокер','Ослик','Монах','Самурай','Том','Неон'];
+function edit(){
+ const choices=faceNames.map((name,i)=>i).map(i=>btn('face:'+i,av(i),
+   i===editAvatar?'sel':'','title="'+faceNames[i]+'" aria-label="'+faceNames[i]+'" aria-pressed="'+(i===editAvatar)+'"')).join('');
+ const gallery='<div class="faceGallery"><div class="kicker">Аватары</div><div class="facepick" role="group" aria-label="Аватары">'+choices+'</div></div>';
+ const preview='<div class="facePreview" aria-live="polite">'+av(editAvatar)+'<strong>'+faceNames[editAvatar]+'</strong></div>';
+ const fields='<label class="formfield">Никнейм<input id="nickname" placeholder="Твой никнейм" value="'+esc(draftName)+'" maxlength="16" spellcheck="false" autocomplete="off"></label>'+
+   info('До 16 символов. Буквы, цифры, дефис и нижнее подчёркивание.')+
+   '<div class="flagLine"><span>Флаг<span class="flagMore"> профиля</span></span>'+flagButton(draftFlag,'edit')+'</div><div role="alert" id="problem"></div>';
+ dialog(nextMode?'Как тебя называть?':'Изменить профиль','<div class="editor"><div class="edDetails">'+preview+fields+'</div>'+gallery+
+  btn('saveUser',nextMode?'Продолжить':'Сохранить','goldbtn wide')+'</div>');
+ box.querySelector('.pop').classList.add('editProfile')
+}
+function selectFace(index){
+ if(!faceNames[index])return;
+ editAvatar=index;
+ box.querySelectorAll('.facepick button').forEach(el=>{
+  const on=el.dataset.a==='face:'+index;
+  el.setAttribute('aria-pressed',String(on));el.classList.toggle('sel',on)
+ });
+ box.querySelector('.facePreview').innerHTML=av(index)+'<strong>'+faceNames[index]+'</strong>'
+}
+
+const pages={
+ play:()=>['Выбор игры',two(master('Сыграем?','У каждого по девять карт. В начале раздачи назови число взяток и постарайся взять ровно столько.'),listing(startBots()+friendsGame()+
+ mode('Настроить партию',settingsLine(),'settings','setup')+
+ mode('Правила игры','Пульки, джокеры и подсчёт очков','book','go:rules')))],
+};
+function settingsLine(){
+ return (state.pairs?'Пара на пару':'Каждый за себя')+' · '+['Новичок','Любитель','Профи'][state.ai]
+}
+
+Object.assign(pages,{ rules:()=>['Правила',two(master('Слово за тобой','Закажи число взяток. За точный заказ получишь больше очков.'),lead('Полная партия','Правила «Ирон Джокера»')+'<div class="rules">'+rules.map(([n,txt],i)=>'<details '+(!i?'open':'')+'><summary>'+n+ico('chev')+'</summary><p>'+txt+'</p></details>').join('')+'</div>'+btn('launch:bots','Попробовать с ботами','goldbtn wide'))],
+});
+const audioParking=$('parking'), mixer=$('mixer'), speaker=$('sound-toggle');
+speaker.innerHTML='<span class="soundOn">'+ico('sound')+'</span><span class="soundOff">'+ico('mute')+'</span>';
+function volumeStyle(){
+ for(const range of mixer.querySelectorAll('input[type=range]'))range.style.setProperty('--pct',range.value+'%');
+}
+mixer.addEventListener('input',volumeStyle);
+mixer.addEventListener('click',volumeStyle);
+document.addEventListener('DOMContentLoaded',volumeStyle);
+function render(){
+ // Keep the actual controls bound by the shared 0.6.4 mixer across page changes.
+ audioParking.append(speaker,mixer);
+ paint();
+ $('soundSlot')?.replaceWith(speaker);
+ if($('mixerSlot')){ $('mixerSlot').replaceWith(mixer);ClubMusic.tell(ClubMusic.message) }
+ volumeStyle();
+}
+function show(to,back=false){
+ if(!Object.hasOwn(pages,to)&&to!=='home')return;
+ hideModal();nextMode='';
+ if(to==='home'||navs.some(n=>n[0]===to)&&!back)trail=[];
+ else if(to!==view&&!back)trail.push(view);
+ view=to;render()
+}
+function back(){
+ if(ClubAccount.back())return;
+ if(modal){closeDialog();if(!modal)nextMode='';return}
+ show(trail.pop()||'home',true)
+}
+function changeProfile(mode=''){
+ nextMode=mode;editAvatar=state.face;draftName=state.nickname;draftFlag=myFlag();edit()
+}
+let launching=false;
+async function launch(mode){
+ if(!['friends','bots','resume'].includes(mode))return;
+ if(mode!=='resume'&&!state.nickname){changeProfile(mode);return}
+ if(!save())return;
+ if(launching)return;launching=true;
+ await ClubAccount.flush();
+ location.assign('/game/?club='+mode)
+}
+function setupMatch(){
+ dialog('Настроить партию','<div class="gameSetup"><b>Формат</b>'+segments('pairs',['Каждый за себя','Пара на пару'],state.pairs?1:0)+
+ '<b>Уровень ботов</b>'+segments('ai',['Новичок','Любитель','Профи'],state.ai)+
+ '<b>Штраф за штангу</b>'+segments('penalty',penalties.map(v=>v===500?'500':v/2+' / '+v),penalties.indexOf(state.penalty))+
+ info('Первое число — обычный штраф, второе — в «Параде слонов». При 500 штраф одинаковый во всех пульках.')+btn('launch:bots','Начать с ботами','goldbtn wide')+btn('close','Готово','plainbtn wide')+'</div>')
+}
+function deckPreview(deck){
+ if(!window.TableCards||!window.TableBack||typeof JokerGame==='undefined')return ico('cards');
+ const {king,queen}=deckCatalog[deck];
+ const back=TableCards.back({deck});
+ const k=TableCards.create({id:'preview-king',suit:king,rank:13},{deck});
+ const q=TableCards.create({id:'preview-queen',suit:queen,rank:12},{deck});
+ return '<span class="deck-preview" aria-hidden="true">'+back.outerHTML+k.outerHTML+q.outerHTML+'</span>'
+}
+function deckButton(){
+ const copy='<span><small>Колода</small><strong>'+deckCatalog[state.deckId].name+'</strong></span>';
+ return btn('deckList',deckPreview(state.deckId)+copy,'deck-picker','aria-haspopup="dialog"')
+}
+function openDeckCatalog(){
+ const choices=decks.map((id,i)=>{
+  const {name,description}=deckCatalog[id];
+  const copy='<span><strong>'+name+'</strong><small>'+description+'</small></span>';
+  return btn('deck:'+i,deckPreview(id)+copy,'deck-option','data-deck-id="'+id+'" aria-pressed="'+(state.deckId===id)+'"')
+ }).join('');
+ dialog('Колода стола',choices+(hasSavedTable()?info('Выбранная колода появится в новой партии.'):''));
+ const panel=box.querySelector('.pop');
+ panel.classList.add('deckDialog');
+ panel.querySelector('.poptext').id='deck-choices';
+ const selected=panel.querySelector('[aria-pressed="true"]');
+ selected.focus({preventScroll:true});
+ selected.scrollIntoView?.({block:'nearest'})
+}
+function chooseDeck(index){
+ const next=decks[index];
+ if(!next)return;
+ const previous=state.deckId;
+ state.deckId=next;
+ if(!save()){state.deckId=previous;return}
+ hideModal();
+ refresh();
+ app.querySelector('.deck-picker')?.focus({preventScroll:true})
+}
+const vinyl=id=>'<span class="vinyl vinyl-'+id+'" aria-hidden="true"></span>';
+function musicPicker(){
+ const choices=ClubMusic.playlist.map(song=>{
+  const active=song===ClubMusic.current;
+  return btn('track:'+song.id,vinyl(song.id)+'<span class="desc"><strong>'+esc(song.name)+'</strong><small>'+esc(song.artist)+'</small></span>'+
+   '<span class="songTime">'+song.time+'</span><span class="tick">'+ico('check')+'</span>',
+   'trackOption'+(active?' sel':''),'aria-pressed="'+active+'"')
+ }).join('');
+ const muted=speaker.dataset.muted==='true'||$('music-enabled').valueAsNumber===0;
+ dialog('Фоновая музыка','<div class="trackList">'+choices+'</div>'+
+  (muted?info('Сейчас музыка выключена. Выбранный трек заиграет, когда вернёшь звук.'):'')+
+  '<p class="musicStatus" role="status" data-music-status hidden></p>'+btn('close','Готово','plainbtn wide'));
+ box.querySelector('.pop').classList.add('musicDialog');
+ ClubMusic.tell(ClubMusic.message);
+ box.querySelector('.sel')?.scrollIntoView?.({block:'nearest'});
+}
+function musicRow(){
+ const track=ClubMusic.current;
+ return btn('musicList',vinyl(track.id)+'<span class="desc"><strong>Фоновая музыка</strong><small>'+esc(track.name)+'</small></span>'+ico('chev'),
+   'choice musicRow','aria-haspopup="dialog"');
+}
+function pickTrack(id){
+ ClubMusic.select(id);
+ const row=app.querySelector('.musicRow');
+ if(row)row.outerHTML=musicRow();
+ for(const button of box.querySelectorAll('.trackOption')){
+  const active=button.dataset.a==='track:'+ClubMusic.current.id;
+  button.setAttribute('aria-pressed',String(active));
+  button.classList.toggle('sel',active);
+ }
+}
+function options(){
+ const theme=themes.find(t=>t.id===state.theme);
+ const themeRow=btn('themes','<img src="/themes/'+theme.id+'-thumb.webp" alt=""><span class="desc"><strong>Темы</strong><small>'+theme.name+'</small></span>'+ico('chev'),'choice themeRow','aria-haspopup="dialog"');
+ return ['Настройки','<div class="settings"><section>'+themeRow+'<h2>Звук и отклик</h2><div id="mixerSlot"></div>'+musicRow()+'<div class="musicStatus" role="status" data-music-status hidden></div>'+
+ toggle('vibe','Виброотклик','На поддерживаемых устройствах')+
+ '<h2>Карты</h2>'+deckButton()+
+ toggle('hints','Подсвечивать доступные карты')+toggle('reduced','Сократить анимации карт')+
+ '</section><section><h2>Экран</h2>'+segments('orient',['Авто','Горизонтально','Вертикально'],orientations.indexOf(state.orient))+
+ info('«Авто» следует повороту устройства. За столом поворот экрана зависит от браузера.')+
+ '<h2>Язык</h2>'+settingsLanguages()+info('Сейчас доступна русская версия.')+
+ one('Настроить партию',settingsLine(),'settings','setup')+one('Об игре','Горный клуб','book','about')+'</section></div>']
+}
+function profile(){
+ const p=person();
+ return ['Профиль','<div class="split"><div class="passport">'+btn('edit',av()+'<span class="editBadge">'+ico('edit')+'</span>','crest','aria-label="Изменить аватар"')+
+ '<h2>'+me()+'</h2><div class="statusLine">'+flagButton(myFlag(),'profile')+'</div>'+
+ btn('edit',ico('edit')+(p.name?'Изменить профиль':'Выбрать имя'),'plainbtn')+'</div><div class="right">'+ClubAccount.card()+lead('Мои результаты',ClubAccount.active()?'В аккаунте клуба':'На этом устройстве')+
+ '<div class="data">'+stat(p.played,'Раздач')+stat(p.hits,'Точных заказов')+stat(p.taken,'Взяток')+'</div>'+
+ (p.last?info('Последняя раздача · заказ '+natural(p.last[2])+', взяток '+natural(p.last[1])+'.'):'')+
+ (p.matches?info('Полных партий — '+p.matches+'.'+(p.best!=null?' Лучший счёт — '+p.best+'.':'')):'')+
+ listing(one('Достижения','Посмотреть прогресс','medals','go:medals')+one('Играть',settingsLine(),'cards','go:play'))+
+ '</div></div>']
+}
+function friends(){
+ return ['Друзья',two('<div class="passport"><div class="crest">'+av()+'</div><h2>'+me()+'</h2>'+
+ btn('edit',ico('edit')+'Изменить профиль','plainbtn')+'</div>',
+ lead('Собери друзей за столом','Открой онлайн-стол и отправь друзьям ссылку или код. Если приглашение уже есть, введи код в разделе «Войти».')+
+ btn('launch:friends',ico('friends')+'С друзьями','goldbtn wide')+
+ (hasSavedTable()?btn('resume','Вернуться за стол','plainbtn wide'):'')+
+ info('Для возврата на своё место открывай приглашение в том же браузере.'))]
+}
+function rankings(){
+ const game=json('trick-table.match.v1');
+ const players=game.players;
+ if(!Array.isArray(players)||players.length!==4||!players.every(p=>Number.isFinite(p?.points))||!game.history?.length){
+   return ['Рейтинг',two(master('Первый результат','Заверши раздачу с ботами. Здесь появятся места игроков за твоим столом.'),lead('Места за столом','Счёт последней партии с ботами в этом браузере.')+listing((hasSavedTable()?one('Вернуться за стол','Продолжить партию','cards','resume'):'')+startBots()+one('Правила','Как начисляются очки','book','go:rules')))]
+ }
+ const first=Number.isInteger(game.firstDealer)&&game.firstDealer>=0&&game.firstDealer<4?game.firstDealer:0;
+ const list=players.map((p,id)=>({n:esc(p.name||'Игрок'),id,sc:p.points,order:(id+4-first)%4})).sort((a,b)=>b.sc-a.sc||a.order-b.order);
+ const face=u=>u.id===0?av():'<span class="letter">'+esc(Array.from(String(players[u.id].name||'И'))[0])+'</span>';
+ const top=[1,0,2].map(j=>{const u=list[j];return '<div class="pod p'+j+'">'+face(u)+'<strong>'+u.n+'</strong><span>'+u.sc+'</span><b>'+(j+1)+'</b></div>'}).join('');
+ return ['Рейтинг','<div class="ranking"><div class="prize"><div class="kicker">Партия с ботами</div><div class="podium">'+top+'</div></div><div class="right">'+lead('Места за столом','Личный счёт · раздач сыграно '+natural(game.history.length)+' из 20')+listing(list.map((u,j)=>'<div class="row '+(!u.id?'mine':'')+'"><em>'+(j+1)+'</em>'+face(u)+'<strong>'+u.n+'</strong><span class="count">'+u.sc+'</span></div>').join(''))+
+ (game.format==='pairs'?info('Счёт пар · '+(players[0].points+players[2].points)+' и '+(players[1].points+players[3].points)):'')+
+ (game.phase!=='end'?btn('resume','Вернуться за стол','plainbtn wide'):startBots())+'</div></div>']
+}
+Object.assign(pages,{rank:rankings,medals:achievements,settings:options,profile,friends});
+function saveProfile(){
+ const name=$('nickname').value.trim();
+ if(!/^[a-zA-Zа-яА-ЯёЁІіЎўӔӕÆæ0-9_-]{1,16}$/u.test(name)){
+  $('problem').textContent='Укажи никнейм длиной от 1 до 16 символов. Используй буквы, цифры, дефис или подчёркивание.';
+  $('nickname').focus();return
+ }
+ state.nickname=name;state.face=editAvatar;state.flag=knownFlag(draftFlag);
+ if(!save())return;
+ hideModal();render();
+ if(nextMode){const mode=nextMode;nextMode='';launch(mode)}
+ else toast('Профиль сохранён')
+}
+function actions(a,k){
+ switch(a){
+  case 'account':ClubAccount.act(k);break;
+  case 'go':show(k);break;
+  case 'launch':launch(k);break;
+  case 'resume':launch('resume');break;
+  case 'back':case 'close':back();break;
+  case 'edit':changeProfile();break;
+  case 'saveUser':saveProfile();break;
+  case 'chooseFlag':flagPicker(k);break;
+  case 'pickFlag':flagChosen(k);break;
+  case 'face':selectFace(+k);break;
+  case 'setup':setupMatch();break;
+  case 'ai':case 'penalty':case 'pairs':
+   state[a]=a==='penalty'?penalties[+k]:a==='pairs'?!!+k:+k;
+   save();refresh();setupMatch();break;
+  case 'achieve':achieve=+k;render();break;
+  case 'flip':
+   if(['vibe','hints','reduced'].includes(k)){
+    state[k]=!state[k];save();refresh();if(k==='vibe'&&state.vibe)navigator.vibrate?.(25)
+   }
+   break;
+  case 'orient':state.orient=orientations[+k];save();refresh();break;
+  case 'musicList':musicPicker();break;
+  case 'track':pickTrack(k);break;
+  case 'themes':themePicker();break;
+  case 'theme':
+   if(themes.some(t=>t.id===k)){
+    state.theme=k;
+    save();
+    show('home');
+    app.querySelector('[data-a="go:settings"]')?.focus({preventScroll:true})
+   }
+   break;
+  case 'deckList':openDeckCatalog();break;
+  case 'deck':chooseDeck(+k);break;
+  case 'language':toast(+k?'Перевод пока в работе':'Выбран русский язык');break;
+  case 'about':
+   dialog('Горный клуб','<div class="brandmark">'+mark()+'</div>'+lead('Ирон Джокер','Версия 0.7.0. Для игры с друзьями и синхронизации профиля нужен интернет.')+
+   info('Играй как гость или создай аккаунт в профиле. У гостя результаты хранятся только на этом устройстве. <a href="/privacy.html" target="_blank" rel="noopener noreferrer">Защита данных</a>')+
+   '<div class="footlinks"><a href="/support.html" target="_blank" rel="noopener noreferrer">Помощь</a><a href="/Nunito-OFL.txt" target="_blank" rel="noopener">Nunito</a><a href="/Lora-OFL.txt" target="_blank" rel="noopener">Lora</a><a href="/themes/Oswald-OFL.txt" target="_blank" rel="noopener">Oswald</a><a href="/game/fonts/OFL-cormorant-garamond.txt" target="_blank" rel="noopener">Cormorant</a><a href="/flag-icons-LICENSE.txt" target="_blank" rel="noopener">Флаги</a><a href="/AB-notice.txt" target="_blank" rel="noopener">Абхазия</a></div>'+btn('close','Готово','plainbtn wide'));break;
+ }
+}
+game.addEventListener('click',e=>{
+ const item=e.target.closest('[data-a]');
+ if(item&&!item.disabled)actions(...item.dataset.a.split(':'))
+});
+box.addEventListener('click',e=>{if(e.target===box)back()});
+document.addEventListener('keydown',e=>{
+ if(e.isComposing)return;
+ if(e.key==='Escape'){e.preventDefault();back()}
+ if(e.key==='Enter'&&e.target.id==='nickname'){e.preventDefault();saveProfile()}
+});
+window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
+const invitation=new URLSearchParams(location.search).get('room')?.trim().toUpperCase();
+if(invitation&&/^[A-Z0-9]{4,16}$/.test(invitation))location.replace('/game/?room='+encodeURIComponent(invitation));
+else {
+ render();
+ ClubAccount.attach({btn,ico,esc,dialog,hideModal,toast,profile:()=>show('profile'),inProfile:()=>view==='profile',blocked:()=>!!modal&&!box.querySelector('.accountDialog')});
+ if(location.hash==='#table'){
+  history.replaceState(null,'',location.pathname+location.search);
+  launch(hasSavedTable()?'resume':'bots');
+ }
+}
+
+})();
