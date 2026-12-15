@@ -1,0 +1,69 @@
+name: Publish tested iPhone Simulator build 0.6.1
+on:
+  push:
+    branches: ['release/iphone-simulator-061']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUILD: '49443004338'
+      SOURCE: 'a68c76af7485a35354311e98948ab91fa8e4fd8d'
+      SHA256: '85a293bb4d263e9f7ee4fc8f069de6cdc3bfde9406ead46285a6ce9d96d882ff'
+    steps:
+      - name: Confirm that the simulator build and all tests passed
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD" > build.json
+          jq -e --arg sha "$SOURCE" '.head_sha==$sha and .event=="push" and .conclusion=="success" and .path==".github/workflows/iron-joker-ios-test.yml"' build.json
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.BUILD }}
+          name: iron-joker-iphone-simulator
+          path: checked
+      - name: Verify the archive and publish the simulator preview
+        working-directory: checked
+        run: |
+          set -euo pipefail
+          file="Iron-Joker-0.6.1-iPhone-Simulator.zip"
+          echo "$SHA256  $file" > "$file.sha256"
+          sha256sum --check "$file.sha256"
+          unzip -tq "$file"
+          # The simulator saves portrait sensor pixels even in landscape.
+          # Normalize only this reviewed shot. The signed-off app zip is unchanged.
+          sudo apt-get -qq update
+          sudo apt-get install -y --no-install-recommends imagemagick
+          convert landscape.png -rotate -90 +repage horizontal.png
+          mv horizontal.png landscape.png
+          python3 - <<'PY'
+          from zipfile import ZipFile
+          from pathlib import Path
+          import plistlib,struct
+          with ZipFile('Iron-Joker-0.6.1-iPhone-Simulator.zip') as archive:
+              p=plistlib.loads(archive.read("App.app/Info.plist"))
+              assert p["CFBundleShortVersionString"]=="0.6.1" and "iPhoneSimulator" in p["CFBundleSupportedPlatforms"]
+              assert b"orientation.js?v=0.6.1" in archive.read("App.app/public/index.html")
+          for view in ["landscape","portrait"]:
+              w,h=struct.unpack(">II",Path(view+".png").read_bytes()[16:24])
+              assert (w>h if view=="landscape" else h>w)
+              print(view,w,h)
+          PY
+          cat > notes.md <<'END'
+          **Для симулятора iPhone в Xcode на Mac с Apple Silicon.** На физический iPhone этот архив установить нельзя. Сборка для TestFlight будет подписываться отдельно.
+
+          [Горизонтальный стол](https://github.com/valdrmarr/valdrmarr.github.io/releases/download/ios-v0.6.1-simulator.1/landscape.png) · [Вертикальный стол](https://github.com/valdrmarr/valdrmarr.github.io/releases/download/ios-v0.6.1-simulator.1/portrait.png)
+
+          Скачайте **Iron-Joker-0.6.1-iPhone-Simulator.zip**. Распакуйте его и перетащите App.app в запущенный симулятор iPhone.
+
+          Выберите «Настройки стола → Ориентация экрана». Доступны режимы «Авто», «Портретный» и «Ландшафтный». Во время партии откройте настройки через значок книги.
+
+          На симуляторе iPhone 17 с iOS 26.5 проверены запуск партии с ботами, поворот в обе ориентации, восстановление руки после перезапуска, создание и закрытие комнаты на тестовом сервере.
+          END
+          printf '\n[Результаты проверки](https://github.com/%s/actions/runs/%s) · [Исходники и инструкция](https://github.com/%s/tree/%s/mobile/ios-beta)\n' "$GITHUB_REPOSITORY" "$BUILD" "$GITHUB_REPOSITORY" "$SOURCE" >> notes.md
+          gh release create ios-v0.6.1-simulator.1 --repo "$GITHUB_REPOSITORY" --target "$SOURCE" --prerelease \
+            --title "Ирон Джокер 0.6.1 · iPhone Simulator для Mac" --notes-file notes.md "$file" "$file.sha256" landscape.png portrait.png
