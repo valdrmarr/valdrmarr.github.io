@@ -15,6 +15,8 @@ jobs:
     name: iPhone • compile, rotate, restore, connect
     runs-on: macos-26
     timeout-minutes: 25
+    env:
+      COCOAPODS_DISABLE_STATS: 'true'
     defaults:
       run:
         working-directory: mobile/ios-beta
@@ -27,10 +29,15 @@ jobs:
           node-version: '22'
       - name: Prepare offline game and native project
         run: |
+          pod --version
           npm install --ignore-scripts --no-audit --no-fund
           npm run ios:prepare
-      - name: Build and verify on disposable simulator
-        run: npm run ios:simulator
+      - name: Compile the simulator build and verify bundled files
+        timeout-minutes: 10
+        run: bash simulator.sh build
+      - name: Install, rotate and recover on a disposable iPhone
+        timeout-minutes: 12
+        run: bash simulator.sh check
       - name: Save simulator build and test screenshots
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

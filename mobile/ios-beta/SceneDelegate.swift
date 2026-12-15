@@ -28,7 +28,10 @@ final class TableOrientationPlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         DispatchQueue.main.async { [weak self] in
-            guard let controller = self?.bridge?.viewController as? GameController else {
+            guard let controller = self?.bridge?.viewController as? GameController,
+                  let page = controller.webView?.url,
+                  page.scheme == "capacitor", page.host == "localhost", page.port == nil,
+                  page.user == nil, page.password == nil else {
                 call.reject("Игра ещё не готова.")
                 return
             }

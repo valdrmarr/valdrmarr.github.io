@@ -45,28 +45,45 @@ extension GameController {
               }
               const key="iron-joker.orientation.v1"
               const choose = async mode => {
-                el("rules-open").click()
-                const button=document.querySelector('[data-orientation-choice="'+mode+'"]')
-                if(!button) throw Error("No mode selector "+mode)
+                const inGame=document.body.dataset.screen==="game"
+                if(inGame) el("rules-open").click()
+                else el("table-settings").open=true
+                const selector=(inGame?"#rules":"#table-settings")+'[open] [data-orientation-choice="'+mode+'"]'
+                await waitFor("visible "+mode+" button",()=>document.querySelector(selector)?.getBoundingClientRect().width>0)
+                const button=document.querySelector(selector)
                 button.click()
                 await waitFor(mode,()=> (mode==="landscape"?innerWidth>innerHeight:innerWidth<innerHeight)
                   && localStorage.getItem(key)===mode && button.getAttribute("aria-pressed")==="true")
-                if(el("rules")?.open) el("rules").close()
+                if(inGame) el("rules").close()
+                else el("table-settings").open=false
               }
+              const playable=()=>document.body.dataset.screen==="game" &&
+                 document.querySelectorAll("#hand .card").length===9 && document.querySelector("#hand .card.available")
+              const hand=()=>JSON.stringify(Array.from(document.querySelectorAll("#hand .card"),card=>card.dataset.cardId).sort())
+              const handKey="ios-smoke.deal"
               if(stage==="landscape") {
                 await choose("landscape")
                 const name=el("player-nick")
                 name.value="Mir"
                 name.dispatchEvent(new Event("input",{bubbles:true}))
+                const motion=document.querySelector("[data-motion-choice]")
+                if(motion) {motion.value="reduced";motion.dispatchEvent(new Event("change",{bubbles:true}))}
                 el("start").click()
+                const bid=()=>document.querySelector("#decision[data-panel=bid] .bid-option:enabled")
+                await waitFor("bid",bid)
+                bid().click()
+                await waitFor("playable hand",playable)
+                localStorage.setItem(handKey,hand())
               } else {
                 await waitFor("saved position",()=>localStorage.getItem(key)==="landscape" && innerWidth>innerHeight
                     && !el("continue").hidden && el("player-nick").value==="Mir")
                 el("continue").click()
-                await waitFor("resumed game",()=>document.body.dataset.screen==="game" && document.querySelector("#hand .card"))
+                await waitFor("resumed game",playable)
+                if(localStorage.getItem(handKey)!==hand())throw Error("Hand changed on resume")
                 await choose("portrait")
               }
-              await waitFor("dealt hand",()=>document.body.dataset.screen==="game" && document.querySelector("#hand .card"))
+              await waitFor("dealt hand",playable)
+              if(localStorage.getItem(handKey)!==hand())throw Error("Hand changed on rotation")
               await new Promise(resolve=>setTimeout(resolve,1000))
               return "OK "+stage+" "+innerWidth+"x"+innerHeight+" with game in progress"
             } catch(e) {

@@ -40,16 +40,18 @@ if (process.argv.includes("--web-only")) {
 }
 assert.equal(process.platform, "darwin", "Native build requires macOS and Xcode");
 const executable = createRequire(import.meta.url).resolve("@capacitor/cli/bin/capacitor");
-if (!existsSync(target)) command(process.execPath,[executable, "add", "ios", "--packagemanager", "SPM"]);
+if (!existsSync(target)) command(process.execPath,[executable, "add", "ios", "--packagemanager", "CocoaPods"]);
+assert(existsSync(join(ios, "Podfile")), "Use a fresh iOS project with CocoaPods");
 command(process.execPath,[executable, "sync", "ios"]);
 
-// Keep the simulator and device projects in sync with the npm version.
-const spm = join(ios, "CapApp-SPM/Package.swift");
+// Compile both native dependencies from the pinned npm package. Do not fetch
+// prebuilt binary frameworks or relax any download integrity checks.
+const pods = read(join(ios, "Podfile.lock"));
 const capVersion = dependencies["@capacitor/ios"];
-const pkg = read(spm).replace(/(capacitor-swift-pm\.git",\s*)(?:from|exact):\s*"[^"]+"/,
-                            '$1exact: "'+capVersion+'"');
-assert(pkg.includes('exact: "'+capVersion+'"'), "Check Capacitor SPM dependency");
-writeFileSync(spm, pkg);
+for(const name of ["Capacitor","CapacitorCordova"]) {
+  assert(pods.includes(name+" ("+capVersion+")"), "Check "+name+" source version");
+}
+assert(pods.includes("node_modules/@capacitor/ios") && existsSync(join(ios, "App.xcworkspace")));
 
 let project = read(target).replaceAll(/CURRENT_PROJECT_VERSION = [^;]+;/g,"CURRENT_PROJECT_VERSION = "+build+";")
   .replaceAll(/MARKETING_VERSION = [^;]+;/g, "MARKETING_VERSION = "+version+";")
