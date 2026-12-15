@@ -84,7 +84,17 @@ extension GameController {
               }
               await waitFor("dealt hand",playable)
               if(localStorage.getItem(handKey)!==hand())throw Error("Hand changed on rotation")
-              await new Promise(resolve=>setTimeout(resolve,1000))
+              // WKWebView reports intermediate square dimensions during an
+              // animated iOS rotation. Require stable, full-height geometry.
+              let stable=0, previous=""
+              await waitFor("stable viewport "+stage,()=>{
+                const size=innerWidth+"x"+innerHeight
+                const fits=stage==="landscape"?innerWidth>innerHeight*1.45:innerHeight>innerWidth*1.45
+                stable=fits && previous===size ? stable+1 : 0
+                previous=size
+                return stable>=10
+              })
+              if(!playable() || localStorage.getItem(handKey)!==hand())throw Error("Unstable table")
               return "OK "+stage+" "+innerWidth+"x"+innerHeight+" with game in progress"
             } catch(e) {
               return "FAIL "+String(e.message).slice(0,200)

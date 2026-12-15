@@ -41,7 +41,6 @@ device=$(sim 90 list devices available --json | node --input-type=module -e '
   import fs from "node:fs"
   const {devices}=JSON.parse(fs.readFileSync(0,"utf8"))
   const runtimes=Object.keys(devices).filter(k=>k.includes(".iOS-")).sort((a,b)=>b.localeCompare(a,"en",{numeric:true}))
-  if(process.env.CI==="true") runtimes.sort((a,b)=>Number(b.includes(".iOS-18-"))-Number(a.includes(".iOS-18-")))
   for (const runtime of runtimes) {
     const phones=devices[runtime].filter(d=>d.isAvailable && d.deviceTypeIdentifier?.includes(".iPhone-"))
     const selected=phones.find(p=>p.name==="iPhone 16")||phones.find(p=>p.name==="iPhone 17")||phones[0]
