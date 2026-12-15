@@ -114,15 +114,15 @@
     font-size: clamp(.65rem, 1.42vw, .9rem);
     padding: 3px 5px;
     text-align: center;
-    max-width: min(17vw, 178px);
+    max-width: min(16vw, 178px);
     white-space: normal;
     text-wrap: balance;
     transform: none;
   }
   #game #seats .identity:has(.joker-call:not([hidden])) .back-fan { visibility: hidden; }
   #game #seats .seat[data-seat="0"] .joker-call {
-    left: calc(50% + 13.2vw);
-    bottom: calc(1.43 * var(--hand-card) - 7 * var(--u) + 2px);
+    left: calc(50% + 10.1vw);
+    bottom: calc(1.43 * var(--hand-card) - 7 * var(--u) + 7px);
   }
   #game #seats .seat[data-seat="1"] .joker-call,
   #game #seats .seat[data-seat="3"] .joker-call {
@@ -219,5 +219,5 @@
   #game .seat[data-seat="1"], #game .seat[data-seat="3"] { --py: 48.5%; }
   #game .seat[data-seat="0"] .identity { --avatar: var(--avatar-width); }
   #game #seats .seat[data-seat="2"] .joker-call { max-width: 15vw; }
-  #game #seats .seat[data-seat="0"] .joker-call { left: calc(50% + 12.6vw); max-width: 15vw; }
+  #game #seats .seat[data-seat="0"] .joker-call { left: calc(50% + 12vw); max-width: 15vw; }
 }

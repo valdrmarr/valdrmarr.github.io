@@ -20,7 +20,9 @@ private enum Layout: String {
 final class TableOrientationPlugin: CAPPlugin, CAPBridgedPlugin {
     let identifier = "TableOrientationPlugin"
     let jsName = "TableOrientation"
-    let pluginMethods = [CAPPluginMethod(name: "setOrientation", returnType: CAPPluginReturnPromise)]
+    let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "setOrientation", returnType: CAPPluginReturnPromise)
+    ]
 
     @objc func setOrientation(_ call: CAPPluginCall) {
         guard let value = call.getString("orientation"), let layout = Layout(rawValue: value) else {

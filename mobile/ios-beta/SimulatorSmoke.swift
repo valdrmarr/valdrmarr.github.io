@@ -90,8 +90,11 @@ extension GameController {
               return "FAIL "+String(e.message).slice(0,200)
             }
             """#
-            do {
-                let value = try await web.callAsyncJavaScript(test, arguments: ["stage":stage], in:nil, in: .page)
+            web.callAsyncJavaScript(test, arguments: ["stage":stage], in:nil, in: .page) { outcome in
+                guard case .success(let value) = outcome else {
+                    if case .failure(let error) = outcome { write("FAIL \(error.localizedDescription)") }
+                    return
+                }
                 guard let result = value as? String, result.hasPrefix("OK") else {
                     write(value as? String ?? "FAIL no result")
                     return
@@ -104,8 +107,6 @@ extension GameController {
                 } else {
                     write(result)
                 }
-            } catch {
-                write("FAIL \(error.localizedDescription)")
             }
         }
     }
