@@ -1,0 +1,446 @@
+// Server tables (S...) and the compatibility bridge for older invitations.
+// Only a per-room bearer secret is persisted. The deck and the game clock
+// belong to the server even when this tab was the one that created the room.
+window.TableRooms = ((legacy) => {
+  "use strict";
+  const script = document.querySelector('script[data-relay][src*="rooms.js"]');
+  const relay = script?.dataset.relay;
+  const endpoint = relay === "same-origin" ? location.origin : relay;
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const pattern = /^S[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/;
+  const prefix = "iron-joker.server-seat.v1.";
+  const ttl = 86400000;
+  const listeners = new Set(), reactions = new Set();
+  const idle = {room:null, view:null, status:"idle", pending:false, error:"", previousSheet:null};
+  let latest = idle, active = null, oldActive = false;
+
+  function notify(set, value) {
+    for (const listener of set) {
+      try { listener(value); } catch (error) { console.error(error); }
+    }
+  }
+  function emit(change, events = []) {
+    latest = {...latest, ...change};
+    notify(listeners, {...latest, events});
+  }
+  function on(listener) {
+    listeners.add(listener);
+    listener({...latest, events:[]});
+    return () => listeners.delete(listener);
+  }
+  function onReaction(listener) {
+    reactions.add(listener);
+    return () => reactions.delete(listener);
+  }
+  legacy.on(({events, ...change}) => {
+    if (active) return;
+    oldActive = !!change.room || ["connecting","reconnecting"].includes(change.status);
+    emit(change, events);
+  });
+  legacy.onReaction(event => { if (!active) notify(reactions, event); });
+
+  // Never send a credential to an origin from an invitation.
+  function codeFrom(value) {
+    const raw = String(value || "").trim();
+    if (!raw.includes("?")) return raw.toUpperCase();
+    try { return (new URL(raw, location.href).searchParams.get("room") || "").trim().toUpperCase(); }
+    catch { return ""; }
+  }
+  function address(code) {
+    if (!pattern.test(code)) throw new Error("Проверьте код стола.");
+    if (!endpoint) throw new Error("Не задан сервер игры. Обновите страницу.");
+    return new URL("/api/table/" + code, endpoint);
+  }
+  function invite(code) {
+    const link = new URL("https://valdrmarr.github.io/iron-joker/game/");
+    link.search = ""; link.hash = "";
+    link.searchParams.set("room", code);
+    link.searchParams.set("v", "0.7.0");
+    return link.href;
+  }
+  function random(bytes) {
+    return crypto.getRandomValues(new Uint8Array(bytes));
+  }
+  function hex(bytes) {
+    return Array.from(random(bytes), value => value.toString(16).padStart(2, "0")).join("");
+  }
+
+  // One record per code so re-opening an older invitation restores its seat
+  // too. Do not retain snapshots or put any private data into the URL.
+  function readSeat(code) {
+    if (!pattern.test(code)) return null;
+    try {
+      const key = prefix + code;
+      const record = JSON.parse(ClubStore.getItem(key));
+      if (!record) return null;
+      if (record.code !== code || !/^[0-9a-f]{64}$/.test(record.token) ||
+          !Number.isFinite(record.seen) || Date.now() - record.seen >= ttl) {
+        ClubStore.removeItem(key);
+        return null;
+      }
+      return record;
+    } catch { return null; }
+  }
+  function listSeats() {
+    const codes = [];
+    try {
+      for (let i = 0; i < ClubStore.length; i++) {
+        const key = ClubStore.key(i);
+        if (key?.startsWith(prefix)) codes.push(key.slice(prefix.length));
+      }
+    } catch {}
+    return codes.map(readSeat).filter(Boolean).sort((a,b) => b.seen - a.seen);
+  }
+  function forget(s) {
+    try {
+      if (s.token && readSeat(s.code)?.token === s.token) ClubStore.removeItem(prefix + s.code);
+    } catch {}
+  }
+  function remember(s, room) {
+    if (!s.token || active !== s || (room && Date.now() - s.savedAt < 30000)) return;
+    const {code, token} = s;
+    const record = {code, token, seen:Date.now(), host:room?.host ?? s.host, name:room?.name || "Стол " + code};
+    try {
+      ClubStore.setItem(prefix + code, JSON.stringify(record));
+      if (readSeat(code)?.token !== token) throw new Error();
+      if (room) s.savedAt = record.seen;
+      for (const other of listSeats().filter(item => item.code !== code).slice(11)) forget(other);
+      s.storageError = "";
+    } catch {
+      if (!room) throw new Error("Браузер запрещает сохранять место. Разрешите хранение данных сайта или откройте ссылку в обычной вкладке.");
+      s.storageError = "Не удалось сохранить место. Не закрывайте вкладку. Проверьте доступ к данным сайта.";
+    }
+  }
+  function saved(value) {
+    const code = codeFrom(value);
+    if (value && !code) return null;
+    const seat = code ? readSeat(code) : listSeats()[0];
+    if (seat) return {code:seat.code, host:seat.host, name:seat.name, server:true};
+    const old = legacy.saved();
+    return !code || old?.code === code ? old : null;
+  }
+
+  function networkError() { return new Error("Не удалось связаться с сервером игры. Проверьте интернет."); }
+  function serverError(packet, status) {
+    return Object.assign(new Error(packet?.error || "Сервер игры временно недоступен."), {status, confirmed:!!packet?.error});
+  }
+  async function post(code, payload) {
+    const url = address(code);
+    const controller = new AbortController();
+    const deadline = setTimeout(() => controller.abort(), 7500);
+    try {
+      const response = await fetch(url, {
+        method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload),
+        signal:controller.signal, credentials:"omit", mode:"cors", cache:"no-store", redirect:"error", referrerPolicy:"strict-origin"
+      });
+      const packet = await response.json().catch(() => null);
+      if (!response.ok || packet?.error) throw serverError(packet, packet?.status || response.status);
+      if (!packet || (packet.rid && packet.rid !== payload.rid)) throw networkError();
+      return packet;
+    } catch (error) {
+      throw error.status ? error : networkError();
+    } finally { clearTimeout(deadline); }
+  }
+  async function inspect(value) {
+    return post(codeFrom(value), {op:"inspect", rid:hex(16)});
+  }
+  function request(s, op, extra, full = false) {
+    const data = {...extra, op, rid:hex(16)};
+    if (s.token) {
+      data.token = s.token;
+      data.tab = s.tab;
+      data.live = 1;
+    }
+    if (latest.room && !full) {
+      data.known = latest.room.revision;
+      data.history = latest.view?.history.length || 0;
+      data.match = latest.room.matchNumber;
+    }
+    return data;
+  }
+
+  function receive(s, packet) {
+    if (active !== s) return;
+    if (s.token) for (const {seq,seat,id} of packet.reactions || []) {
+      if (seq > (s.lastReaction || 0) && seat > 0 && seat < 4 && legacy.reactionIds.includes(id)) {
+        s.lastReaction = seq;
+        notify(reactions,{seat,id});
+      }
+    }
+    const previous = latest.room;
+    if (packet.unchanged) {
+      if (!previous) throw networkError();
+      remember(s, previous);
+      const changed = packet.seats?.some((seat,i) => seat?.online !== previous.seats[i]?.online);
+      if (changed || latest.status !== "ready" || latest.error !== s.storageError) {
+        emit({room:changed ? {...previous, seats:packet.seats} : previous, status:"ready", error:s.storageError});
+      }
+      return;
+    }
+    const {room} = packet;
+    if (!room || room.code !== s.code || !!room.spectator !== !s.token ||
+        !Number.isSafeInteger(room.revision) || !Number.isSafeInteger(room.gameRevision) ||
+        !Array.isArray(room.seats) || (room.started && !packet.view)) throw networkError();
+    if (previous && room.revision < previous.revision) return;
+    const newMatch = previous?.matchNumber !== room.matchNumber;
+    const changed = newMatch || previous?.gameRevision !== room.gameRevision || previous?.seat !== room.seat;
+    const view = changed ? packet.view : latest.view;
+    if (changed && packet.historyFrom) {
+      // A missed frame or a new connection can invalidate the server's
+      // history cursor. Ask for a full snapshot instead of mixing matches.
+      if (newMatch || !latest.view || packet.historyFrom > latest.view.history.length ||
+          packet.historyFrom < 0 || !Number.isInteger(packet.historyFrom)) {
+        throw Object.assign(new Error("Восстанавливаем лист счёта."), {full:true});
+      }
+      view.history = latest.view.history.slice(0, packet.historyFrom).concat(view.history);
+    }
+    const events = changed && previous && s.token ? (packet.events || []) : [];
+    for (const event of events) {
+      const frame = event.state;
+      if (!frame) continue;
+      frame.history = view.history.slice(0, event.historyLength);
+      const tricks = frame.round === view.round ? view.roundTricks : view.history.find(row => row.round === frame.round)?.tricks;
+      frame.roundTricks = (tricks || []).slice(0, event.trickCount);
+      delete event.historyLength;
+      delete event.trickCount;
+    }
+    const skew = Number.isFinite(packet.now) ? Date.now() - packet.now : 0;
+    if (room.nextDealAt != null) room.nextDealAt += skew;
+    if (room.turnClock?.until != null) room.turnClock.until += skew;
+    room.inviteLink = invite(s.code);
+    room.server = true;
+    remember(s, room);
+    const previousSheet = packet.previousSheet || (newMatch ? null : latest.previousSheet);
+    emit({room, view, previousSheet, status:"ready", error:s.storageError}, events);
+  }
+
+  function detach(s) {
+    const socket = s.ws;
+    s.ws = null;
+    clearTimeout(s.handshake);
+    for (const waiter of s.waiters.values()) waiter.reject(networkError());
+    s.waiters.clear();
+    try { socket?.close(); } catch {}
+  }
+  function finish(s, message = "", expired = false) {
+    if (active !== s) return;
+    if (expired) forget(s);
+    active = null;
+    clearTimeout(s.timer);
+    detach(s);
+    emit({...idle, status:message ? "offline" : "idle", error:message});
+  }
+  function expired(s, error) {
+    if (!error.confirmed || ![403,404,410].includes(error.status)) return false;
+    finish(s, error.message, true);
+    return true;
+  }
+  function schedule(s, delay) {
+    if (active !== s || s.paused) return;
+    clearTimeout(s.timer);
+    // Incoming game traffic must not postpone our own heartbeat indefinitely.
+    // Spectators don't keep the game alive.
+    const quiet = s.token ? Math.max(100, s.pulseAt - Date.now()) : latest.room?.started ? 20000 : 8000;
+    const interval = s.ws?.readyState === 1 ? quiet : document.hidden ? 6000 : latest.room?.started ? 880 : 1400;
+    s.timer = setTimeout(() => sync(s), delay ?? interval);
+  }
+  // D1 is authoritative. Mobile browsers synchronize through a same-origin HTTP endpoint.
+  function connect(s) {}
+  async function send(s, payload) {
+    s.pulseAt=Date.now()+5000;
+    return post(s.code,payload);
+  }
+  async function sync(s, handshake = false) {
+    if (active !== s || s.paused || !latest.room) return;
+    if (s.syncing && !handshake) { s.resync = true; return; }
+    const round = ++s.syncRound;
+    s.syncing = true;
+    const full = s.needFull;
+    s.needFull = false;
+    try {
+      const packet = await send(s, request(s, "sync", null, full));
+      if (active !== s || s.paused || s.syncRound !== round) return;
+      receive(s, packet);
+      s.failures = 0;
+      if (s.ws?.readyState === 1) s.wsFailures = 0;
+      connect(s);
+      schedule(s);
+    } catch (error) {
+      if (active !== s || s.paused || s.syncRound !== round || expired(s,error)) return;
+      s.needFull = !!error.full || full;
+      const delay = error.full && !full ? 0 : Math.min(12000, 1600 * 2 ** Math.min(3, s.failures++));
+      emit({status:"reconnecting", error:error.message});
+      schedule(s, delay);
+    } finally {
+      if (s.syncRound === round) {
+        s.syncing = false;
+        if (s.resync) { s.resync = false; schedule(s, 0); }
+      }
+    }
+  }
+
+  async function open(code, op, params, token) {
+    if (active || oldActive) throw new Error("Сначала выйдите из текущей комнаты.");
+    address(code);
+    const s = {code, token, tab:hex(16), pulseAt:Date.now()+5000, host:op === "create", savedAt:0, storageError:"", waiters:new Map(),
+      syncRound:0, wsFailures:0, retryAt:0, failures:0, reactionAfter:0};
+    active = s;
+    emit({...idle, status:"connecting", pending:true});
+    const reserve = op === "create" || op === "join";
+    try {
+      // A browser can close immediately after a successful admission, before
+      // its reply arrives. Save our secret before the first network write.
+      if (reserve) remember(s, null);
+      const data = request(s, op, params);
+      // A room secret is separate from the optional account session. Never
+      // include either in an invite, a spectator request or an event frame.
+      if (reserve) {
+        const session = window.IronProfile?.session();
+        if (session) data.session = session;
+      }
+      const result = await post(code, data);
+      if (active !== s) throw new Error("Подключение отменено.");
+      receive(s, result);
+      emit({pending:false});
+      connect(s);
+      schedule(s);
+      return latest.room;
+    } catch (error) {
+      const denied = error.confirmed && (reserve && error.status < 500 || [403,404,410].includes(error.status));
+      finish(s, error.message, denied);
+      throw error;
+    }
+  }
+  async function create({name,avatar,roomName,format="solo",penalty=500,difficulty="amateur",deckId="default"}={}) {
+    let code;
+    do { code = "S" + Array.from(random(8), byte => alphabet[byte % 32]).join(""); } while (readSeat(code));
+    return open(code,"create",{name,avatar,roomName,format,penalty,difficulty,deckId},hex(32));
+  }
+  async function join({code:value,name,avatar}={}) {
+    const code = codeFrom(value);
+    if (!pattern.test(code)) {
+      if (active) throw new Error("Сначала выйдите из текущей комнаты.");
+      throw new Error("Проверьте код стола и адрес клуба.");
+    }
+    if (readSeat(code)) return resume(code);
+    return open(code,"join",{name,avatar},hex(32));
+  }
+  async function watch(value) {
+    const code = codeFrom(value);
+    if (active && !active.token && active.code === code) return resume(code);
+    return open(code,"watch",null,null);
+  }
+  async function resume(value) {
+    if (active) {
+      if (value && active.code !== codeFrom(value)) throw new Error("Сначала выйдите из текущей комнаты.");
+      if (latest.status === "reconnecting") await sync(active);
+      return latest.room;
+    }
+    const code = value ? codeFrom(value) : saved()?.code;
+    if (oldActive || !pattern.test(code)) {
+      if (value && legacy.saved()?.code !== code) throw new Error("Нет сохранённого места за этим столом.");
+      throw new Error("Откройте приглашение в том браузере, где вы заняли место.");
+    }
+    const seat = readSeat(code);
+    if (!seat) throw new Error("Откройте ссылку в том же браузере, в котором вы заняли место.");
+    return open(code,"resume",null,seat.token);
+  }
+
+  async function command(op, extra) {
+    const s = active;
+    if (!s?.token || !latest.room) throw new Error("Команда доступна только игрокам.");
+    if (s.paused || latest.status !== "ready") throw new Error("Дождитесь восстановления связи.");
+    if (latest.pending) throw new Error("Дождитесь ответа на предыдущий ход.");
+    if (extra?.revision != null && extra.revision !== latest.room.gameRevision)
+      throw new Error("Стол обновился. Выберите ход ещё раз.");
+    emit({pending:true, error:s.storageError});
+    try {
+      const packet = await send(s, request(s,op,extra));
+      if (active !== s) return;
+      if (op === "leave") {
+        // A friend may have started the game while this lobby command was in
+        // flight. Keep a seat that the server has already dealt cards to.
+        finish(s, "", !packet.keepSeat && !latest.room?.started);
+        return;
+      }
+      receive(s,packet);
+      schedule(s);
+    } catch (error) {
+      if (active === s) {
+        // A 403 for a command may describe its permissions, not the seat.
+        // A sync response is authoritative about whether the seat is lost.
+        s.needFull = !!error.full;
+        emit({error:error.message});
+        schedule(s, 0);
+      }
+      throw error;
+    } finally {
+      if (active === s) emit({pending:false});
+    }
+  }
+  function signalAway(s) {
+    if (!s.token || !latest.room?.started || s.paused) return;
+    const body = JSON.stringify(request(s,"away",null,true));
+    // pagehide cannot wait for an acknowledgement. Queue before closing the
+    // authenticated socket, or use the same protected POST in HTTP-only mode.
+    if (s.ws?.readyState === 1) {
+      try { s.ws.send(body); return; } catch {}
+    }
+    try {
+      fetch(address(s.code), {method:"POST", headers:{"Content-Type":"application/json"},
+        body, keepalive:true, credentials:"omit", mode:"cors", cache:"no-store", redirect:"error",
+        referrerPolicy:"strict-origin"}).catch(()=>{});
+    } catch {}
+  }
+  async function leave() {
+    if (!active) return legacy.leave();
+    if (latest.room && !latest.room.started && active.token) return command("leave");
+    signalAway(active);
+    finish(active);
+  }
+  function react(id) {
+    const s = active;
+    if (!s) return legacy.react(id);
+    if (!s.token || latest.status !== "ready" || !latest.room?.reactions ||
+        !legacy.reactionIds.includes(id) || Date.now() < s.reactionAfter) return false;
+    s.reactionAfter = Date.now() + legacy.reactionDelay;
+    send(s,request(s,"react",{id})).catch(() => {});
+    notify(reactions,{seat:0,id});
+    return true;
+  }
+  function pause(event) {
+    const s = active;
+    if (!s) return;
+    if (event?.type==="pagehide") {
+      signalAway(s);
+      // On a back/forward cache restore an old leave may still be in flight.
+      s.tab=hex(16);
+    }
+    s.paused = true;
+    clearTimeout(s.timer);
+    detach(s);
+    if (latest.room) emit({status:"reconnecting", error:"Восстанавливаем соединение со столом."});
+  }
+  function wake() {
+    const s = active;
+    if (!s || !latest.room || navigator.onLine === false) return;
+    s.paused = false;
+    s.retryAt = 0;
+    schedule(s, 0);
+  }
+  window.addEventListener("pagehide", () => pause({type:"pagehide"}));
+  window.addEventListener("pageshow", event => { if (event.persisted) wake(); });
+  window.addEventListener("offline", pause);
+  window.addEventListener("online", wake);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) wake(); });
+
+  return Object.freeze({...legacy, on, onReaction, react, inspect, saved, create, join, watch, resume, leave,
+    start:() => active ? command("start") : legacy.start(),
+    setSeat:seat => active ? command("seat",{seat}) : legacy.setSeat(seat),
+    releaseOffline:seat => active ? command("release",{seat}) : legacy.releaseOffline(seat),
+    act:(action,revision=latest.room?.gameRevision) => active ? command("act",{action,revision}) : legacy.act(action,revision),
+    rematch:(revision=latest.room?.gameRevision) => active ? command("rematch",{revision}) : legacy.rematch(revision),
+    presentingTurn:revision => { if (!active) legacy.presentingTurn(revision); },
+    presentTurn:revision => { if (!active) legacy.presentTurn(revision); }
+  });
+})(window.TableRooms);

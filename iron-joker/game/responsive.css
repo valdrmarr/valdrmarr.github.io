@@ -1,0 +1,349 @@
+/* Keep the felt, team totals and action bar together while browser chrome moves. */
+:root {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  --screen-height: 100vh;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --usable-height: calc(var(--screen-height) - var(--safe-top) - var(--safe-bottom));
+  --usable-width: calc(100vw - var(--safe-left) - var(--safe-right));
+  --header: clamp(54px, 8vh, 80px);
+  --gutter: clamp(12px, 3vw, 48px);
+  --foot: 16px;
+  --play-height: calc(var(--usable-height) - var(--header) - var(--foot));
+}
+@supports (height: 100dvh) { :root { --screen-height: 100dvh; } }
+body { min-height: var(--screen-height); }
+main {
+  padding: var(--safe-top) calc(var(--gutter) + var(--safe-right))
+           calc(var(--foot) + var(--safe-bottom)) calc(var(--gutter) + var(--safe-left));
+}
+.top { height: var(--header); }
+.game-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto auto;
+  height: clamp(350px, var(--play-height), 910px);
+}
+#game .game-shell .felt-body, #game[data-format="pairs"] .game-shell .felt-body {
+  height: auto;
+  min-height: 0;
+  min-width: 0;
+  align-self: stretch;
+}
+/* The clock, bids and action buttons change mid-animation. Keep the footer
+   independent of its contents so those changes never resize the felt. */
+#game .status-dock {
+  height: 4rem;
+  min-height: 0;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  gap: 0;
+}
+.status-dock .turn-dot { margin-right: 8px; }
+.status-dock > div:first-of-type {
+  flex: 1 1 0;
+  margin-right: 6px;
+  line-height: 1.22;
+  row-gap: 0;
+  /* Keep unusually long nicknames and connection errors readable without
+     pushing the clock or buttons past the edge of the screen. */
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  word-break: break-word;
+}
+#bid-balance { line-height: 1.22; }
+#turn-clock { min-width: 2rem; text-align: right; }
+#turn-clock:not([hidden]) + #dock-actions:not(:empty) { margin-left: 6px; }
+#dock-actions:not(:empty) { display: flex; align-items: center; gap: 0; }
+#dock-actions button + button { margin-left: 8px; }
+@media (max-width: 600px) and (orientation: portrait), (max-width: 490px) {
+  #game .status-dock { height: 4.375rem; }
+  /* A host can replace an offline player while holding the last jokers. */
+  #dock-actions:not(:empty) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: end;
+    max-width: 6rem;
+  }
+  #dock-actions button { max-width: 100%; line-height: 1.1; }
+  #dock-actions button:not(:last-child) { min-height: 1.5rem; padding: 0; font-size: .68rem; }
+  #dock-actions button + button.slam-action { margin-left: 0; min-height: 2.125rem; }
+}
+@media (max-width: 340px) and (orientation: portrait) {
+  #status { font-size: .75rem; }
+}
+.decision {
+  max-height: 86%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.room-panel, .lobby { grid-template-columns: minmax(0, 1fr); }
+.room-panel fieldset, .lobby fieldset, .lobby-content, .room-panel input { min-width: 0; }
+.room-panel input, .motion-setting select { font-size: 1rem; }
+.room-panel .room-field { grid-template-columns: minmax(0, 1fr); }
+.room-panel .room-field.player-profile { grid-template-columns: 46px minmax(0, 1fr); }
+.room-seats-head { flex-wrap: wrap; }
+.room-panel #room-manual-copy { max-width: 100%; overflow-wrap: anywhere; }
+.match-facts span { white-space: nowrap; }
+.lobby-cta > * { min-width: 0; text-align: center; }
+dialog[open] {
+  max-width: calc(var(--usable-width) - 16px);
+  max-height: calc(var(--usable-height) - 24px);
+  -webkit-overflow-scrolling: touch;
+}
+#sheet, #deck-catalog { max-height: calc(var(--usable-height) - 24px); }
+@media (max-width: 760px) {
+  :root { --header: 53px; --gutter: 10px; --foot: 8px; }
+}
+@media (max-width: 600px) and (orientation: portrait) {
+  :root { --gutter: 6px; --foot: 6px; }
+  .lobby {
+    --art-row: clamp(118px, calc(var(--play-height) - 384px), calc(var(--play-height) * .52));
+    min-height: var(--play-height);
+    grid-template-rows: var(--art-row) auto;
+  }
+  .lobby-content { padding: 10px clamp(15px, 5vw, 24px) 20px; }
+  .hero-cards .card { width: min(37vw, calc(var(--art-row) * .48), 220px); }
+  .match-facts { font-size: clamp(.76rem, 3.5vw, .85rem); gap: 5px 9px; }
+  .match-facts span + span::before { margin-right: 9px; }
+  .lobby .lobby-cta { display: grid; grid-template-columns: minmax(0,.9fr) minmax(0,1.1fr); }
+  .lobby .lobby-cta #start, .lobby .lobby-cta #continue, .lobby #friends-open {
+    min-width: 0;
+    min-height: 46px;
+    padding: 6px;
+    justify-content: center;
+    gap: 5px;
+    font-size: clamp(.75rem, 3.3vw, .9rem);
+  }
+  .seat[data-seat="1"], .seat[data-seat="3"] { --py: max(26%, 126px); }
+  #game[data-phase="lottery"] .seat[data-seat="0"] .identity,
+  #game[data-phase="lottery"] .table-tools { bottom: 5%; }
+}
+@media (max-width: 390px) {
+  .lobby #start svg, .lobby:not(.has-save) #friends-open svg { display: none; }
+  .lobby .lobby-cta #start, .lobby .lobby-cta #continue { padding: 6px 3px; }
+  .room-panel { padding-right: 15px; padding-left: 15px; }
+  .room-mode label span { padding-left: 7px; padding-right: 7px; }
+  .room-invite { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+  #room-copy-code strong { font-size: 1.5rem; }
+  #room-copy-link { min-height: 40px; }
+  .status-dock { padding: 4px 8px; }
+  #dock-actions button { white-space: normal; }
+  .table-tools { right: 9px; }
+  .seat[data-seat="0"] .identity { left: 10px; gap: 7px; }
+  .seat[data-seat="0"] .plaque strong { max-width: 33vw; }
+}
+@media (max-height: 660px) and (orientation: portrait) {
+  :root { --header: 46px; --foot: 3px; }
+  .lobby { --art-row: clamp(98px, calc(var(--play-height) - 336px), 34vh); }
+  .lobby h1 { margin-top: 3px; font-size: clamp(2.35rem, 11vw, 3rem); }
+  .lobby-format { font-size: 1.25rem; }
+  .match-facts { margin: 7px 0 11px; }
+  .lobby .room-field.solo-name { margin-bottom: 8px; }
+  .table-info { left: 8px; top: 5px; }
+  .table-info strong { max-width: 31vw; font-size: min(4vw, .96rem); }
+  #suit-track { margin-top: 1px; gap: 3px; }
+  .rotation-suit { min-width: 18px; min-height: 17px; font-size: .85rem; }
+  #trump { right: 8px; top: 8px; }
+  .felt-body { --hand-pad: 8px; }
+  .seat[data-seat="2"] .identity { top: 9px; transform: translateX(-50%); }
+  .decision { width: min(325px, 92%); padding: 10px; }
+}
+
+/* Short, wide phones: the hand has its own lane between the player's
+   name and the two score buttons. Neither edge card sits below a control. */
+@media (orientation: landscape) and (max-height: 600px) {
+  :root { --header: 36px; --gutter: 4px; --foot: 3px; }
+  .game-shell { height: max(218px, var(--play-height)); }
+  .lobby { min-height: var(--play-height); }
+  .lobby-content { width: 56%; padding: 15px 8px 15px 20px; }
+  .lobby-art { left: 54%; }
+  .hero-cards .card { width: min(39%, calc(var(--play-height) * .46)); }
+  .lobby h1 { font-size: clamp(2rem, 5.2vw, 3rem); }
+  .match-facts { font-size: .78rem; gap: 4px 8px; }
+  .match-facts span + span::before { margin-right: 8px; }
+  .lobby .lobby-cta { display: grid; grid-template-columns: minmax(0,.9fr) minmax(0,1.1fr); max-width: 390px; }
+  .lobby.has-save #friends-open { grid-column: 1 / -1; }
+  .lobby .lobby-cta #start, .lobby .lobby-cta #continue, .lobby #friends-open {
+    min-width: 0;
+    min-height: 40px;
+    justify-content: center;
+    font-size: .79rem;
+    padding: 5px 4px;
+    gap: 4px;
+  }
+  .lobby #start svg { display: none; }
+  .felt-body {
+    --face-width: clamp(38px, 13vh, 65px);
+    --hand-width: clamp(59px, 18.7vh, 91px);
+    --avatar-width: clamp(29px, 9.3vh, 46px);
+    --hand-space: min(72vw, calc(var(--usable-width) - 267px));
+    --hand-bottom: 0px;
+  }
+  .seat[data-seat="0"] .identity { left: 10px; gap: 5px; }
+  .seat[data-seat="0"] .plaque strong { max-width: 77px; }
+  .seat[data-seat="1"] { --px: max(10%, 55px); }
+  .seat[data-seat="3"] { --px: min(90%, 100% - 55px); }
+  .table-tools { gap: 4px; right: 8px; }
+  .table-tools button { padding: 4px; justify-content: center; }
+  .table-tools #sheet-open { padding: 4px 5px; gap: 3px; }
+  .decision { top: 50%; width: min(350px, 68%); max-height: 96%; }
+  #game .status-dock { height: 3rem; padding: 2px 9px; }
+  .status-dock > div:first-of-type { gap: 0 9px; }
+  #team-hud { grid-template-columns: repeat(2, minmax(0, 380px)); padding: 4px 6px; }
+  .team-side { grid-template: "names points tricks" auto / minmax(0, 1fr) auto auto; align-items: center; padding: 0 6px; gap: 6px; }
+  .team-tricks { flex-direction: row; align-items: baseline; gap: 4px; }
+  .team-points b { font-size: .92rem; }
+  #avatar-catalog { padding: 12px; }
+  .avatar-grid { gap: 6px; margin-top: 7px; }
+  .avatar-grid button { gap: 5px; padding: 6px 2px; font-size: .76rem; }
+  .avatar-grid img { width: min(15vh, 70px); }
+}
+@media (orientation: landscape) and (min-width: 560px) and (max-height: 420px) {
+  #avatar-catalog { width: min(610px, calc(var(--usable-width) - 24px)); }
+  .avatar-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
+@media (orientation: landscape) and (max-height: 420px) {
+  .table-info { left: 10px; top: 5px; }
+  #set-help { width: 22px; height: 22px; }
+  #team-hud { padding: 3px 4px; }
+  .team-points small { display: none; }
+  .decision { padding: 6px 10px; }
+  .decision-head p { margin-top: 2px; }
+  #actions .suit-button { min-height: 36px; gap: 1px; padding: 1px 0; }
+  .suit-button .suit-symbol { font-size: 1.05rem; }
+  .table-settings summary { min-height: 40px; }
+  .lobby-content { padding-top: 11px; padding-bottom: 11px; }
+  .lobby .room-field.solo-name { margin-bottom: 5px; }
+}
+@media (orientation: landscape) and (max-width: 800px) {
+  #room-deck, .lobby:not(.has-save) #friends-open svg { display: none; }
+  .room-panel { padding-right: 20px; padding-left: 20px; }
+}
+@media (orientation: landscape) and (max-width: 530px) {
+  .lobby-content { width: 66%; }
+  .lobby-art { left: 63%; }
+  .felt-body { --hand-space: calc(var(--usable-width) - 196px); }
+  .seat[data-seat="0"] .identity { flex-direction: column; bottom: 5px; }
+  .seat[data-seat="0"] .plaque { align-items: center; }
+  .table-tools { flex-direction: column; bottom: 5px; }
+}
+@media (orientation: landscape) and (max-width: 490px) {
+  #game .status-dock { height: 3.75rem; }
+  #dock-actions button + button.slam-action { min-height: 1.875rem; }
+}
+
+/* Safari 14–15 has no container units. Use the actual felt height measured
+   by viewport.js, including when a second score row appears during play. */
+@supports not (height: 1cqh) {
+  .felt-body {
+    --felt-unit: calc(var(--play-height) * .008);
+    --face: min(var(--face-width), calc(var(--felt-unit) * 16.5));
+    --hand-card: min(var(--hand-width), calc(var(--felt-unit) * 24));
+    --avatar: min(var(--avatar-width), calc(var(--felt-unit) * 12));
+    --hand-bottom: calc(var(--felt-unit) * 2.5);
+    --trick-aim: calc(var(--felt-unit) * 44);
+    --trick-clearance: clamp(12px, calc(var(--felt-unit) * 2), 18px);
+  }
+  #seats, .table-stamp {
+    --hand-ceiling: calc(var(--felt-unit) * 100 - var(--hand-bottom) - var(--hand-pad) - var(--hand-card) * 1.46 - 20px);
+  }
+  #lottery-table, #seats .seat[data-seat] .slot.lottery-pile {
+    --face: min(var(--face-width), calc(var(--felt-unit) * 10.3));
+  }
+  #indicator {
+    --open-width: min(clamp(90px,18vw,136px), calc(var(--felt-unit) * 26));
+    --open-center: calc(var(--felt-unit) * 44);
+    --hand-top: calc(var(--felt-unit) * 100 - var(--hand-bottom) - var(--hand-pad) - var(--hand-card) * 1.46);
+  }
+  #trump { top: 10px; right: 12px; }
+  #reactions-menu .rx-phrase { font: 550 .75rem/1.17 var(--ui); }
+  .rx-words { max-width: min(115px, 23vw); font: 650 .71rem/1.12 var(--ui); }
+  .wide-felt { --trick-aim: calc(var(--felt-unit) * 41); --trick-lower-reach: 1.12; }
+  .wide-felt #lottery-table, .wide-felt #seats .seat[data-seat] .slot.lottery-pile {
+    --face: min(var(--face-width), calc(var(--felt-unit) * 12.6));
+  }
+  .wide-felt .seat[data-seat="2"] .identity { top: 6px; transform: translateX(-50%); flex-direction: row; }
+  .wide-felt .seat[data-seat="2"] .plaque { align-items: flex-start; margin: 0 0 0 8px; }
+  .wide-felt .seat[data-seat="2"] .dealer-chip { left: calc(var(--avatar) - 8px); top: -4px; }
+  /* Match the base slot specificity so the separate lottery and sweep layouts win. */
+  .wide-felt #seats [data-seat="0"] .slot { left: calc(50% + var(--face)*.44); top: calc(var(--trick-y) + var(--face)*.27); }
+  .wide-felt #seats [data-seat="1"] .slot { left: calc(50% - var(--face)*1.23); top: calc(var(--trick-y) + var(--face)*.09); }
+  .wide-felt #seats [data-seat="2"] .slot { left: calc(50% - var(--face)*.40); top: calc(var(--trick-y) - var(--face)*.24); }
+  .wide-felt #seats [data-seat="3"] .slot { left: calc(50% + var(--face)*1.25); top: calc(var(--trick-y) - var(--face)*.07); }
+  .wide-felt .seat[data-seat="2"] .joker-call { top: 50%; left: calc(100% + 6px); transform: translateY(-50%); }
+  .wide-felt .seat[data-seat="1"] .joker-call { left: calc(50% + var(--avatar)*.64); top: 0; bottom: auto; transform: none; }
+  .wide-felt .seat[data-seat="3"] .joker-call { left: auto; right: calc(50% + var(--avatar)*.64); top: 0; bottom: auto; transform: none; }
+  .short-felt {
+    --hand-card: min(var(--hand-width), calc(var(--felt-unit) * 22));
+    --face: min(var(--face-width), calc(var(--felt-unit) * 15));
+  }
+  @media (max-width: 600px) and (orientation: portrait) {
+    .felt-body {
+      --trick-aim: calc(var(--felt-unit) * 47);
+      --trick-clearance: calc(var(--avatar) + 12px);
+      --hand-bottom: calc(var(--felt-unit) * 2);
+    }
+    #trump { top: 8px; right: 8px; padding: 4px; }
+    #trump-mark { width: 23px; height: 23px; font-size: 1.18rem; }
+    #trump-name { font-size: 1rem; }
+  }
+  @media (max-height: 600px) and (orientation: landscape) {
+    .felt-body { --hand-bottom: 0px; }
+    #indicator { --open-center: calc(var(--felt-unit) * 40); }
+  }
+}
+@supports not (height: 1svh) {
+  #sheet { height: min(790px, calc(var(--usable-height) * .88)); }
+  #sheet::before { width: min(81%, 47vh, 380px); }
+  #sheet .modal-head { padding: clamp(12px, 3.3vh, 28px) 9px 5px; }
+  .match-facts span + span { margin-left: 8px; }
+  .format-picker label + label, .room-toggle:not(.room-mode) label + label { margin-left: 3px; }
+  .nav-button > svg + span, .brand > svg + span { margin-left: 5px; }
+  .team-tricks small { margin-right: 4px; }
+  #suit-track li + li { margin-left: 3px; }
+  .status-dock > div:first-of-type > * { margin-right: 6px; }
+}
+@supports not (aspect-ratio: 1) {
+  .card { display: inline-block; }
+  .card::before, #hand .card::before { content: ""; display: block; position: relative; width: 100%; padding-top: 146%; }
+  .table-stamp { height: clamp(65px, 8vw, 108px); }
+  .premium-chip { height: clamp(17px, calc(var(--avatar) * .47), 24px); }
+  #sheet::before { height: min(7vw, 4vh, 33px); }
+  .engraved-ring { padding-top: 83%; }
+}
+@supports not (inset: 0) {
+  #seats, .card-print, .deck-illustration, .card::after, .lobby-art::after, .card-flight-planes, .tuck-layer {
+    top: 0; right: 0; bottom: 0; left: 0;
+  }
+  #reactions-open { top: -2px; right: -2px; bottom: -2px; left: -2px; }
+  .lobby-art { top: 0; right: 0; bottom: 0; }
+  .felt-body::before { top: 6%; right: 3%; bottom: 7%; left: 3%; }
+  @media (min-width: 761px) and (min-height: 601px) { .lobby-art { left: 42%; } }
+  @media (max-width: 600px) and (orientation: portrait) { .lobby-art { left: 0; } }
+}
+
+/* Keep native dialog layout and animation intact when showModal is supported. */
+dialog:not([open]) { display: none; }
+html.has-modal, html.has-modal body { overflow: hidden; }
+.has-modal body::before {
+  content: "";
+  position: fixed;
+  top: 0; right: 0; bottom: 0; left: 0;
+  z-index: 9998;
+  background: #070e0bd1;
+}
+.has-modal dialog.active-modal {
+  display: block;
+  position: fixed;
+  top: var(--safe-top); right: var(--safe-right);
+  bottom: var(--safe-bottom); left: var(--safe-left);
+  height: fit-content;
+  margin: auto;
+  z-index: 9999;
+}

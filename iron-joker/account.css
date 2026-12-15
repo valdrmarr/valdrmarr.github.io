@@ -1,0 +1,57 @@
+/* A compact account panel that shares the profile's type and controls. */
+#clubAccount{
+ display:grid;gap:.88em;padding:1em 1.15em;border:1px solid #edca805c;border-radius:1.12em;
+ background:radial-gradient(ellipse at 0 0,#e6c46c13,transparent 65%),linear-gradient(115deg,#18352b,#0d241c);
+ box-shadow:inset 0 1px 0 #ffeecc0f;min-width:0
+}
+.acLead,.acDevice{display:flex;align-items:center;gap:.95em}
+.acLead>div{min-width:0}
+.acBadge{
+ flex:none;display:grid;place-items:center;width:2.9em;height:2.9em;color:var(--gold);
+ background:linear-gradient(152deg,#305143,#0c2019);border-radius:50%;border:1px solid #e8c47980
+}
+.acBadge .ico{width:1.6em;height:1.6em}
+.acLead h3{margin:0;color:#ffe8b6;font:400 1.35em/1.26 var(--display)}
+.acLead p{margin:.22em 0 0;color:#c0d0c3;line-height:1.36;font-size:.95em;overflow-wrap:anywhere}
+.acPair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.62em}
+.acPair button,.acDialog button{font-size:1em;line-height:1.24;padding:.67em .56em;min-height:max(42px,2.95em);border-radius:.85em}
+.acPair button{gap:.36em}
+.acPair button .ico{width:1.1em}
+.accountDialog.pop{width:min(94cqw,31.5em)}
+.accountDialog .bar h2{min-width:0;font-size:1.4em}
+.acDialog{display:grid;gap:.86em;grid-template-columns:minmax(0,1fr)}
+.acDialog .formfield{color:var(--cream);font-weight:700}
+.acDialog .formfield input{font-family:monospace;letter-spacing:.03em}
+.acDialog a,.acDialog .acText,.acDanger{color:var(--gold);text-align:center;align-content:center;font-size:.96em;text-underline-offset:.2em}
+.acDialog a{display:block;min-height:2.2em}
+.acDialog .acDanger{color:#f3b9a2}
+.acDialog .acDestroy{border-color:#d08a6b;color:#ffceb4}
+.acDialog .acDevice{padding:.52em 0;border-bottom:1px solid var(--line)}
+.acDialog .acDevice .ico,.acDialog strong{color:var(--cream)}
+.acDialog .acError{color:#ffbc9b;font-weight:600}
+.acError:empty{display:none}
+#acSecret{
+ display:block;width:100%;margin:0;padding:.85em .75em;resize:none;user-select:text;
+ color:#f9dd9d;background:#061712;border:1px solid #ceac67aa;border-radius:.68em;
+ font:600 clamp(16px,4.2cqw,20px)/1.6 monospace;letter-spacing:.025em;overflow-wrap:anywhere;text-align:center
+}
+@container(max-aspect-ratio:1/1){
+ #clubAccount{padding:1em;gap:.82em}
+ .acPair button{font-size:max(13px,.95em);min-height:44px}
+ .acLead p{font-size:max(13px,.91em)}
+ .acPair .ico{display:none}
+ .acLead h3{font-size:max(18px,1.3em)}
+}
+@container(max-width:325px){
+ .acPair{grid-template-columns:minmax(0,1fr)}
+ .acBadge{display:none}
+ .accountDialog .poptext{padding:1em}
+ #acSecret{height:6.7em}
+}
+@container(max-height:500px) and (min-aspect-ratio:1/1){
+ #clubAccount{gap:.6em;padding:.68em .86em}
+ .acPair button{min-height:2.9em;padding:.57em}
+ .accountDialog .poptext{padding:.78em 1.2em}
+ .accountDialog .bar{padding:.46em 1.2em}
+ .acDialog{gap:.65em}
+}

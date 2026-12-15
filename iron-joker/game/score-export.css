@@ -1,0 +1,87 @@
+#sheet .modal-head { gap: 7px; }
+#sheet .modal-head > div { flex: 1 1 auto; }
+#sheet-download {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  padding: 0;
+  color: #233d71;
+  border: 1px solid #40507a70;
+  background: #233d710d;
+  border-radius: 50%;
+}
+#sheet-download:active, #sheet-previous:active { background: #20366725; }
+#sheet-download:focus-visible, #sheet-previous:focus-visible { outline: 2px solid #233d71; }
+#sheet-previous {
+  align-self: center;
+  flex: none;
+  margin-block: 3px;
+  border: 1px solid #40507a45;
+  border-radius: 7px;
+  color: #213e71;
+  font: 600 .78rem/1.1 var(--ui);
+  background: #233d710a;
+  padding: 9px 14px;
+}
+#sheet-export {
+  width: min(438px, calc(var(--usable-width) - 16px));
+  padding: 14px;
+  color: #f0e5cf;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#sheet-export::backdrop { background: #03100fd6; }
+#sheet-export .modal-head { margin: 0 0 12px; }
+#sheet-export .modal-head h2 { color: #f0d7a1; }
+#sheet-image {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: max(115px, calc(var(--usable-height) - 248px));
+  margin: 0 auto;
+  border-radius: 2px;
+  box-shadow: 0 5px 16px #04111080;
+  -webkit-touch-callout: default;
+  -webkit-user-select: auto;
+  user-select: auto;
+}
+#sheet-export-note {
+  text-align: center;
+  color: #d3d9d3;
+  font-size: .79rem;
+  margin: 12px auto;
+  line-height: 1.3;
+}
+#sheet-export .export-actions { display: flex; gap: 8px; }
+#sheet-png, #sheet-share {
+  display: grid;
+  place-items: center;
+  min-height: 46px;
+  flex: 1;
+  border: 1px solid #cead73;
+  border-radius: 9px;
+  background: linear-gradient(160deg, #f8e3b2, #c59c5e);
+  font: 650 .85rem/1.1 var(--ui);
+  text-align: center;
+  text-decoration: none;
+  color: #282111;
+}
+#sheet-png:focus-visible { outline: 2px solid #fff3da; outline-offset: 3px; }
+#sheet-share { color: #f0daaf; background: #223b33; }
+@media (max-height: 490px) and (orientation: landscape) {
+  #sheet-export[open] {
+    width: min(490px, calc(var(--usable-width) - 16px));
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.85fr);
+    gap: 8px 14px;
+    align-items: center;
+    padding: 10px;
+  }
+  #sheet-image { max-height: calc(var(--usable-height) - 56px); grid-column: 1; grid-row: 1 / 4; }
+  #sheet-export .modal-head, #sheet-export-note, #sheet-export .export-actions { grid-column: 2; margin: 0; }
+  #sheet-export .export-actions { flex-direction: column; }
+  #sheet-png, #sheet-share { min-height: 40px; }
+}

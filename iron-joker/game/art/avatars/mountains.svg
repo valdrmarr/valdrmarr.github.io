@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="120" height="120" viewBox="0 0 120 120">
+  <title>Горы</title>
+  <defs>
+    <clipPath id="disc"><circle cx="60" cy="60" r="60"/></clipPath>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#203d5d"/><stop offset=".25" stop-color="#548eaa"/><stop offset=".52" stop-color="#ffbb76"/><stop offset=".64" stop-color="#ffeca7"/>
+    </linearGradient>
+    <radialGradient id="sun"><stop offset=".46" stop-color="#ffedac"/><stop offset="1" stop-color="#ffb670" stop-opacity="0"/></radialGradient>
+    <linearGradient id="shadow" x2=".6" y2="1">
+      <stop stop-color="#344167"/><stop offset=".6" stop-color="#557c9c"/><stop offset="1" stop-color="#96b9bf"/>
+    </linearGradient>
+    <linearGradient id="snow" x2=".45" y2="1">
+      <stop stop-color="#fffde1"/><stop offset=".43" stop-color="#fff4d9"/><stop offset="1" stop-color="#e0a587"/>
+    </linearGradient>
+    <path id="fir" d="M0 0L-4 12H-2L-6 21H-3L-9 33H9L3 21H6L2 12H4Z"/>
+  </defs>
+  <g clip-path="url(#disc)">
+    <path fill="url(#sky)" d="M0 0H120V120H0Z"/>
+    <circle cx="87" cy="38" r="35" fill="url(#sun)"/>
+    <circle cx="87" cy="38" r="14" fill="#fff9cd"/>
+    <path fill="#ffe2b7" opacity=".8" d="M0 34L29 37L43 36L64 39L12 39ZM80 28L114 25L120 31ZM0 42L11 41L36 43L20 44ZM71 43L105 40L120 44Z"/>
+    <path fill="#996b72" d="M0 53L16 39L24 48L29 46L55 69L95 50L105 39L112 47L120 45V103H0Z"/>
+    <path fill="#f3c9b2" d="M7 52L16 39L23 47L16 44L14 49L13 47ZM97 50L105 39L112 47L105 44L103 47L102 45Z"/>
+    <path fill="url(#shadow)" d="M-4 75L30 43L36 47L42 38L46 37L58 17L67 29L70 30L80 49L88 43L96 55L123 77V120H0Z"/>
+    <path fill="url(#snow)" d="M58 17L67 29L70 30L80 49L91 61L72 51L66 45L70 57L60 44L61 38L55 33L59 42L47 50L47 57L27 66L38 53L31 57L42 38L46 37ZM30 43L36 47L31 48L28 46L17 58ZM88 43L97 55L112 68L98 62L88 51L87 55L81 50Z"/>
+    <path fill="#8ca7b6" d="M58 17L56 25L50 34L52 33L48 43L43 44L42 49L34 55L42 38L46 37ZM67 29L75 47L65 37ZM42 56L20 79L33 69ZM55 45L53 64L35 76L43 63L49 61ZM87 53L94 63L104 67Z"/>
+    <path fill="#3b5376" d="M17 65L26 54L30 50L29 54L21 64L33 60L16 75ZM47 35L55 24L48 37L43 41ZM53 53L56 47L60 57L55 54L48 72ZM60 49L67 60L78 66L68 62L64 63ZM83 57L89 67L77 60Z"/>
+    <path fill="#255163" d="M0 58L13 62L31 74L51 78L63 83L84 71L97 69L120 56V120H0Z"/>
+    <path fill="#6a9291" d="M14 71L43 79L61 86L90 74L78 84L70 97L42 99Z"/>
+    <path fill="#f8dca6" d="M56 86L73 85L57 90L68 89L56 97L45 100L64 91H50L65 87Z"/>
+    <path fill="#153d48" d="M0 68L21 76L40 86L61 95L90 82L120 73V120H0Z"/>
+    <g fill="#0b2932">
+      <use xlink:href="#fir" transform="translate(16 63) scale(1.3)"/>
+      <use xlink:href="#fir" x="25" y="74"/>
+      <use xlink:href="#fir" transform="translate(34 83) scale(.58)"/>
+      <use xlink:href="#fir" transform="translate(81 85) scale(.58)"/>
+      <use xlink:href="#fir" x="90" y="74"/><use xlink:href="#fir" transform="translate(103 59) scale(1.48)"/>
+      <path d="M0 76Q30 93 53 99Q90 90 120 80V120H0Z"/>
+    </g>
+    <circle cx="60" cy="60" r="57" fill="none" stroke="#ffe8b6" stroke-opacity=".56" stroke-width="1.1"/>
+  </g>
+</svg>

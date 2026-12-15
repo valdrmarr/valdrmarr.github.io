@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 480" width="512" height="480" role="img" aria-label="Горная пика. Ирон Джокер">
+ <defs>
+  <linearGradient id="foil" x1="0%" y1="8%" x2="95%" y2="84%">
+   <stop stop-color="#f8d68b"/><stop offset=".18" stop-color="#ffeba8"/><stop offset=".31" stop-color="#fff3bd"/><stop offset=".52" stop-color="#edb64d"/><stop offset=".78" stop-color="#c78728"/><stop offset=".9" stop-color="#ffdc82"/><stop offset="1" stop-color="#fff0b0"/>
+  </linearGradient>
+  <linearGradient id="edge" x1=".15" y1="0" x2=".8" y2="1">
+   <stop stop-color="#ffe4a0"/><stop offset=".28" stop-color="#ffffe1"/><stop offset=".48" stop-color="#eeb657"/><stop offset=".69" stop-color="#fff2b0"/><stop offset="1" stop-color="#df9a39"/>
+  </linearGradient>
+  <linearGradient id="rock" x1=".25" y1="0" x2=".8" y2=".84"><stop stop-color="#231c12"/><stop offset=".39" stop-color="#141a15"/><stop offset=".92" stop-color="#090e0d"/></linearGradient>
+  <linearGradient id="ridge" x1="0" y1=".4" x2="1" y2=".6">
+   <stop stop-color="#ecb04c"/><stop offset=".28" stop-color="#fff2b8"/><stop offset=".53" stop-color="#ffe19b"/><stop offset=".86" stop-color="#e5a545"/><stop offset="1" stop-color="#ffdc81"/>
+  </linearGradient>
+ </defs>
+ <path fill="url(#foil)" stroke="url(#edge)" stroke-width="4" d="M256 12C205 70 84 151 37 217C-12 286 15 365 79 393C137 418 207 393 244 354Q238 434 166 461H346Q274 434 268 354C305 393 375 418 433 393C497 365 524 286 475 217C428 151 307 70 256 12Z"/>
+ <path fill="url(#rock)" d="M21 300L150 198L172 214L266 132L361 217L382 197L491 288C489 341 454 379 413 389C354 404 290 376 256 322C219 378 156 402 102 390C53 379 26 337 21 300Z"/>
+ <path fill="url(#ridge)" d="M24 317L151 223L166 235L265 166L368 260L287 213L263 190L220 253L238 244L174 309L193 272L116 323L206 230L158 267L143 252L69 328L96 282L29 333Z"/>
+ <path fill="url(#foil)" d="M265 166L368 260L303 221L316 253L278 214L263 190L220 253L235 220Z"/>
+ <path fill="url(#ridge)" d="M238 331L372 239L421 280L431 270L489 311L486 324L430 283L445 310L373 256L405 312L369 278L349 302L356 280L305 313L324 285Z"/>
+ <path fill="url(#rock)" d="M256 366Q250 420 203 451H309Q262 420 256 366Z"/>
+ <path d="M255 23C197 85 61 168 28 248M265 26C333 95 460 169 486 252" stroke="#fff4c4" fill="none" stroke-width="2.4" opacity=".66"/>
+</svg>

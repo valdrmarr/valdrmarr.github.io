@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="120" height="120" viewBox="0 0 120 120">
+  <title>Герб 1</title>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#104c7d"/><stop offset=".5" stop-color="#47b1d5"/><stop offset="1" stop-color="#163761"/>
+    </linearGradient>
+    <linearGradient id="gold" x1=".35" y1="0" x2=".64" y2="1">
+      <stop stop-color="#fff5a8"/><stop offset=".36" stop-color="#f8c440"/><stop offset=".74" stop-color="#eca22e"/><stop offset=".9" stop-color="#ffdf73"/><stop offset="1" stop-color="#c2791d"/>
+    </linearGradient>
+    <g id="wing">
+      <path d="M56 59C39 56 24 44 24 21Q14 29 27 47Q18 40 16 32Q8 40 24 54Q13 49 10 43Q7 53 24 61Q13 59 8 55Q10 65 26 67Q13 69 11 67Q16 76 31 73Q20 78 15 77Q22 84 39 76L56 80Z"/>
+      <path fill="#fff2a1" stroke="none" d="M50 61Q25 47 20 34Q22 49 46 63Q20 54 15 47Q21 60 43 65Q23 64 13 59Q20 68 45 68L23 73Q30 76 46 71Z"/>
+      <path fill="#ae641d" stroke="none" d="M45 61Q30 54 28 44Q36 54 46 55L53 72Q43 69 28 70L39 66L30 61L42 63L31 55Z"/>
+      <path fill="#ffda59" d="M48 77L35 91L41 95L56 82M31 90L38 85L41 90L47 91L46 97L43 92L40 98L38 92L34 96L35 91Z"/>
+    </g>
+    <clipPath id="sun"><circle cx="60" cy="27" r="13"/></clipPath>
+  </defs>
+  <circle cx="60" cy="60" r="60" fill="url(#sky)"/>
+  <circle cx="60" cy="60" r="56" fill="none" stroke="#fff1ba" stroke-width="4"/>
+  <circle cx="60" cy="60" r="53.5" fill="none" stroke="#99652a" stroke-width="1.3"/>
+  <g stroke="#633918" stroke-linejoin="round" stroke-width="1.2" fill="url(#gold)">
+    <path d="M38 31Q26 26 38 20L44 25L40 13L51 19L50 9L58 14L60 8L64 14L72 10L69 20L80 14L76 26L84 21Q93 30 82 32Z"/>
+    <g clip-path="url(#sun)" stroke="none"><path fill="#fff" d="M46 12H74V37H46Z"/><path fill="#de202a" d="M46 21H74V30H46Z"/><path fill="#ffda23" d="M46 30H74V42H46Z"/></g>
+    <circle cx="60" cy="27" r="13.4" fill="none"/>
+    <path d="M46 34C32 31 27 24 32 22Q23 24 31 34Q36 39 47 39M74 34C88 31 93 24 88 22Q97 24 89 34Q84 39 73 39"/>
+    <path d="M36 31H84Q81 40 64 42L67 45H53L56 42Q39 40 36 31Z"/>
+    <path fill="none" d="M39 34H81M50 38L53 36L56 39L60 36L64 39L67 36L70 38"/>
+    <path d="M55 77L43 100L51 98L52 104L57 101L60 110L63 101L68 104L69 98L77 100L65 77Z"/>
+    <path d="M60 86V104M57 87L53 98M63 87L67 98" fill="none"/>
+    <use xlink:href="#wing"/><use xlink:href="#wing" transform="translate(120 0) scale(-1 1)"/>
+    <path d="M47 64L54 54L50 54Q44 54 44 58Q41 52 48 50Q51 44 62 46L69 49L66 50L76 57L71 57L76 65Z"/>
+    <path fill="#372414" stroke="none" d="M50 50L59 49L53 52Z"/>
+    <path fill="none" d="M47 53L54 53L60 51M63 49L68 54L61 53L65 58L60 56L56 59"/>
+    <circle cx="60" cy="73" r="18" stroke-width="1.8"/>
+    <circle cx="60" cy="73" r="15" fill="#ffcd1b"/>
+    <path fill="#fffdf3" d="M60 58A15 15 0 0 0 47 80Q49 68 60 73Q54 66 60 58Z"/>
+    <path fill="#df2823" d="M60 58A15 15 0 0 1 73 80Q62 80 60 73Q54 66 60 58Z"/>
+    <path d="M22 84L45 100L47 98L24 81ZM21 79L32 75L30 84L26 90Z"/>
+    <path d="M75 100L94 78L88 89L85 82L95 73L93 84L101 81L95 89L87 91L90 97L81 96Z"/>
+  </g>
+  <circle cx="60" cy="60" r="58.7" fill="none" stroke="#cda654" stroke-width="2.6"/>
+</svg>

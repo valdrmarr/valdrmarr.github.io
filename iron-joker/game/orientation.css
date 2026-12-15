@@ -1,0 +1,51 @@
+.orientation-setting {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  grid-column: 1 / -1;
+  width: 100%;
+  color: #d7dcd5;
+  font: 520 .82rem/1.35 var(--ui);
+  text-align: left;
+}
+.orientation-modes {
+  display: grid;
+  grid-template-columns: minmax(0,.66fr) minmax(0,1.08fr) minmax(0,1.28fr);
+  align-items: stretch;
+  gap: 3px;
+  padding: 3px;
+  background: #070f0d99;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px #bfc9bf24;
+}
+.orientation-modes button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 6px 0;
+  color: #b7c5bd;
+  background: none;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  font: 540 clamp(.62rem,2.77vw,.77rem)/1.2 var(--ui);
+}
+.orientation-modes button:not(.card) > svg { width: 22px; height: 22px; }
+.orientation-modes button[aria-pressed=true] {
+  color: #f7dfaa;
+  border-color: #d6b06a77;
+  background: linear-gradient(135deg,#d9ba7636,#bd954e1c);
+  box-shadow: inset 0 1px 0 #f8eabd12;
+}
+.orientation-modes button:focus-visible { outline-offset: -2px; }
+.orientation-note { color: #bbc8bd; font: 450 .75rem/1.4 var(--ui); }
+.orientation-full { color: var(--gold-light); padding: 8px; background: transparent; border: 1px solid var(--line); border-radius: 8px; }
+#rules .orientation-setting { margin-block: 4px; }
+.settings-fields .orientation-setting { margin-bottom: 15px; }
+@media (orientation: landscape) and (max-width: 740px), (max-width: 340px) {
+  .orientation-modes button { font-size: .62rem; }
+  .orientation-modes { gap: 1px; }
+}

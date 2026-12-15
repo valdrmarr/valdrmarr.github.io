@@ -33,6 +33,17 @@ jobs:
             const src=html.match(/src="(profile\.js\?v=[0-9.]+)"/)?.[1];
             if(!src||!(await (await get(new URL(src,url))).text()).includes("/api/profile"))throw Error("Missing profile script");
           }
+          async function club() {
+            const server="https://iron-joker.youngcarp32.chatgpt.site";
+            const [menu,game]=await Promise.all([get(main),get(main+"game/")]);
+            if(!(await menu.text()).includes('name="application-version" content="0.7.0"') ||
+               !(await game.text()).includes('data-relay="'+server+'"'))throw Error("Club client missing");
+            const response=await get(server+"/api/account/me",{
+              method:"POST",headers:{"Content-Type":"application/json",Origin:origin},body:"{}"
+            });
+            if(response.headers.get("access-control-allow-origin")!==origin ||
+               (await response.json()).account!==null)throw Error("Club account API unavailable");
+          }
           async function rooms() {
             const h=await (await get(api+"/health")).json();
             if(h.rooms!==1||h.authoritative!==1||h.profiles!==1)throw Error("Missing room or profile binding");
@@ -50,7 +61,8 @@ jobs:
             process.exitCode=1;
           }
           await Promise.all([
-            probe("GitHub Pages",()=>site(main,api)),
+            probe("GitHub Pages",club),
+            probe("GitHub Pages legacy",()=>site(main+"legacy-0.6.4.html",api)),
             probe("Cloudflare client",()=>site(api+"/","same-origin")),
             probe("Room service",rooms),probe("Leaderboard",profile)
           ]);

@@ -1,0 +1,155 @@
+/* Keep every played rank upright, including the cards played from the sides. */
+#seats .seat .slot {
+  transform: translate(-50%,-50%) rotate(var(--landing-angle, 0deg));
+}
+/* Keep a permanent space on the felt for the first draw. Pile offsets are
+   measured in card widths. A card is 1.46 widths tall before its small tilt. */
+#lottery-table {
+  --pile-origin-x: 0;
+  --pile-origin-y: 0;
+  --pile-x: 0%;
+  --pile-y: 0%;
+  z-index: 41;
+}
+#lottery-table:empty { display: none; }
+#lottery-table,
+#seats .seat[data-seat] .slot.lottery-pile {
+  --face: min(var(--face-width), 10.3cqh);
+  display: block;
+  width: 0;
+  height: 0;
+  transform: none;
+  left: calc(50% + var(--pile-origin-x) * var(--face));
+  top: calc(50% + var(--pile-origin-y) * var(--face));
+}
+.seat[data-seat="0"] .lottery-pile, .seat[data-seat="2"] .lottery-pile {
+  --pile-origin-x: -.23;
+  --pile-origin-y: 1.68;
+  --pile-x: 6.5%;
+  --pile-y: 0%;
+}
+.seat[data-seat="2"] .lottery-pile { --pile-origin-y: -1.68; }
+.seat[data-seat="1"] .lottery-pile, .seat[data-seat="3"] .lottery-pile {
+  --pile-origin-x: -1.34;
+  --pile-origin-y: -.29;
+  --pile-x: 0%;
+  --pile-y: 5.5%;
+}
+.seat[data-seat="3"] .lottery-pile { --pile-origin-x: 1.34; }
+@container card-table (max-height:700px) and (min-aspect-ratio:1.15) {
+  #lottery-table, #seats .seat[data-seat] .slot.lottery-pile {
+    --face: min(var(--face-width), 12.6cqh);
+  }
+}
+@media (max-width:600px) and (orientation:portrait) {
+  /* The hand is still empty. Leave the south pile clear even on short phones. */
+  .felt-body:has(.seat .lottery-pile) :is(.seat[data-seat="0"] .identity, .table-tools) {
+    bottom: 5%;
+  }
+}
+#lottery-table .lottery-card {
+  box-shadow: 0 2px 6px #030e09a8, 0 0 0 3px #102b24, 0 0 0 4px #d5b57099;
+}
+.lottery-pile .lottery-card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform: translate(calc(-50% + var(--pile-depth) * var(--pile-x)), calc(-50% + var(--pile-depth) * var(--pile-y))) rotate(calc(var(--pile-angle) * .55));
+}
+.lottery-pile.winning .lottery-card:not(:last-child) {
+  outline: none;
+  box-shadow: 0 1px 2px #1c100b7a, 0 3px 4px #1c100b4a;
+}
+#seats .seat[data-seat="0"] .slot.tucked { top: calc(var(--trick-y,44%) + var(--face) * .32); }
+#seats .seat[data-seat="1"] .slot.tucked { left: calc(50% - var(--face) * .29); }
+#seats .seat[data-seat="2"] .slot.tucked { top: calc(var(--trick-y,44%) - var(--face) * .32); }
+#seats .seat[data-seat="3"] .slot.tucked { left: calc(50% + var(--face) * .29); }
+/* The pair lands together in the centre, regardless of the caller's seat. */
+#seats .seat[data-seat] .slot.sweep-pair {
+  left: 50%;
+  top: var(--trick-y, 44%);
+  transform: translate(-50%, -50%);
+}
+.slot.sweep-pair > .card {
+  grid-area: 1 / 1;
+  transform: translate(-41%, -2%) rotate(-7deg);
+}
+.slot.sweep-pair > .card:last-child {
+  transform: translate(41%, 2%) rotate(6deg);
+}
+.tuck-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.slot .card {
+  box-shadow: 0 1px 2px #1c100b7a, 0 3px 4px #1c100b4a;
+}
+.card-flight-planes {
+  position: absolute;
+  inset: 0;
+  -webkit-transform-style: preserve-3d;
+  transform-style: preserve-3d;
+}
+.card-flight-planes > .card {
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+.card-flight-shadow {
+  position: absolute;
+  inset: 1%;
+  transform-origin: center;
+  border-radius: 7% / 5%;
+  background: #1c100b;
+  filter: blur(2px);
+}
+@media (any-pointer:coarse) {
+  .card-flight-shadow {
+    filter: none;
+    box-shadow: 0 0 4px 1px #1c100b99;
+  }
+}
+#sound-toggle[aria-pressed="true"] .sound-off,
+#sound-toggle[aria-pressed="false"] .sound-waves { display: none; }
+.table-preferences {
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.table-preference {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  width: fit-content;
+  min-height: 44px;
+  cursor: pointer;
+  font-size: .88rem;
+  font-weight: 550;
+}
+.table-preference input { width: 18px; height: 18px; margin: 0; accent-color: var(--gold); }
+.settings-fields .table-preference { margin-top: 8px; }
+#hand .card {
+  transform: translateY(var(--drop));
+  rotate: var(--tilt);
+  transition: translate 120ms cubic-bezier(.33,1,.67,1), rotate 120ms ease-out, filter 140ms, box-shadow 140ms;
+}
+#hand .card.selected, #hand .card:focus-visible, #hand button.available:active, #hand button.dragging {
+  z-index: 2;
+  translate: 0 -18px;
+  rotate: 0deg;
+  transform: translateY(var(--drop));
+  box-shadow: 0 7px 14px #21120a61, 0 2px 3px #21120a44;
+}
+@media (hover:hover) {
+  #hand button.available:hover {
+    translate: 0 -18px;
+    rotate: 0deg;
+    transform: translateY(var(--drop));
+    box-shadow: 0 7px 14px #21120a61, 0 2px 3px #21120a44;
+    transition: translate 120ms cubic-bezier(.33,1,.67,1), rotate 120ms ease-out, filter 140ms, box-shadow 140ms;
+  }
+}
+#hand button.available.dragging {
+  z-index: 15;
+  transition: translate 120ms cubic-bezier(.33,1,.67,1), rotate 120ms ease-out;
+}
+html[data-motion="reduced"] #hand .card { transition: none; }

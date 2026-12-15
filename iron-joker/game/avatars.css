@@ -1,0 +1,91 @@
+.room-field.player-profile {
+  grid-template-columns: 46px minmax(0,1fr);
+  gap: 12px;
+  align-items: center;
+}
+.player-profile label { min-width: 0; }
+.avatar-choice, .avatar-grid img, .room-seat-number img {
+  border-radius: 50%;
+  background: #192624;
+}
+.avatar-choice, .avatar-grid img {
+  padding: 2px;
+  border: 1px solid #d5b774;
+  box-shadow: inset 0 0 0 1px #0005, 0 3px 8px #0005;
+}
+.avatar-choice {
+  width: 46px;
+  height: 46px;
+  position: relative;
+}
+.avatar-choice img, .room-seat-number img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+.avatar-choice svg {
+  position: absolute;
+  right: -3px;
+  bottom: -1px;
+  width: 18px;
+  height: 18px;
+  padding: 2px;
+  color: #271f11;
+  background: #e6ca8b;
+  border: 1px solid #26261f;
+  border-radius: 50%;
+}
+#avatar-catalog {
+  width: min(440px, calc(100% - 24px));
+  padding: clamp(13px, 4vw, 23px);
+  background: radial-gradient(ellipse at 40% -50%, #30483e, transparent 70%), #131c1b;
+}
+.avatar-grid {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: clamp(5px,2vw,12px);
+  margin-top: 16px;
+}
+.avatar-grid button {
+  display: flex;
+  position: relative;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px 3px 10px;
+  color: #e5e4d8;
+  border-radius: 12px;
+  font: 520 clamp(.74rem,3.15vw,.86rem)/1.25 var(--ui);
+  text-wrap: balance;
+  background: #f6f0dc06;
+  border: 1px solid #e8dfbe1a;
+}
+.avatar-grid img { width: min(21vw,80px); height: auto; aspect-ratio: 1; }
+.avatar-grid [aria-pressed="true"] {
+  color: #f9d999;
+  border-color: #dbb874;
+  background: linear-gradient(160deg,#e1c47b21,#a7874720);
+}
+.avatar-grid [aria-pressed="true"]::after {
+  content: "✓";
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 19px;
+  line-height: 19px;
+  border-radius: 50%;
+  background: #f3d396;
+  color: #252311;
+  box-shadow: 0 1px 5px #0006;
+}
+@media (hover:hover) {
+  .avatar-grid button:hover { border-color: #e6ca8b; }
+  .avatar-choice:hover { box-shadow: 0 0 0 3px #f8d89322; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  html[data-motion="full"] :is(.avatar-choice,.avatar-grid button) { transition: transform .14s, border-color .2s; }
+  html[data-motion="full"] :is(.avatar-choice,.avatar-grid button):active { transform: scale(.96); }
+}
