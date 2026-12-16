@@ -1,0 +1,30 @@
+name: Attach signed Iron Joker 0.7.3 to its draft
+on:
+  push:
+    branches:
+      - release/iron-joker-attach-073
+
+permissions:
+  contents: write
+jobs:
+  attach:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: mobile/club-android
+      - name: Check APK and attach it to draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: mobile/club-android
+        run: |
+          set -euo pipefail
+          apk=Iron-Joker-0.7.3-direct.apk
+          tag=iron-joker-v0.7.3
+          echo "8326f2ee5c7e2c05bc3a762fb38de0976a10e1c609d7412a05f06a1179b95903  $apk" > "$apk.sha256"
+          sha256sum --check "$apk.sha256"
+          test "$(gh release view "$tag" -R "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')" = true
+          gh release upload "$tag" -R "$GITHUB_REPOSITORY" "$apk" "$apk.sha256"
+          gh release view "$tag" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[]|[.name,.size,.digest,.state]'
