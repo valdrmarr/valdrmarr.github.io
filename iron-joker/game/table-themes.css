@@ -102,17 +102,17 @@
   color-scheme: light;
   --shell: #e3c9a1;
   --ink: #0a352d;
-  --soft: #524434;
+  --soft: #4b4032;
   --steel: #6a533e;
-  --ij-accent: #804122;
+  --ij-accent: #723719;
   --gold: var(--ij-accent);
   --gold-light: #703617;
   --line: #79492161;
   --glass: #faecd1;
   --felt-light:
-    linear-gradient(133deg, #56331415, transparent 22%, #fff8df28 25% 35%, transparent 48%),
+    linear-gradient(133deg, #5633140a, transparent 22%, #fff8df28 25% 35%, transparent 48%),
     radial-gradient(ellipse at 64% 38%, #fff9eb98, transparent 60%);
-  --felt: radial-gradient(ellipse 75% 79% at 49% 42%, #f5e3bf, #ebd6b2 53%, #ddc39c 81%, #ceac83);
+  --felt: radial-gradient(ellipse 75% 79% at 49% 42%, #f5e3bf, #ebd6b2 53%, #ddc39c 81%, #d7bb93);
   --surround: linear-gradient(131deg, #ead0a7, #f7e9c9 32%, #ecd5ae 72%, #dcc099);
   --panel: linear-gradient(135deg, #fff4d9, #f4e3c5 64%, #ecd4af);
   --ij-rim: #80552bb5;
@@ -129,11 +129,11 @@
   --turn-track: #08392f;
   --turn: #95fff0;
   --shine: #11715a60;
-  --success: #005339;
-  --warning: #774309;
-  --danger: #9e2327;
-  --team-1: #005440;
-  --team-2: #862f33;
+  --success: #004935;
+  --warning: #693608;
+  --danger: #8d1c20;
+  --team-1: #024a3a;
+  --team-2: #762428;
   --shade: #532c0c47;
   --veil: #261b12a6;
   --paper-base: #fff9e8;

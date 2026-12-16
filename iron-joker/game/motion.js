@@ -413,14 +413,36 @@ const TableMotion = (() => {
 
   function mix(a, b, t) { return a + (b - a) * t; }
 
+  // Use the entire flight for the flip. The first and last fifth accelerate
+  // and brake quadratically. The middle runs at constant angular velocity,
+  // including the edge-on frame. The tangent at each join is 225° per turn.
+  // A given device draws as many samples as its display clock allows.
+  function halfTurn(start, end, from, to, tilt) {
+    const points = [0,.2,.3,.4,.45,.5,.55,.6,.7,.8,1];
+    return points.map(t => {
+      const progress = t === 0 || t === 1 ? t : (t - .1) * 1.25;
+      const offset = t === 1 ? end : mix(start, end, t);
+      const angle = mix(from, to, progress);
+      const roll = tilt ? Math.round(100 * tilt * Math.sin(Math.PI * progress)) / 100 : 0;
+      const ease = t === 0 ? "cubic-bezier(.333333,0,.666667,.333333)"
+        : t === .8 ? "cubic-bezier(.333333,.666667,.666667,1)" : "linear";
+      return [offset, angle, roll, ease];
+    });
+  }
+  // Reuse immutable tracks. Only the player's concealed deal opens through
+  // the opposite long edge. The already exposed trump stays face up.
+  const handTurn = [[0,-180,0], ...halfTurn(.12, 1, -180, 0, 0)];
+  const playedTurn = [...halfTurn(0, .96, 180, 0, -5), [1,0,0]];
+  const lowTurn = [...halfTurn(0,.40,180,0,-5), ...halfTurn(.56,1,0,180,5)];
+
   // The same angles drive the two-sided card and its narrowing shadow.
-  function turnPath(flip, slam) {
+  function turnPath(flip) {
+    if (flip === "deal") return handTurn;
+    if (flip === "play") return playedTurn;
+    if (flip === "show-then-turn-down") return lowTurn;
     if (flip === "show") {
-      const end = slam ? .4 : .9;
+      const end = .9;
       return [[0,180,0],[end*.27,176,-3],[end*.67,89,-8],[end*.9,12,-3],[end,0,0],[1,0,0]];
-    }
-    if (flip === "show-then-turn-down") {
-      return [[0,180,0],[.16,90,-7],[.32,0,-2],[.56,0,0],[.78,90,7],[1,180,0]];
     }
     if (flip === "hide" || flip === "turn-down") {
       return [[0,0,0],[.18,4,2],[.52,90,8],[.8,170,3],[.91,180,0],[1,180,0]];
@@ -428,7 +450,7 @@ const TableMotion = (() => {
     return null;
   }
 
-  function travelPath(from, to, {pose, via, slam, insert, fade, drawSide, drop}) {
+  function travelPath(from, to, {pose, via, slam, insert, fade, drawSide, drop, opponent}) {
     let path, easing;
     if (drop) {
       // The player has already lifted the card. Settle straight onto the
@@ -441,8 +463,8 @@ const TableMotion = (() => {
         w:from.w * 1.15, h:from.h * 1.15, r:mix(from.r, to.r, .7)
       };
       path = [
-        {transform:pose(from), easing:easeOut},
-        {transform:pose(lifted), offset:.4, easing:easeInExpo},
+        {transform:pose(from), easing:opponent ? "cubic-bezier(.28,.31,.52,1)" : easeOut},
+        {transform:pose(lifted), offset:opponent ? .55 : .4, easing:opponent ? "cubic-bezier(.4,0,.75,.35)" : easeInExpo},
         {transform:pose(to)}
       ];
       easing = "linear";
@@ -474,7 +496,7 @@ const TableMotion = (() => {
           w:mix(from.w, to.w, t) * scale, h:mix(from.h, to.h, t) * scale, r:mix(from.r, to.r, t)
         })};
       });
-      easing = easeOut;
+      easing = opponent ? "cubic-bezier(.25,.36,.33,1)" : easeOut;
     }
     if (fade) {
       // Avoid reading the newly appended plane's default opacity in the
@@ -521,21 +543,22 @@ const TableMotion = (() => {
     layer.append(object);
     const pose = p => "translate3d(" + (p.x - origin.left - width / 2) + "px," + (p.y - origin.top - height / 2) + "px,0)" +
       " rotate(" + p.r + "deg) scale(" + p.w / width + "," + p.h / height + ")";
-    const trajectory = {pose, via, slam, insert, drawSide, drop, fade:flip === "hide" || !face};
+    const trajectory = {pose, via, slam, insert, drawSide, drop, fade:flip === "hide" || !face,
+      opponent:flip === "play" || flip === "show-then-turn-down"};
     const {path, easing} = travelPath(from, to, trajectory);
-    const turn = face && turnPath(flip, slam);
+    const turn = face && turnPath(flip);
     const horizontalEdge = flipAxis === "x";
-    const rotation = turn && turn.map(([offset,angle,tilt]) => ({
-      offset, transform:"perspective(520px) " + (horizontalEdge
+    const rotation = turn && turn.map(([offset,angle,tilt,easing="linear"]) => ({
+      offset, easing, transform:"perspective(520px) " + (horizontalEdge
         ? "rotateX(" + angle + "deg) rotateY(" + tilt + "deg)"
         : "rotateY(" + angle + "deg) rotateX(" + tilt + "deg)")
     }));
     const shadowPath = turn || [[0,0],[slam ? .4 : .5,0],[1,0]];
-    const shade = shadowPath.map(([offset,angle]) => {
+    const shade = shadowPath.map(([offset,angle,,easing="linear"]) => {
       const lift = drop ? 1 - offset : insert ? 0 : 4 * offset * (1-offset);
       const projection = Math.max(.12, Math.abs(Math.cos(angle*Math.PI/180)));
       const scale = horizontalEdge ? ".98," + projection : projection + ",.98";
-      return {offset, transform:"translate(" + (1+3*lift) + "px," + (2+8*lift) + "px) scale(" + scale + ")",
+      return {offset, easing, transform:"translate(" + (1+3*lift) + "px," + (2+8*lift) + "px) scale(" + scale + ")",
         opacity:(.27-.1*lift)*(.55+.45*projection)};
     });
     const timing = {duration:gameDuration(duration), easing:"linear", fill:"both"};
@@ -754,11 +777,11 @@ const TableMotion = (() => {
           const angle = ((i + position) % 7) - 3;
           const arrive = point => own || !point ? point : at(point, w * .6, w * .88, angle);
           const face = exposedSource ? indicator : own;
-          const flip = exposedSource ? (own ? null : "hide") : (own ? "show" : null);
+          const flip = exposedSource ? (own ? null : "hide") : (own ? "deal" : null);
           if (!origin) origin = layer.getBoundingClientRect();
           await fly(layer, from, arrive(anchor), {face,origin,size:exposedSource || (own ? anchor : null),
             backs:face ? null : backs,
-            flip,flipAxis:position%2===0 ? "x" : "y",duration:250,
+            flip,flipAxis:own || position%2!==0 ? "y" : "x",duration:250,
             departure:exposedSource ? null : () => footprint(source),
             landing:() => arrive(footprint(own || playerAnchor(seat)))}, signal);
         }
@@ -802,7 +825,7 @@ const TableMotion = (() => {
       await Promise.all(faces.map((face, i) => {
         const from = (own ? hand.get(face.dataset.cardId) : backs[i]) || anchor;
         return fly(layer, from, destinations[i], {
-          face, origin, size:destinations[i], flip:own ? null : "show", flipAxis, duration:200, slam:true,
+          face, origin, size:destinations[i], flip:own ? null : "play", flipAxis, duration:200, slam:true,
           landing:() => footprint(face), onLand:reveal[i]
         }, signal);
       }));
@@ -847,7 +870,7 @@ const TableMotion = (() => {
       await Promise.all([
         previous && settleHand(previous, signal),
         mode === "low" ? tuck(layer, position, start, finish, face, event.card, own, contact, signal)
-          : fly(layer, start, finish, {face, origin, size:finish, flip:own ? null : "show", flipAxis:position%2===0 ? "x" : "y",
+          : fly(layer, start, finish, {face, origin, size:finish, flip:own ? null : lottery ? "show" : "play", flipAxis:position%2===0 ? "x" : "y",
             duration, slam, drop:!!released, onLand:contact,
             drawSide:lottery && !tableDraw ? position : null,
             landing:() => footprint(face), departure:lottery ? () => footprint(deck()) : null}, signal)
