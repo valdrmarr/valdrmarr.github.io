@@ -429,9 +429,9 @@ const TableMotion = (() => {
       return [offset, angle, roll, ease];
     });
   }
-  // Reuse immutable tracks. Only the player's concealed deal opens through
-  // the opposite long edge. The already exposed trump stays face up.
-  const handTurn = [[0,-180,0], ...halfTurn(.12, 1, -180, 0, 0)];
+  // Keep the full angle, including the last frame. A concealed card tips
+  // around X through 270° into the hand. The exposed trump stays face up.
+  const handTurn = [[0,180,0], ...halfTurn(.12, 1, 180, 360, 0)];
   const playedTurn = [...halfTurn(0, .96, 180, 0, -5), [1,0,0]];
   const lowTurn = [...halfTurn(0,.40,180,0,-5), ...halfTurn(.56,1,0,180,5)];
 
@@ -781,7 +781,7 @@ const TableMotion = (() => {
           if (!origin) origin = layer.getBoundingClientRect();
           await fly(layer, from, arrive(anchor), {face,origin,size:exposedSource || (own ? anchor : null),
             backs:face ? null : backs,
-            flip,flipAxis:own || position%2!==0 ? "y" : "x",duration:250,
+            flip,flipAxis:own || position%2===0 ? "x" : "y",duration:250,
             departure:exposedSource ? null : () => footprint(source),
             landing:() => arrive(footprint(own || playerAnchor(seat)))}, signal);
         }
