@@ -142,9 +142,11 @@ const originalPortraits = new Map([
 const portraitTiles = ["Малхаз", "Вазген", "Доменти", "Кока", "Сандро", "Цупик", "Пцык", "Сос",
   "Вало", "Эбу", "Бубу", "Хох", "Чико"];
 function showRoster(view) {
+  previousScores = null;
   TableFormat.showPlayers(view);
   paintPresence(view.online ? online?.room : null);
   seatViews.forEach(({profile}, seat) => {
+    seatViews[seat].shown = null;
     const player = view.players[seat];
     const human = view.humanSeats.includes(seat) || player.takenOver;
     const portrait = profile.querySelector(".avatar img");
@@ -170,6 +172,8 @@ function paintPresence(room) {
 }
 function enterGame() {
   dealFan = null;
+  if (!state.online) botTurns.prepare();
+  previousHand = null;
   window.TableReactions?.reset();
   window.ScoreExport?.remember(online?.previousSheet || null);
   if (!state.online) window.TableRoomUI?.enteredSolo?.();
@@ -185,6 +189,7 @@ function enterGame() {
   $("penalty-note").textContent = TableOptions.penaltyNote(state.penalty) + " Колода «" + TableOptions.name(state.deckId) + "».";
 }
 function lobby() {
+  botTurns.close();
   window.TableReactions?.reset();
   window.ScoreExport?.remember(null);
   cardGesture?.cancel();
@@ -256,10 +261,10 @@ function advance() {
 function onlineReady() {
   return online?.status === "ready" && !online.pending && !onlineRequest;
 }
-// Draw a guest's choice immediately, using only the cards already visible on
-// this device. The host still owns the turn, the opponents and the result.
-function guestFrame(action) {
-  if ((!online.room.server && online.room.host) || state.turn !== 0 || state.phase !== action.type ||
+// Animate the player's visible move while waiting for the opponents.
+// Neither the preview nor its release pose commits a change to the game.
+function previewFrame(action) {
+  if ((online && !online.room.server && online.room.host) || state.turn !== 0 || state.phase !== action.type ||
       document.hidden || deferredRoomUpdates.length) return null;
   const me = state.players[0];
   const frame = {type:action.type, seat:0, state:{...state}};
@@ -280,7 +285,7 @@ function guestFrame(action) {
   } else return null; // An early joker can resolve other seats or two tricks.
   return frame;
 }
-function sameGuestFrame(local, host) {
+function samePreview(local, host) {
   if (!host || host.type !== local.type || host.seat !== 0 || host.automatic ||
       host.state.round !== local.state.round) return false;
   if (local.type === "bid") return local.bid === host.bid;
@@ -292,7 +297,7 @@ function sameGuestFrame(local, host) {
 }
 async function submitOnline(action, release) {
   if (!onlineReady()) return;
-  const preview = guestFrame(action);
+  const preview = previewFrame(action);
   const revision = online.room.gameRevision;
   // Keep the drop position local. The host renders its own room update,
   // whereas a guest animates immediately, before the reply arrives.
@@ -319,12 +324,7 @@ async function submitOnline(action, release) {
     }
   }
 }
-function takeAction(action, release = null) {
-  if (playingFrames || $("game").hidden) return;
-  clearTimeout(advanceTimer);
-  pendingJoker = null;
-  if (online) { submitOnline(action, release); return; }
-  const collectSeat = state.phase === "trick" ? state.winner : null;
+function applyLocal(action) {
   switch (action.type) {
     case "next": JokerGame.next(state); break;
     case "trump": JokerGame.chooseTrump(state, action.suit); break;
@@ -332,13 +332,111 @@ function takeAction(action, release = null) {
     case "play": JokerGame.play(state, action.cardId, action.mode, action.suit); break;
     case "slam": JokerGame.slam(state, action.cardId, action.all); break;
   }
+}
+
+// The game engine can simulate many candidate hands per bot decision.
+// A single warm worker owns only a copy of the active solo deal. The table
+// remains authoritative and handles transitions, animation and persistence.
+const botTurns = (() => {
+  const script = document.currentScript?.src || location.href;
+  let worker, ready = false, pending = null, serial = 0;
+  function retire() {
+    worker?.terminate();
+    worker = null;
+    ready = false;
+  }
+  function finish(data) {
+    const job = pending;
+    if (!job || (data && job.id !== data.id)) return;
+    pending = null;
+    clearTimeout(job.timer);
+    if (job.game !== state || online || state.online) { job.resolve([]); return; }
+    let frames;
+    if (data?.state && Array.isArray(data.frames)) {
+      // Only the scoring step can append a deal. That step always runs
+      // locally, so the exact history stays here, including premium cuts.
+      const history = state.history;
+      for (const key of Object.keys(state)) if (!(key in data.state)) delete state[key];
+      Object.assign(state, data.state, {history});
+      frames = data.frames;
+      for (const frame of frames) frame.state.history = history.slice();
+    } else {
+      retire();
+      applyLocal(job.action);
+      frames = JokerGame.takeTimeline(state);
+    }
+    storeGame();
+    job.resolve(frames);
+  }
+  function prepare() {
+    if (worker || state.difficulty === "novice" || typeof Worker !== "function") return;
+    try {
+      const current = new Worker(new URL("bot-turn.js?v=0.7.3", script));
+      worker = current;
+      current.onmessage = ({data}) => {
+        if (worker !== current) return;
+        if (data?.ready) ready = true;
+        else finish(data);
+      };
+      current.onerror = current.onmessageerror = event => {
+        if (worker !== current) return;
+        event.preventDefault?.();
+        retire();
+        finish();
+      };
+    } catch { retire(); }
+  }
+  function run(action) {
+    if (!ready || pending || state.online || state.difficulty === "novice") return null;
+    // Keep cheap operations, all scoring, and joker claims synchronous.
+    const needsBots = action.type === "play" ? state.trick.length < 3 :
+      action.type === "next" ?
+        (state.phase === "trick" && state.winner !== 0 && state.players[0].hand.length > 0) ||
+        (state.phase === "reveal" && state.leader !== 0) ||
+        (state.phase === "round" && state.round >= 11) :
+      action.type === "bid";
+    if (!needsBots) return null;
+    const id = ++serial;
+    // Planning reads only bid results from this set, never past tricks.
+    // Avoid cloning the entire 20-deal score sheet twice on every turn.
+    const history = state.history.filter(row => row.set === state.set)
+      .map(({set,players}) => ({set,players}));
+    return new Promise(resolve => {
+      pending = {game:state, id, action, resolve, timer:setTimeout(() => {
+        if (pending?.id === id) finish();
+      }, 1200)};
+      try { worker.postMessage({id, state:{...state, history}, action}); }
+      catch { finish(); }
+    });
+  }
+  // An accepted local move must survive an immediate exit. Complete it once
+  // before the page is frozen and ignore late replies from the old worker.
+  function close() { retire(); finish(); }
+  return {prepare, run, close, get busy() { return !!pending; }};
+})();
+
+function takeAction(action, release = null) {
+  if (playingFrames || $("game").hidden) return;
+  clearTimeout(advanceTimer);
+  pendingJoker = null;
+  if (online) { submitOnline(action, release); return; }
+  const collectSeat = state.phase === "trick" ? state.winner : null;
+  const task = botTurns.run(action);
+  if (task) {
+    // Start the human card flight immediately, including its release pose.
+    // The worker computes opponents' replies during that same flight.
+    const preview = action.type === "play" ? previewFrame(action) : null;
+    animateTable(preview ? [preview] : [], collectSeat, null, release, task);
+    return;
+  }
+  applyLocal(action);
   runTimeline(collectSeat, release);
 }
 function runTimeline(collectSeat = null, release = null) {
   storeGame();
   return animateTable(JokerGame.takeTimeline(state), collectSeat, null, release);
 }
-async function animateTable(frames, collectSeat, submission = null, release = null) {
+async function animateTable(frames, collectSeat, submission = null, release = null, localTurn = null) {
   const turn = ++generation;
   const confirmed = submission?.then(() => true, () => {
     if (turn === generation) TableMotion.cancel();
@@ -349,6 +447,11 @@ async function animateTable(frames, collectSeat, submission = null, release = nu
   const guest = online && (online.room.server || !online.room.host);
   menu();
   try {
+    if (localTurn && !frames.length) {
+      frames = await localTurn;
+      localTurn = null;
+      if (turn !== generation) return;
+    }
     if (frames[0]?.type === "lottery" && frames[0].state.lottery.length === 1) {
       paint({...frames[0].state, lottery:[], firstDealer:null, dealer:null, leader:null, chooser:null});
     }
@@ -368,9 +471,9 @@ async function animateTable(frames, collectSeat, submission = null, release = nu
     }
     // The animation sees the announced joker immediately. The rules still see
     // the true leader's suit and resolve all cards in clockwise order.
-    const visibleFrames = frames.map(event => event.state.earlyHigh
-      ? {...event, state:onFelt(event.state)} : event);
-    await TableMotion.run(visibleFrames, event => {
+    const visibleFrame = event => event.state.earlyHigh
+      ? {...event, state:onFelt(event.state)} : event;
+    const paintFrame = event => {
       if (turn !== generation) return;
       paint(event.state, event);
       window.TableReactions?.observe(event);
@@ -393,7 +496,14 @@ async function animateTable(frames, collectSeat, submission = null, release = nu
         if (event.automatic) say("Автоход · Новичок",event.state.players[event.seat].name);
         else say(phases[event.type], event.type === "play" || event.type === "bid" ? event.state.players[event.seat].name : "");
       }
-    }, {collectSeat, holdOpenTrump:guest, release});
+    };
+    await TableMotion.run(frames.map(visibleFrame), paintFrame, {collectSeat, holdOpenTrump:guest, release});
+    if (localTurn) {
+      const result = await localTurn;
+      if (turn !== generation) return;
+      const replies = samePreview(frames[0],result[0]) ? result.slice(1) : result;
+      if (replies.length) await TableMotion.run(replies.map(visibleFrame), paintFrame);
+    }
     if (confirmed) {
       // Keep the card on the felt even if the flight finishes before the
       // response. The host sends its state before acknowledging the command.
@@ -403,7 +513,7 @@ async function animateTable(frames, collectSeat, submission = null, release = nu
       const i = deferredRoomUpdates.findIndex(u => u.room.gameRevision !== revision);
       if (i !== -1) {
         const next = deferredRoomUpdates[i];
-        if (accepted && next.room.gameRevision === revision + 1 && sameGuestFrame(frames[0], next.events?.[0])) {
+        if (accepted && next.room.gameRevision === revision + 1 && samePreview(frames[0], next.events?.[0])) {
           // Consume exactly our own animation, keeping all replies, scoring
           // events and subsequent turns in their original order.
           deferredRoomUpdates[i] = {...next, events:next.events.slice(1)};
@@ -434,7 +544,7 @@ function onFelt(view) {
 }
 
 function slamJoker(card, all) {
-  if (!state || $("game").hidden || (online && !onlineReady()) || deferredRoomUpdates.length ||
+  if (botTurns.busy || !state || $("game").hidden || (online && !onlineReady()) || deferredRoomUpdates.length ||
       !JokerGame.slamSize(state) || !state.players[0].hand.some(c => c.id === card.id)) return;
   if (playingFrames) {
     // Local bots may have already decided their plays. Skip only their visual
@@ -446,7 +556,7 @@ function slamJoker(card, all) {
 }
 function offerSlam(view) {
   const size = JokerGame.slamSize(state);
-  if (!size || pendingJoker || (online && !onlineReady()) || deferredRoomUpdates.length ||
+  if (botTurns.busy || !size || pendingJoker || (online && !onlineReady()) || deferredRoomUpdates.length ||
       view.round !== state.round || view.players[0].hand.length !== size ||
       !["play", "trick"].includes(view.phase)) return;
   const dock = $("dock-actions");
@@ -486,7 +596,7 @@ function turnHasReachedFelt() {
     entry.seat === committed[i].seat && entry.card.id === committed[i].card.id);
 }
 function canDropCard(card) {
-  return !deferredRoomUpdates.length && (!online || onlineReady()) &&
+  return !botTurns.busy && !deferredRoomUpdates.length && (!online || onlineReady()) &&
     !pendingJoker && !document.hidden && !$("game").hidden && !document.querySelector("dialog[open]") &&
     state.phase === "play" && state.turn === 0 && turnHasReachedFelt() &&
     JokerGame.legalCards(state).some(c => c.id === card.id);
@@ -931,22 +1041,36 @@ function seatOrderStats(stat, bid, won) {
 }
 function paintSeats(view, event) {
   const lottery = view.phase === "lottery";
-  showLotteryPile($("lottery-table"), lottery ? view.lottery : [], null, 0);
+  const tablePile = $("lottery-table");
+  if (lottery || tablePile.childElementCount) showLotteryPile(tablePile, lottery ? view.lottery : [], null, 0);
   const resolved = view.phase === "trick" || view.phase === "round" || view.phase === "end";
   // Drawing cards and announcing a trick winner are not player decisions.
   const turn = event ? (["bidThinking","bid","play"].includes(event.type) ? event.seat : null)
     : ["trump","bid","play"].includes(view.phase) ? view.turn : null;
   JokerGame.seatOrder(view).forEach((i, tablePosition) => {
     const p = view.players[i];
-    const {seat,stat,slot,bubble,dealer,hiddenHand,call,modeLabel,suitLabel} = seatViews[i];
+    const target = seatViews[i];
+    const {seat,stat,slot,bubble,dealer,hiddenHand,call,modeLabel,suitLabel} = target;
+    const active = !resolved && turn === i;
+    const position = view.trick.findIndex(v => v.seat === i);
+    const entry = view.trick[position];
+    const count = p.hand.length;
+    const winner = resolved && view.winner === i || lottery && view.dealer === i;
+    const announcing = event?.type === "bid" && turn === i;
+    // A bot move ordinarily changes just the old and new turn owners.
+    // Deal counters are also written by the flight timeline. Reconcile them
+    // unconditionally on the first update after a deal or an interrupted one.
+    const shown = lottery || view.sweep || event?.type === "deal" ? null :
+      [tablePosition,view.phase,view.dealer === i,active,winner,count,p.bid,p.won,
+        position,entry?.card.id,entry?.mode,entry?.suit,view.trump,announcing ? event.bid : ""].join("/");
+    if (shown !== null && target.shown === shown) return;
+    target.shown = shown;
     if (seat.dataset.seat !== String(tablePosition)) seat.dataset.seat = tablePosition;
     setHidden(dealer,view.dealer !== i);
-    const active = !resolved && turn === i;
     seat.classList.toggle("active", active);
     if (active) setAttr(seat,"aria-current","true");
     else seat.removeAttribute("aria-current");
-    seat.classList.toggle("winner", resolved && view.winner === i || lottery && view.dealer === i);
-    const count = p.hand.length;
+    seat.classList.toggle("winner", winner);
     stat.toggleAttribute("data-deal-count",p.bid === null && !lottery);
     if (lottery || p.bid === null) {
       stat.classList.toggle("order-stats",false);
@@ -959,8 +1083,6 @@ function paintSeats(view, event) {
       seatViews[i].fanCount = fanCount;
       for (let j=0; j<hiddenHand.children.length; j++) setHidden(hiddenHand.children[j],j >= fanCount);
     }
-    const position = view.trick.findIndex(v => v.seat === i);
-    const entry = view.trick[position];
     const pair = view.sweep?.seat === i && view.phase === "trick";
     const under = !lottery && entry?.card.suit === -1 && entry.mode === "low";
     if (entry) slot.style.setProperty("--landing-angle", TableMotion.landingAngle(entry.card, tablePosition) + "deg");
@@ -975,7 +1097,7 @@ function paintSeats(view, event) {
     else showCard(slot,view.phase === "round" || view.phase === "end" ? null : entry?.card,under);
     slot.classList.toggle("winning", lottery ? view.dealer === i : view.phase === "trick" && view.winner === i && !!entry);
     let text = "";
-    if (event?.type === "bid" && turn === i) text = event.bid ? "Беру " + event.bid : "Пас";
+    if (announcing) text = event.bid ? "Беру " + event.bid : "Пас";
     setHidden(call,!(entry?.card.suit === -1 && !lottery && ["play","trick"].includes(view.phase)));
     if (!call.hidden) {
       const leading = !pair && position === 0;
@@ -1037,6 +1159,7 @@ function cardsInDealOrder(view) {
   }
   return dealFan.ids.map(id => remaining.get(id)).filter(Boolean);
 }
+let previousHand, previousScores;
 function paintHand(view, visible = view) {
   const cards = cardsInDealOrder(visible);
   const hand = $("hand");
@@ -1047,6 +1170,13 @@ function paintHand(view, visible = view) {
   if (!playingFrames && view.phase === "play" && (!online || onlineReady()) && JokerGame.slamSize(view)) {
     for (const card of cards) legal.add(card.id);
   }
+  // Opponents' cards, the room clock and presence updates do not rebuild
+  // a stationary hand. An active gesture always uses the live legality check.
+  setText($("hand-count"),countText(cards.length));
+  const signature = cardGesture ? null : [cards.map(c => c.id).join(","),isPlay,mayHold,
+    pendingJoker?.id,[...legal].join(",")].join("/");
+  if (signature !== null && signature === previousHand) return;
+  previousHand = signature;
   for (const [id,node] of handViews) {
     if (!cards.some(c => c.id === id)) { node.remove(); handViews.delete(id); }
   }
@@ -1077,12 +1207,20 @@ function paintHand(view, visible = view) {
     node.classList.toggle("selected", pendingJoker?.id === card.id);
   });
   hand.style.setProperty("--intervals", String(Math.max(1,cards.length - 1)));
-  setText($("hand-count"),countText(cards.length));
   cardGesture?.aim();
 }
 function paint(view, event) {
   displayedState = view;
-  TableFormat.paint(view);
+  // Team labels, premium markers and orders depend on the score, not
+  // on which of the four seats just put another card on the felt.
+  const scores = [view.phase,view.format,view.round,view.set,view.count,view.history.length,
+    ...view.players.flatMap(p => [p.bid,p.won,p.points])].join("/");
+  const scoreChanged = scores !== previousScores;
+  if (scoreChanged) {
+    previousScores = scores;
+    TableFormat.paint(view);
+  }
+  window.DealLights?.paint(view);
   const lottery = view.phase === "lottery";
   setAttr($("game"),"data-phase",view.phase);
   setText($("round"),lottery ? "Жеребьёвка" : sets[view.set - 1]);
@@ -1110,8 +1248,10 @@ function paint(view, event) {
   setText($("sheet-total"),String(view.players[0].points).replace("-", "−"));
   setAttr($("sheet-open"),"aria-label", view.format === "pairs" ? "Открыть лист счёта пар и игроков" : "Лист счёта. У вас " + view.players[0].points + " очков");
   document.querySelector("[data-deck]").classList.toggle("empty", !lottery && !view.remaining.length);
-  paintOrders(view);
-  if ($("sheet").open) scoreSheet();
+  if (scoreChanged) {
+    paintOrders(view);
+    if ($("sheet").open) scoreSheet();
+  }
   const visible = onFelt(view);
   paintSeats(visible,event);
   paintHand(view,visible);
@@ -1184,6 +1324,7 @@ function present() {
   paintTurnClock();
 }
 function stopTableAnimations(keepIntro = false, discardQueue = true, nextView = null) {
+  if (botTurns.busy) botTurns.close();
   if (cardGesture && !cardGesture.sameHand(nextView)) cardGesture.cancel();
   generation++;
   if (discardQueue) deferredRoomUpdates.length = 0;
@@ -1222,16 +1363,31 @@ function receiveOnline(update) {
     update.view.humanSeats.includes(seat) !== previous.humanSeats.includes(seat));
   if (playingFrames && !first && !document.hidden && update.status === "ready" &&
       update.view && (changed || rosterChanged || deferredRoomUpdates.length)) {
-    deferredRoomUpdates.push(update);
+    // A command acknowledgement normally arrives twice (state, then
+    // unlocked controls). Keep the animation once and the newest clock.
+    const queued = deferredRoomUpdates.at(-1);
+    if (queued && update.view === queued.view && !update.events?.length &&
+        update.room.gameRevision === queued.room.gameRevision &&
+        update.room.matchNumber === queued.room.matchNumber) {
+      deferredRoomUpdates[deferredRoomUpdates.length - 1] = {...update, events:queued.events};
+    } else deferredRoomUpdates.push(update);
     return;
   }
   if (!online) soloBeforeRoom = state;
+  // submitOnline already locks the local controls and paints the preview.
+  // Avoid tearing down the hand for its synchronous pending notification.
+  if (!changed && !rosterChanged && state === update.view && onlineRequest &&
+      update.pending && !online.pending && update.status === "ready" &&
+      !update.events?.length && update.room === online.room) {
+    online = update;
+    return;
+  }
   // The host announces a turn and starts its clock separately. Do not
   // rebuild the bid dialog (or disturb a held card) for just the clock.
   const clockOnly = !changed && !rosterChanged && state === update.view &&
     update.status === "ready" && online.status === "ready" &&
     !update.pending && !online.pending && !onlineRequest && !playingFrames &&
-    !!update.room.turnClock && !update.events?.length &&
+    !update.events?.length && !!update.room.nextDealAt === !!online.room.nextDealAt &&
     (state.turn === 0 || update.room.seats.every((seat,i) => seat?.online === online.room.seats[i]?.online));
   online = update;
   if (!first && !rematch) paintPresence(online.room);
@@ -1256,7 +1412,7 @@ function receiveOnline(update) {
   }
   if (first || rematch) {
     enterGame();
-    if (!update.events?.length) paint(state);
+    if (!update.events?.length && TableFormat.activeIntro) paint(state);
   } else if (rosterChanged) showRoster(state);
   const collectSeat = changed && !rematch && previous?.phase === "trick" ? previous.winner : null;
   if (update.events?.length || Number.isInteger(collectSeat) || TableFormat.activeIntro) {
@@ -1512,6 +1668,7 @@ document.querySelectorAll("dialog").forEach(d => {
 });
 document.addEventListener("visibilitychange",scheduleAdvance);
 document.addEventListener("visibilitychange", () => {
+  if (document.hidden && botTurns.busy) botTurns.close();
   if (!document.hidden && online && !playingFrames) paintTurnClock();
 });
 $("lobby-deck").append(
@@ -1528,7 +1685,7 @@ if (state) {
 bindDifficulty();
 lobby();
 if (typeof TableRooms !== "undefined") TableRooms.on(receiveOnline);
-window.addEventListener("pagehide", () => stopTableAnimations());
+window.addEventListener("pagehide", () => { botTurns.close(); stopTableAnimations(); });
 window.addEventListener("pageshow", event => {
   if (!event.persisted) return;
   for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();

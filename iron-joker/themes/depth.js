@@ -496,7 +496,7 @@ function layout(mesh,theme,time,x,y,drift,control={}){
  return {objects,shades,heroPos:shades.subarray(15),step:0}
 }
 
-function pipeline(gl,theme,images,quality=1){
+async function pipeline(gl,theme,images,quality=1,stopped){
  const fan=theme==='fan',club=theme==='club',trick=theme==='trick';
  const dispose=[];
  function own(item,kind){
@@ -508,17 +508,29 @@ function pipeline(gl,theme,images,quality=1){
   for(const [source,type] of [[vertex,gl.VERTEX_SHADER],[fs,gl.FRAGMENT_SHADER]]){
    const shader=own(gl.createShader(type),'Shader');
    gl.shaderSource(shader,source);gl.compileShader(shader);
-   if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(shader));
    gl.attachShader(prog,shader)
   }
   gl.linkProgram(prog);
+  return prog;
+ }
+ function uniforms(prog){
   if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));
   const res={prog};
   for(const name of ['frame','eye','lamp','depthOnly','kind','fan','angle','stepAngle','heroPos','shades[0]','shadowMap','printMap'])res[name]=gl.getUniformLocation(prog,name);
   return res
  }
- const lit=program(fragment.replace('CLUB',String(club)).replace('TRICK',String(trick)));
- const shadow=trick?null:program(shadowFragment);
+ const concurrent=gl.getExtension('KHR_parallel_shader_compile');
+ const front=program(fragment.replace('CLUB',String(club)).replace('TRICK',String(trick)));
+ const back=trick?null:program(shadowFragment);
+ // Submit both passes first. Reading the compile/link status synchronously
+ // used to block the return animation on mobile GPUs.
+ if(concurrent){
+  while(!stopped()&&!gl.isContextLost()&&[front,back].some(program=>program&&!gl.getProgramParameter(program,concurrent.COMPLETION_STATUS_KHR))){
+   await new Promise(resolve=>requestAnimationFrame(resolve));
+  }
+ }
+ if(stopped()||gl.isContextLost())return null;
+ const lit=uniforms(front),shadow=back&&uniforms(back);
  const passes=shadow?[shadow,lit]:[lit],floorFrame=pose(0,0,0);
  const mesh=shapes((vertices,indices)=>{
   const vao=own(gl.createVertexArray(),'VertexArray');gl.bindVertexArray(vao);
@@ -655,18 +667,19 @@ function mount(host,theme){
   request=requestAnimationFrame(draw);
   // Measure RAF delivery, not the intentional gaps between idle renders.
   // Back off only during sustained stalls, without reallocating the canvas.
-  if(tick&&now-tick>55){
+  if(tick&&now-tick>38){
    if(++stalls>=4){slowUntil=now+2000;stalls=0}
   }else if(stalls)stalls--;
   tick=now;
   const active=elapsed<2.5||now<activeUntil||press||turn||replayAt||abs(velocity)>.1;
   const slow=now<slowUntil;
-  const fps=active?(slow?30:40):(slow?20:trick?30:24);
+  // Render on each vsync for every moving or interactive scene. Only a
+  // sustained overload or power saving reduces the rate. Keep timestamps in
+  // milliseconds so velocity does not depend on the refresh rate.
+  const gap = slow ? 1000/30 : active ? 0 : 1000/60;
   const delta=last?now-last:0;
-  // Carry fractional idle time so a 60 Hz display can average 24 fps.
-  const extra=delta+(active?0:carry)-1000/fps;
-  if(delta&&extra< -1.6)return;
-  carry=active?0:Math.min(25,Math.max(0,extra));
+  if(gap&&delta&&delta+carry<gap-.65)return;
+  carry=gap?Math.min(gap*.6,Math.max(0,delta+carry-gap)):0;
   last=now;
   // Idle on a 30 Hz display can legitimately take two refreshes.
   const dt=Math.min(active?.056:.067,delta*.001);
@@ -710,7 +723,7 @@ function mount(host,theme){
   const bound=n=>Math.max(-1,Math.min(1,n));
   if(trick&&press&&dragged){
    const delta=(e.clientX-press.lastX)*Math.PI*2/box.width;
-   const dt=Math.max(.012,(e.timeStamp-press.lastTime)*.001);
+   const dt=Math.max(.004,(e.timeStamp-press.lastTime)*.001);
    control.phase+=delta;
    velocity=mix(velocity,Math.max(-10,Math.min(10,delta/dt)),.58);
    press.lastX=e.clientX;press.lastTime=e.timeStamp
@@ -762,16 +775,18 @@ function mount(host,theme){
    img.onload=ok;img.onerror=fail;
    img.src='/iron-joker/themes/'+sources[key]+'.webp'
   });
+  if(img.decode)await img.decode().catch(()=>{});
   return [key,img]
  };
- Promise.all(textureKeys(theme).map(load)).then(rows=>{
+ Promise.all(textureKeys(theme).map(load)).then(async rows=>{
   if(closed)return;
   const width=host.getBoundingClientRect().width*(window.devicePixelRatio||1);
   const scale=Math.min(2.5,Math.max(1.25,Math.round(width/212)*.5));
   canvas.width=424*scale;canvas.height=384*scale;
   gl=canvas.getContext('webgl2',{alpha:true,antialias:true,depth:true,premultipliedAlpha:false,powerPreference:'low-power'});
   if(!gl){standby();return}
-  scene=pipeline(gl,theme,Object.fromEntries(rows),scale/2);
+  scene=await pipeline(gl,theme,Object.fromEntries(rows),scale/2,()=>closed);
+  if(closed||!scene){if(!closed)standby();return}
   if(gl.getError()!==gl.NO_ERROR)throw Error('Graphics initialization failed');
   sync()
  }).catch(()=>{if(!closed){standby();exit()}});

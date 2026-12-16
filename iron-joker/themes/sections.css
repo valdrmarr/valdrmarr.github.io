@@ -1,0 +1,160 @@
+/* The four destinations stay on the same baseline above the gesture area.
+   The short stroke moves between tabs, while the bar itself never remounts. */
+:root{
+ --rail-ink:#e0e6d8;--rail-hi:#ffda8b;--rail-glow:#ffcd6b70;--rail-rule:#edce864f;
+ --rail-bed:linear-gradient(180deg,#0b241c,#051710);--paper:#0e261e;
+}
+:root[data-theme=fan]{
+ --cream:#fff2e5;--hint:#dfbdbd;--gold:#fac4a2;--line:#f9ba9e47;
+ --rail-hi:#ffceb0;--rail-ink:#ebced0;--rail-glow:#ff957d72;--rail-rule:#ffcdad4f;
+ --rail-bed:linear-gradient(180deg,#260a15,#16060e);--paper:#210b14;--glint:#ffd9c430;
+ --cloth:radial-gradient(ellipse at 18% 0%,#621c31,transparent 71%),linear-gradient(148deg,#310e19,#16080f 87%);
+ --tile:linear-gradient(130deg,#ffffff0b,#d5677407),#32121e;--well:#170710aa;--pick:#5b2331;--icon:#692e39;
+ --action:linear-gradient(167deg,#fff1d2,#f3bd9e);--action-ink:#2c1119;--round:1.28em;--action-radius:3em;
+ --motif:url("fan-still.webp");--fire:#ffceb0;--shadow:#19020b55;--shade:#200812;--crest-fade:#2c0a17bb;
+}
+:root[data-theme=trick]{
+ --cream:#ffebcb;--hint:#d2c0ad;--gold:#ff7454;--line:#f9d1a142;
+ --rail-hi:#ff7251;--rail-ink:#e9d8bd;--rail-glow:#ff3b1380;--rail-rule:#ffe0ad42;
+ --rail-bed:linear-gradient(#130e0a,#050404);--paper:#100e0c;--glint:#ffb68420;
+ --cloth:radial-gradient(ellipse 82% 56% at 92% -12%,#491b12,transparent),linear-gradient(134deg,#181310,#060605 78%);
+ --tile:linear-gradient(135deg,#251f1a,#181512);--well:#090807;--pick:#442018;--icon:#39201a;
+ --action:linear-gradient(145deg,#ff7758,#ff5534 67%);--action-ink:#170805;--round:.34em;--action-radius:.3em;
+ --motif:url("trick-still.webp");--fire:#ff6745;--shadow:#0007;--shade:#100d0b;--crest-fade:#0d0a08a6;
+}
+:root[data-theme=flight]{
+ color-scheme:light;--cream:#10392e;--gold:#803d1b;--hint:#545540;--line:#81502e52;
+ --rail-hi:#773314;--rail-ink:#143f34;--rail-glow:#9c4a192e;--rail-rule:#8a4c2863;
+ --rail-bed:linear-gradient(#f2dfbe,#e4caa2);--paper:#f0dfc0;--glint:#fffbedb8;
+ --cloth:radial-gradient(ellipse at 25% 0,#fff7df95,transparent 70%),linear-gradient(126deg,#ecd3ae,#f5e4c6 58%,#e0c59b);
+ --tile:linear-gradient(140deg,#fff8e4ba,#fae8c984);--well:#6a401911;--pick:#ffefd0;--icon:#fff4db;
+ --action:linear-gradient(152deg,#185e4a,#09372c);--action-ink:#fff5da;--round:.72em;--action-radius:.68em;
+ --motif:url("flight-still.webp");--fire:#145241;--shadow:#57341524;--shade:#efe1bf;--crest-fade:#f4dfbdbf;
+}
+#game{--rail-height:clamp(58px,8.75cqh,88px);--rail-gap:clamp(5px,1.3cqh,15px);background:var(--ij-curtain)}
+#clubNav{
+ position:absolute;z-index:4;bottom:calc(var(--bottom) + var(--rail-gap));
+ left:max(4.3cqw,var(--l));right:max(4.3cqw,var(--r));max-width:1000px;height:var(--rail-height);
+ margin-inline:auto;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch;
+ border-top:1px solid var(--rail-rule);color:var(--rail-ink)
+}
+#clubNav>i{position:absolute;top:-2px;left:0;width:25%;transform:translateX(calc(100% * var(--tab)));pointer-events:none}
+#clubNav>i:before{display:block;content:'';margin:auto;width:42%;max-width:70px;height:3px;
+ background:linear-gradient(90deg,transparent,var(--rail-hi) 34% 66%,transparent);border-radius:8px;
+ box-shadow:0 2px 12px var(--rail-glow)}
+#clubNav>i:after{content:'';width:5px;height:5px;background:var(--rail-hi);transform:rotate(45deg);
+ display:block;margin:-4px auto 0;box-shadow:0 0 7px var(--rail-glow)}
+.railButton{display:flex;flex-direction:column;justify-content:center;align-items:center;min-width:0;gap:clamp(3px,.64cqh,8px);
+ font:650 clamp(12px,3.38cqw,17px)/1.18 var(--ui);white-space:nowrap;position:relative;padding-top:.28em;color:inherit}
+.railButton .ico{width:clamp(21px,5.95cqw,32px);height:auto;color:var(--ij-spark);stroke-width:1.55}
+.railButton[aria-current]{color:var(--rail-hi);font-weight:800}
+.railButton[aria-current] svg.ico{stroke-width:2;filter:drop-shadow(0 1px 5px var(--rail-glow));color:inherit;transform:translateY(-1px)}
+#game .page.section{padding-bottom:calc(var(--bottom) + var(--rail-height) + var(--rail-gap) + max(5px,1cqh));backdrop-filter:none}
+#game:not([data-page=home]){background:var(--rail-bed)}
+#game:not([data-page=home]) .scene{display:none}
+#game .page{background:transparent}
+#game:not([data-page=home]) #app{background:radial-gradient(ellipse at 50% 20%,var(--glint,#35785826),transparent 79%)}
+@container(max-aspect-ratio:1/1){
+ #game .panel{border-radius:0 0 1.15em 1.15em;box-shadow:none}
+ #game .page.section{padding-bottom:calc(var(--bottom) + var(--rail-height) + var(--rail-gap) + 1px)}
+}
+@container (min-aspect-ratio:1/1) or (max-height:620px){
+ #clubNav,.page.section{--rail-height:clamp(43px,12.5cqh,68px);--rail-gap:clamp(2px,1.1cqh,9px)}
+}
+@container (min-aspect-ratio:1.12/1){
+ .railButton{flex-direction:row;gap:.56em;font-size:clamp(12px,1.86cqw,18px)}
+ .railButton .ico{width:1.52em}
+}
+@container (max-height:340px){
+ #clubNav,.page.section{--rail-height:12.4cqh;--rail-gap:1px}
+ .railButton{font-size:clamp(10px,4cqh,13px)}
+}
+@container (max-height:620px) and (max-aspect-ratio:1/1){
+ #clubNav,.page.section{--rail-height:clamp(42px,8.75cqh,54px);--rail-gap:2px}
+ .railButton{font-size:11px;gap:2px}
+ .railButton .ico{width:18px}
+}
+@media (prefers-reduced-motion:no-preference){
+ :root:not([data-motion=reduced]) #clubNav>i{transition:transform .32s cubic-bezier(.2,.8,.17,1)}
+ :root:not([data-motion=reduced]) .railButton,
+ :root:not([data-motion=reduced]) .railButton .ico{transition:color .19s,transform .24s cubic-bezier(.25,.91,.2,1)}
+}
+@media(hover:hover){.railButton:hover{color:var(--rail-hi)}}
+#clubNav :focus-visible{outline-offset:-3px}
+#game .v-profile .right{justify-content:flex-start}
+.v-profile .right .listing .choice{min-height:4.7em}
+.v-profile .right .listing .choice .symbol{border-color:var(--line)}
+/* All secondary surfaces share the theme, including the guest profile, deck
+   descriptions and flag search. Card faces and backs are independent. */
+:root:not([data-theme=club]) body{background:var(--ij-curtain)}
+:root:not([data-theme=club]) #game :is(.panel,.pop){
+ background:var(--cloth);border-color:var(--line);box-shadow:0 5px 24px var(--shadow);
+ color:var(--cream)
+}
+:root:not([data-theme=club]) #game :is(.bar h1,.bar h2,.page h2,.pop h2,.acLead h3,.facePreview strong,.desc strong,.toggleRow,.flagChoice,.row strong,.pod strong,.deck-picker strong,#deck-choices strong,.acDialog .formfield){
+ color:var(--cream);text-shadow:none
+}
+:root:not([data-theme=club]) #game :is(.choice,.row,.award,.sign,details,.toggleRow,.mixer,.trackOption,.deck-picker,#deck-choices button,.themeOption,.flagChoice,#clubAccount){
+ color:var(--cream);border-color:var(--line);background:var(--tile);border-radius:var(--round);
+ box-shadow:inset 0 1px var(--glint),0 2px 6px var(--shadow)
+}
+:root:not([data-theme=club]) #game :is(.desc small,.hint,.acLead p,.bigstat span,.deck-picker small,#deck-choices small,.songTime,.toggleRow small,.acDialog p,.pop p,.rules p,.row small,.sign small,.flagChoice small){
+ color:var(--hint)
+}
+:root:not([data-theme=club]) #game :is(.choice>.ico,.kicker,.trackOption .tick,.musicStatus,.acDialog a,.textAction,.medal,.acBadge,.choice .symbol,.volume b,.flagChoice .ico:last-child){
+ color:var(--gold)
+}
+:root:not([data-theme=club]) #game :is(.circle,.choice .symbol,.medal,.acBadge){background:var(--icon);border-color:var(--line);color:var(--gold)}
+:root:not([data-theme=club]) #game :is(.tabs,.timeTabs,.bigstat,.flagButton,.formfield input,.search,.idField,.track){
+ background:var(--well);color:var(--cream);border-color:var(--line)
+}
+:root:not([data-theme=club]) #game :is(.tabs button,.timeTabs button){color:var(--hint)}
+:root:not([data-theme=club]) #game :is(.tabs button.pressed,.timeTabs button.chosen,.themeOption.sel,.flagChoice[aria-pressed=true],.trackOption.sel,#deck-choices button[aria-pressed=true],.row.mine){
+ color:var(--gold);background:var(--pick);box-shadow:inset 0 0 0 1px var(--gold);border-color:var(--gold)
+}
+:root:not([data-theme=club]) #game :is(.goldbtn,.award.done .medal){
+ background:var(--action);color:var(--action-ink);border:1px solid var(--line);box-shadow:0 4px 10px var(--shadow),inset 0 1px var(--glint);text-shadow:none
+}
+:root:not([data-theme=club]) #game :is(.plainbtn,.goldbtn){border-radius:var(--action-radius)}
+:root:not([data-theme=club]) #game .plainbtn{color:var(--cream);background:var(--tile);border-color:var(--line);box-shadow:inset 0 1px var(--glint)}
+:root:not([data-theme=club]) #game .mixer .toggleRow{background:none;box-shadow:none;border:0;border-bottom:1px solid var(--line);border-radius:0}
+:root:not([data-theme=club]) #game :is(.track span,[aria-checked=true] .switch){background:var(--fire)}
+:root:not([data-theme=club]) #game [aria-checked=true] .switch:before{background:var(--action-ink)}
+:root:not([data-theme=club]) #game .mixer .volume input{background:linear-gradient(90deg,var(--fire) 0 var(--pct),var(--line) var(--pct) 100%) center/100% .32em no-repeat}
+:root:not([data-theme=club]) .mixer .volume input::-webkit-slider-thumb{background:var(--fire);border-color:var(--glint)}
+:root:not([data-theme=club]) .mixer .volume input::-moz-range-thumb{background:var(--fire);border-color:var(--glint)}
+:root:not([data-theme=club]) #game :is(.passport,.facePreview,.prize){
+ background:linear-gradient(118deg,var(--shade) 10%,var(--crest-fade) 85%),var(--motif) right 35%/auto 155% no-repeat,var(--tile);
+ border-color:var(--line);border-radius:var(--round)
+}
+:root:not([data-theme=club]) #game .guide{
+ background:linear-gradient(0deg,#0e0806f5 1%,#120705ab 35%,transparent 65%),var(--master) center 12%/cover;
+ border-radius:var(--round)
+}
+:root:not([data-theme=club]) #game .guide .gmsg :is(p,h2){color:#fff3dc;text-shadow:0 1px 6px #000b}
+:root:not([data-theme=club]) #game .guide .gmsg .kicker{color:#ffdcaf}
+@container(max-aspect-ratio:1/1){
+ :root:not([data-theme=club]) #game .guide{
+  background:linear-gradient(90deg,transparent 17%,#190e0aed 49%,#120c0afa),var(--master) left 21%/50% auto no-repeat,#140907
+ }
+}
+:root[data-theme=fan] #game :is(.bar h1,.bar h2,.page h2,.passport h2){font-weight:500;letter-spacing:-.043em}
+:root[data-theme=fan] #game .bar{background:linear-gradient(110deg,#fbd0c00c,transparent 44%,#feb08a0c)}
+:root[data-theme=fan] #game :is(.circle,.choice .symbol,.acBadge){box-shadow:inset 0 1px #ffcfb73b,0 4px 10px #0e010633}
+:root[data-theme=trick] #game :is(.bar h1,.bar h2,.page .lead h2,.settings h2,.goldbtn){
+ font-family:IJPoster,var(--ui);text-transform:uppercase;letter-spacing:.022em;font-weight:700
+}
+:root[data-theme=trick] #game .bar h1{transform:skewX(-6deg)}
+:root[data-theme=trick] #game .bar{background:linear-gradient(111deg,#ff56370a,transparent 60%);border-color:#ff56374d}
+:root[data-theme=trick] #game :is(.tabs,.tabs button,.bigstat,.formfield input,.search,.circle,.acBadge,.choice .symbol){border-radius:.32em}
+:root[data-theme=trick] #game .award.done{border-left:3px solid var(--fire)}
+:root[data-theme=flight] #game :is(.goldbtn,.award.done .medal){box-shadow:inset 0 0 0 3px #144d3e,inset 0 0 0 4px #f4d39587,0 2px #09291e}
+:root[data-theme=flight] #game :is(.search input,.formfield input)::placeholder{color:#706855}
+:root[data-theme=flight] #game :is(.bar h1,.bar h2,.page h2,.passport h2){font-weight:660;letter-spacing:-.036em}
+:root[data-theme=flight] #game .bar{border-bottom:3px double var(--line)}
+:root[data-theme=flight] #game .acDialog .acDanger{color:#922f1e}
+:root[data-theme=flight] #game .acDialog .acDestroy{color:#862312;border-color:#a34e32}
+:root[data-theme=flight] #game .search input{color:var(--cream)}
+:root[data-theme=flight] #game .poptext .footlinks a{color:var(--gold)}
+:root[data-theme=flight] #game #toast{color:#fff2d6}
+:root[data-theme=flight] #game :focus-visible{outline-color:#783517}

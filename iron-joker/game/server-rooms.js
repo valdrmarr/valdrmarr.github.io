@@ -60,7 +60,7 @@ window.TableRooms = ((legacy) => {
     const link = new URL(script?.dataset.invite || "https://valdrmarr.github.io/iron-joker/game/");
     link.search = ""; link.hash = "";
     link.searchParams.set("room", code);
-    link.searchParams.set("v", "0.7.2");
+    link.searchParams.set("v", "0.7.3");
     return link.href;
   }
   function random(bytes) {

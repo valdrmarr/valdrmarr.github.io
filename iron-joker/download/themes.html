@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ru" data-theme="1"><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<link rel="icon" href="../mountain.svg">
+<title>Iron Joker 0.7.3 · Четыре темы</title>
+<style>
+*{box-sizing:border-box}
+:root{--accent:#f9d99e;--bg:#061912;--spot:#15362c;--fg:#fbefda}
+[data-theme="2"]{--accent:#ffc8ac;--bg:#13070d;--spot:#491729;--fg:#fff5e6}
+[data-theme="3"]{--accent:#ff724f;--bg:#070504;--spot:#30130c;--fg:#fff0d6}
+[data-theme="4"]{--accent:#743019;--bg:#ead5b1;--spot:#fff1d2;--fg:#10362d}
+html{background:var(--bg);color:var(--fg);font:500 15px/1.35 system-ui}
+body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% 40%,var(--spot),transparent 80%)}
+header,footer,.themes,.panes{display:flex;justify-content:center;align-items:center}
+header,footer{max-width:1000px;margin:auto;padding:16px 22px;justify-content:space-between}
+header b{font:500 24px/1.2 Georgia,serif}header b:first-letter{color:var(--accent)}
+small{opacity:.82;font:500 12px system-ui;letter-spacing:1px}
+.themes{gap:clamp(16px,4vw,48px);margin:0 12px 20px}
+button{color:inherit;border:none;border-bottom:1px solid transparent;cursor:pointer;background:transparent;padding:10px 0;font:inherit;line-height:1.26}
+button[aria-pressed=true]{color:var(--accent);border-bottom-color:currentColor}button:focus-visible{outline:2px solid currentColor}
+.panes{gap:clamp(12px,3.8vw,60px);padding:0 1.6vw}figure{margin:0;text-align:center}
+img{display:block;width:min(28vw,33vh,356px);height:auto;border-radius:4%;box-shadow:0 20px 50px #0003;outline:1px solid #fff3}
+figcaption{margin-top:12px}a{color:inherit;text-underline-offset:.25em}
+[hidden]{display:none}
+@media(max-width:680px){
+ header{padding:10px 16px}header b{font-size:21px}
+ .themes{font-size:13px;margin:0 12px 12px;gap:14px}button{padding:6px 0;min-height:44px}
+ .panes{justify-content:flex-start;overflow-x:auto;scroll-snap-type:x mandatory;padding:0 14vw;gap:24px}
+ figure{flex:0 0 72vw;scroll-snap-align:center}img{margin:auto;width:min(72vw,34vh);width:min(72vw,34vh,34dvh)}
+ footer{font-size:13px;padding:14px}figcaption{margin:9px 0}
+}
+</style>
+<header><a href="./#screens" style="text-decoration:none"><b>♠ Iron Joker</b></a><small>ANDROID · 0.7.3</small></header>
+<nav class="themes" aria-label="Темы">
+  <button aria-pressed="true" data-themeid="1">Горный клуб</button>
+  <button aria-pressed="false" data-themeid="2">Веер</button>
+  <button aria-pressed="false" data-themeid="3">Фокус Сырдона</button>
+  <button aria-pressed="false" data-themeid="4">Полёт карт</button>
+</nav>
+<main>
+
+<section class="panes" aria-label="Горный клуб">
+  <figure><img alt="Горный клуб · Главная" src="screenshots/073/club-menu.png" loading="lazy" decoding="async" width="720" height="1600"><figcaption>Главная</figcaption></figure>
+  <figure><img alt="Горный клуб · Профиль" src="screenshots/073/club-profile.png" loading="lazy" decoding="async" width="720" height="1600"><figcaption>Профиль</figcaption></figure>
+  <figure><img alt="Горный клуб · За столом" src="screenshots/073/club-table.png" loading="lazy" decoding="async" width="720" height="1600"><figcaption>За столом</figcaption></figure>
+</section>
+
+<section class="panes" aria-label="Веер" hidden>
+  <figure><img alt="Веер · Главная" src="screenshots/073/fan-menu.png" loading="lazy" decoding="async" width="720" height="1600"><figcaption>Главная</figcaption></figure>
+  <figure><img alt="Веер · Профиль" src="screenshots/073/fan-profile.png" loading="lazy" decoding="async" width="720" height="1600"><figcaption>Профиль</figcaption></figure>
+  <figure><img alt="Веер · За столом" src="screenshots/073/fan-table.png" loading="lazy" decoding="async" width="720" height="1600"><figcaption>За столом</figcaption></figure>
+</section>
+
+<section class="panes" aria-label="Фокус Сырдона" hidden>
+  <figure><img alt="Фокус Сырдона · Главная" src="screenshots/073/trick-menu.png" loading="lazy" decoding="async" width="720" height="1600"><figcaption>Главная</figcaption></figure>
+  <figure><img alt="Фокус Сырдона · Профиль" src="screenshots/073/trick-profile.png" loading="lazy" decoding="async" width="720" height="1600"><figcaption>Профиль</figcaption></figure>
+  <figure><img alt="Фокус Сырдона · За столом" src="screenshots/073/trick-table.png" loading="lazy" decoding="async" width="720" height="1600"><figcaption>За столом</figcaption></figure>
+</section>
+
+<section class="panes" aria-label="Полёт карт" hidden>
+  <figure><img alt="Полёт карт · Главная" src="screenshots/073/flight-menu.png" loading="lazy" decoding="async" width="720" height="1600"><figcaption>Главная</figcaption></figure>
+  <figure><img alt="Полёт карт · Профиль" src="screenshots/073/flight-profile.png" loading="lazy" decoding="async" width="720" height="1600"><figcaption>Профиль</figcaption></figure>
+  <figure><img alt="Полёт карт · За столом" src="screenshots/073/flight-table.png" loading="lazy" decoding="async" width="720" height="1600"><figcaption>За столом</figcaption></figure>
+</section>
+</main>
+
+<footer><span>Снимки с эмулятора Android 15</span><a href="https://valdrmarr.github.io/iron-joker/">Играть ↗</a></footer>
+<script>
+const buttons=[...document.querySelectorAll('button')],panes=[...document.querySelectorAll('section')];
+buttons.forEach((b,index)=>b.onclick=()=>{
+ const el=panes.find(x=>!x.hidden);
+ const ratio=el.scrollLeft/Math.max(1,el.scrollWidth-el.clientWidth);
+ document.documentElement.dataset.theme=b.dataset.themeid;
+ buttons.forEach((o,j)=>{o.setAttribute('aria-pressed',j===index);panes[j].hidden=j!==index});
+ panes[index].scrollLeft=ratio*(panes[index].scrollWidth-panes[index].clientWidth);
+})
+</script></html>

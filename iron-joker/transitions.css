@@ -1,0 +1,34 @@
+/* Same-origin trips to and from the table. Captured layers move as a unit,
+   so the game can restore seats and hands at their true layout coordinates. */
+:root{--ij-curtain:#061c16;--ij-spark:#f4cd87}
+:root[data-theme=fan]{--ij-curtain:#18060d;--ij-spark:#f9c5a5}
+:root[data-theme=trick]{--ij-curtain:#080605;--ij-spark:#ff5637}
+:root[data-theme=flight]{--ij-curtain:#f0dfc0;--ij-spark:#804122}
+html:root{background-color:var(--ij-curtain)}
+@view-transition{navigation:auto}
+@keyframes ij-dissolve{to{opacity:0;transform:scale(1.014)}}
+@keyframes ij-reveal{from{opacity:0;transform:scale(.982)}to{opacity:1;transform:none}}
+@keyframes ij-home-reveal{from{opacity:0;transform:scale(1.018)}to{opacity:1;transform:none}}
+@keyframes ij-unveil{from{opacity:1}to{opacity:0}}
+@keyframes ij-leave{from{opacity:0}to{opacity:.94}}
+@keyframes ij-dialog-in{from{opacity:0;transform:translateY(9px) scale(.98)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:no-preference){
+ :root:not([data-motion=reduced])::view-transition-old(root){animation:ij-dissolve .2s ease-out both;mix-blend-mode:normal}
+ :root:not([data-motion=reduced])::view-transition-new(root){animation:ij-reveal .34s cubic-bezier(.18,.75,.22,1) both;mix-blend-mode:normal}
+ :root:has(#clubNav):not([data-motion=reduced])::view-transition-new(root){animation-name:ij-home-reveal}
+ :root:not([data-motion=reduced]) #overlay:not([hidden]) .pop,
+ :root:not([data-motion=reduced]) dialog[open]:not([id*="order"]):not([id*="bid"]){
+  animation:ij-dialog-in .195s cubic-bezier(.19,.8,.25,1)
+ }
+ :root:not([data-motion=reduced]):is([data-depart],[data-arrival])::after{
+  content:"";position:fixed;inset:0;z-index:2147483600;pointer-events:none;background-color:var(--ij-curtain);
+  animation:ij-unveil .31s cubic-bezier(.23,.82,.22,1) both
+ }
+ :root:not([data-motion=reduced])[data-depart]::after{
+  animation:ij-leave .23s ease-in both
+ }
+}
+:root[data-motion=reduced]::view-transition-group(*),:root[data-motion=reduced]::view-transition-new(*),:root[data-motion=reduced]::view-transition-old(*){animation-duration:0s!important}
+@media(prefers-reduced-motion:reduce){
+ ::view-transition-group(*),::view-transition-new(*),::view-transition-old(*){animation-duration:0s!important}
+}

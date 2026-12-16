@@ -122,6 +122,7 @@ window.TableWatch = (() => {
     return n + (n%10 >= 2 && n%10 <= 4 && (n%100 < 12 || n%100 > 14) ? " лишние взятки" : " лишних взяток");
   }
   function paint(view, room) {
+    window.DealLights?.watch(view);
     TableCards.setDeck(view.deckId);
     if (!slots.length) for (let i=0;i<4;i++) slots.push(slot());
     for (let i=0;i<4;i++) paintSeat(view, room, i);

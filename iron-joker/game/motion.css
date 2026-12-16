@@ -85,6 +85,24 @@
 .slot .card {
   box-shadow: 0 1px 2px #1c100b7a, 0 3px 4px #1c100b4a;
 }
+.slot.tuck-lift::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 6.6% / 4.5%;
+  box-shadow: 1px 5px 8px #170e0a70;
+  opacity: 0;
+  animation: tuck-shade 390ms ease-in-out;
+}
+@keyframes tuck-shade { 26%,64% { opacity: 1; } }
+.card-flight {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  contain: layout style;
+  will-change: transform;
+}
 .card-flight-planes {
   position: absolute;
   inset: 0;
@@ -101,13 +119,8 @@
   transform-origin: center;
   border-radius: 7% / 5%;
   background: #1c100b;
-  filter: blur(2px);
-}
-@media (any-pointer:coarse) {
-  .card-flight-shadow {
-    filter: none;
-    box-shadow: 0 0 4px 1px #1c100b99;
-  }
+  box-shadow: 0 0 4px 1px #1c100b99;
+  will-change: transform, opacity;
 }
 #sound-toggle[aria-pressed="true"] .sound-off,
 #sound-toggle[aria-pressed="false"] .sound-waves { display: none; }
@@ -130,7 +143,7 @@
 #hand .card {
   transform: translateY(var(--drop));
   rotate: var(--tilt);
-  transition: translate 120ms cubic-bezier(.33,1,.67,1), rotate 120ms ease-out, filter 140ms, box-shadow 140ms;
+  transition: translate 120ms cubic-bezier(.33,1,.67,1), rotate 120ms ease-out, filter 140ms;
 }
 #hand .card.selected, #hand .card:focus-visible, #hand button.available:active, #hand button.dragging {
   z-index: 2;
@@ -145,11 +158,12 @@
     rotate: 0deg;
     transform: translateY(var(--drop));
     box-shadow: 0 7px 14px #21120a61, 0 2px 3px #21120a44;
-    transition: translate 120ms cubic-bezier(.33,1,.67,1), rotate 120ms ease-out, filter 140ms, box-shadow 140ms;
+    transition: translate 120ms cubic-bezier(.33,1,.67,1), rotate 120ms ease-out, filter 140ms;
   }
 }
 #hand button.available.dragging {
   z-index: 15;
   transition: translate 120ms cubic-bezier(.33,1,.67,1), rotate 120ms ease-out;
 }
+#hand button.card.dragging { will-change: transform; }
 html[data-motion="reduced"] #hand .card { transition: none; }

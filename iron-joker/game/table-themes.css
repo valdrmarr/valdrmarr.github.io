@@ -1,0 +1,516 @@
+/* Table themes. Keep the original club stylesheet and deck artwork intact.
+   Theme variables live above the game, rooms and top-layer dialogs. */
+@font-face {
+  font-family: IJTablePoster;
+  src: url("../themes/Oswald.ttf") format("truetype");
+  font-weight: 700;
+  font-display: swap;
+}
+
+/* Warm spotlight, a rose-gold rim and the diagonal beam from the card fan. */
+:root[data-theme="fan"] {
+  --shell: #10050b;
+  --ink: #fff3e9;
+  --soft: #e2c5bd;
+  --steel: #c4a29d;
+  --ij-accent: #f9c5a5;
+  --gold: var(--ij-accent);
+  --gold-light: #ffdab9;
+  --line: #ffc59948;
+  --glass: #37121e;
+  --felt-light:
+    linear-gradient(172deg, transparent 62%, #cf113012 69%, #fb15462b 72%, #ce0a3512 74%, transparent 79%),
+    radial-gradient(ellipse at 68% 32%, #ae173532, transparent 59%);
+  --felt: radial-gradient(ellipse 75% 74% at 45% 45%, #61162e, #400e20 44%, #230915 75%, #12050c);
+  --surround: radial-gradient(ellipse at 42% 3%, #450e20, #1d0610 49%, #10050b);
+  --panel: linear-gradient(150deg, #481527, #250b16 68%, #190710);
+  --ij-rim: #f3b38b9e;
+  --ij-edge: #ffbb9940;
+  --pattern: #ffb59e24;
+  --ij-field: #1d0912;
+  --selected: #622339;
+  --main-fill: linear-gradient(161deg, #fff2d6, #f8d2b2 49%, #f2b598);
+  --main-ink: #2c1119;
+  --round: 20px;
+  --pill: 32px;
+  --cell: 12px;
+  --turn-track: #3b071c;
+  --turn: #ffd1a4;
+  --shine: #ff789f8c;
+  --success: #8debc4;
+  --warning: #ffd283;
+  --danger: #ff9a94;
+  --team-1: #fbd397;
+  --team-2: #cdbbff;
+  --shade: #20021175;
+  --veil: #12020ccf;
+  --paper-base: #fdf2e9;
+  --pen: #661a36;
+  --pen-muted: #694255;
+  --pen-line: #81274c42;
+  --marker: #ed748339;
+  --trim: #ae4b54;
+}
+
+/* Matte charcoal, copper spotlights and the cut corners of the poster. */
+:root[data-theme="trick"] {
+  --shell: #030303;
+  --ink: #ffefd6;
+  --soft: #e4d1ba;
+  --steel: #c2ad99;
+  --ij-accent: #ff714b;
+  --gold: var(--ij-accent);
+  --gold-light: #ff9b72;
+  --line: #f7c59655;
+  --glass: #231814;
+  --felt-light:
+    radial-gradient(ellipse 43% 30% at 11% 91%, #e6380f27, transparent),
+    radial-gradient(ellipse 39% 27% at 84% 7%, #ff390f26, transparent);
+  --felt: radial-gradient(ellipse at 50% 45%, #2a1b15, #16100d 46%, #080706 74%, #030303);
+  --surround: linear-gradient(145deg, #19100e, #050504 45%, #0c0705);
+  --panel: linear-gradient(148deg, #2d1d17, #15100d 55%, #0e0b0a);
+  --ij-rim: #ffac79a6;
+  --ij-edge: #ff8f613d;
+  --pattern: #f6ba8b29;
+  --ij-field: #0c0907;
+  --selected: #562513;
+  --main-fill: linear-gradient(165deg, #ff714a, #ff5433 67%);
+  --main-ink: #110907;
+  --round: 6px;
+  --pill: 4px;
+  --cell: 4px;
+  --turn-track: #1f0a05;
+  --turn: #ffc494;
+  --shine: #ff5127a6;
+  --success: #abe4b7;
+  --warning: #ffcb74;
+  --danger: #ff9076;
+  --team-1: #ffdb9a;
+  --team-2: #b7d9f1;
+  --shade: #02010170;
+  --veil: #040201d4;
+  --paper-base: #fae7c8;
+  --pen: #311a14;
+  --pen-muted: #604236;
+  --pen-line: #5719054a;
+  --marker: #ff713b42;
+  --trim: #ac3d1a;
+}
+
+/* Sunlit linen, copper rules and the bottle-green embossing of the case. */
+:root[data-theme="flight"] {
+  color-scheme: light;
+  --shell: #e3c9a1;
+  --ink: #0a352d;
+  --soft: #524434;
+  --steel: #6a533e;
+  --ij-accent: #804122;
+  --gold: var(--ij-accent);
+  --gold-light: #703617;
+  --line: #79492161;
+  --glass: #faecd1;
+  --felt-light:
+    linear-gradient(133deg, #56331415, transparent 22%, #fff8df28 25% 35%, transparent 48%),
+    radial-gradient(ellipse at 64% 38%, #fff9eb98, transparent 60%);
+  --felt: radial-gradient(ellipse 75% 79% at 49% 42%, #f5e3bf, #ebd6b2 53%, #ddc39c 81%, #ceac83);
+  --surround: linear-gradient(131deg, #ead0a7, #f7e9c9 32%, #ecd5ae 72%, #dcc099);
+  --panel: linear-gradient(135deg, #fff4d9, #f4e3c5 64%, #ecd4af);
+  --ij-rim: #80552bb5;
+  --ij-edge: #80532d5c;
+  --pattern: #6c451e34;
+  --ij-field: #fff6e3;
+  --selected: #ead0a3;
+  --main-fill: linear-gradient(160deg, #165a47, #09382d);
+  --main-ink: #fff3dc;
+  --button-depth: inset 0 0 0 3px #104335, inset 0 0 0 4px #d5bd85a6, 0 2px #04281e, 0 4px 10px var(--shade);
+  --round: 13px;
+  --pill: 9px;
+  --cell: 7px;
+  --turn-track: #08392f;
+  --turn: #95fff0;
+  --shine: #11715a60;
+  --success: #005339;
+  --warning: #774309;
+  --danger: #9e2327;
+  --team-1: #005440;
+  --team-2: #862f33;
+  --shade: #532c0c47;
+  --veil: #261b12a6;
+  --paper-base: #fff9e8;
+  --pen: #093d33;
+  --pen-muted: #3e5548;
+  --pen-line: #1853484f;
+  --marker: #6caa7a43;
+  --trim: #966035;
+}
+
+/* Shared surfaces. The room screen and the table use the same local light.
+   All decoration stays in the background, behind the card motion layer. */
+:root[data-theme]:not([data-theme=club]) body {
+  color: var(--ink);
+  background: var(--surround);
+}
+:root[data-theme]:not([data-theme=club]) :is(.game-shell, .lobby, .room-panel, #watch) {
+  border-color: var(--line);
+  box-shadow: inset 0 1px #fff2, 0 10px 32px var(--shade);
+}
+:root[data-theme]:not([data-theme=club]) :is(.lobby, .room-panel, .watch-felt, #game .felt-body) {
+  background: var(--felt-light), var(--felt);
+}
+:root[data-theme]:not([data-theme=club]) .lobby::after,
+:root[data-theme]:not([data-theme=club]) .room-panel::before {
+  border-color: var(--pattern);
+}
+:root[data-theme]:not([data-theme=club]) #game .felt-body::before,
+:root[data-theme]:not([data-theme=club]) .watch-felt::after {
+  border-color: var(--ij-edge);
+  outline: 1px solid var(--pattern);
+  outline-offset: 4px;
+  box-shadow: inset 0 0 0 1px #fff1;
+}
+:root[data-theme]:not([data-theme=club]) .table-stamp {
+  color: var(--pattern);
+  border-color: currentColor;
+}
+:root[data-theme]:not([data-theme=club]) .aiming .table-stamp {
+  color: var(--ij-rim);
+}
+:root[data-theme]:not([data-theme=club]) :is(.lobby-content, #watch, #game .status-dock, #team-hud) {
+  background: var(--panel);
+  border-color: var(--line);
+  color: var(--ink);
+}
+:root[data-theme]:not([data-theme=club]) :is(body[data-screen=game] .top .nav-group, #trump, .table-tools button, .dealer-chip) {
+  color: var(--ink);
+  background: var(--glass);
+  border-color: var(--line);
+  box-shadow: inset 0 1px #fff1, 0 2px 6px var(--shade);
+}
+:root[data-theme]:not([data-theme=club]) :is(.nav-button, body[data-screen=game] #rules-open, .dealer-chip, .table-tools button svg) {
+  color: var(--gold-light);
+}
+:root[data-theme]:not([data-theme=club]) #i-mark path + path { fill: var(--shell); }
+:root[data-theme]:not([data-theme=club]) :is(#hint, .trump-copy small, .team-side small, .plaque small, .plaque small.order-stats) {
+  color: var(--soft);
+}
+:root[data-theme]:not([data-theme=club]) .plaque { text-shadow: none; }
+:root[data-theme]:not([data-theme=club]) .order-stats b { color: var(--ink); }
+:root[data-theme]:not([data-theme=club]) #game {
+  --home-team: var(--team-1);
+  --away-team: var(--team-2);
+}
+:root[data-theme]:not([data-theme=club]) .team-side + .team-side { border-color: var(--line); }
+:root[data-theme]:not([data-theme=club]) :is(.stat-won, .watch-summary td)[data-result=under] { color: var(--warning); }
+:root[data-theme]:not([data-theme=club]) :is(.stat-won, .watch-summary td)[data-result=exact] { color: var(--success); }
+:root[data-theme]:not([data-theme=club]) :is(.stat-won, .watch-summary td)[data-result=over] { color: var(--danger); }
+
+/* The urgency states retain the amber and red countdown segments. */
+:root[data-theme]:not([data-theme=club]) .seat:not(.active) .avatar {
+  background: var(--ij-field);
+  border-color: var(--ij-rim);
+  box-shadow: 0 0 0 2px var(--shell), 0 3px 8px var(--shade);
+}
+:root[data-theme]:not([data-theme=club]) .seat.active:not([data-urgency=soon]):not([data-urgency=urgent]) {
+  --turn-light: var(--turn);
+  --turn-glow: var(--shine);
+}
+:root[data-theme]:not([data-theme=club]) .turn-base { stroke: var(--turn-track); }
+:root[data-theme]:not([data-theme=club]) .seat.active .avatar {
+  border-color: var(--turn-track);
+  box-shadow: 0 0 0 3px var(--turn-track), 0 0 12px 3px var(--turn-glow);
+}
+:root[data-theme]:not([data-theme=club]) .seat.winner .avatar {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 2px var(--gold), 0 0 13px var(--shine);
+}
+:root[data-theme]:not([data-theme=club]) .seat.winner .plaque strong { color: var(--gold-light); }
+:root[data-theme]:not([data-theme=club]) .bubble,
+:root[data-theme]:not([data-theme=club]) .bubble::after {
+  color: var(--ink);
+  background: var(--glass);
+  border-color: var(--ij-rim);
+}
+:root[data-theme]:not([data-theme=club]) :is(#dock-actions button, .undo) {
+  color: var(--gold-light);
+  border-color: var(--ij-rim);
+}
+:root[data-theme]:not([data-theme=club]) .turn-dot {
+  background: var(--gold);
+  box-shadow: 0 0 0 3px var(--pattern);
+}
+
+/* Room creation, joining by code, waiting and choosing a seat. */
+:root[data-theme]:not([data-theme=club]) :is(.room-panel, #watch, .lobby) { border-radius: var(--round); }
+:root[data-theme]:not([data-theme=club]) :is(.room-back, .room-seat-who strong, .room-toggle legend,
+    .room-field, .room-label, .penalties legend, .format-picker legend, .table-settings summary) { color: var(--ink); }
+:root[data-theme]:not([data-theme=club]) :is(.room-header p, .room-seats-head span, .room-seat-who small,
+    #room-seats .empty strong, #room-start-note, .room-host-note, #room-connection, #room-entry-note,
+    .difficulty-hint, #room-copy-code svg, .room-seat-number, .deck-picker small, #deck-choices small,
+    .penalties small, .table-settings summary strong, .eyebrow, .match-facts) { color: var(--soft); }
+:root[data-theme]:not([data-theme=club]) :is(.room-back:hover, #room-feedback, .lobby-format, #penalty-help, #pair-help) { color: var(--gold-light); }
+:root[data-theme]:not([data-theme=club]) #room-copy-status { color: var(--success); }
+:root[data-theme]:not([data-theme=club]) #room-feedback[data-error="true"] { color: var(--danger); }
+:root[data-theme]:not([data-theme=club]) #room-connection::before { background: var(--success); }
+:root[data-theme]:not([data-theme=club]) #room-connection[data-ok=false]::before { background: var(--warning); }
+:root[data-theme]:not([data-theme=club]) :is(.room-host-note, #room-seats li, .room-seat-number,
+    .table-settings, .avatar-choice, .avatar-grid img, .watch-head, .watch-summary, .watch-summary th,
+    .watch-summary td, .watch-avatar) { border-color: var(--line); }
+:root[data-theme]:not([data-theme=club]) #room-seats [data-side] .room-seat-number { color: var(--team-1); border-color: currentColor; }
+:root[data-theme]:not([data-theme=club]) #room-seats [data-side=theirs] .room-seat-number { color: var(--team-2); }
+:root[data-theme]:not([data-theme=club]) #room-deck::before {
+  border-color: var(--ij-edge);
+  outline-color: var(--pattern);
+}
+:root[data-theme]:not([data-theme=club]) :is(.avatar-choice, .avatar-grid img, .room-seat-number img) { background: var(--ij-field); }
+:root[data-theme]:not([data-theme=club]) :is(.room-field input, .room-mode, .orientation-modes, .motion-setting select) {
+  color-scheme: inherit;
+  color: var(--ink);
+  background: var(--ij-field);
+  border-color: var(--line);
+  border-radius: var(--cell);
+}
+:root[data-theme]:not([data-theme=club]) .room-mode { border-radius: var(--pill); }
+:root[data-theme]:not([data-theme=club]) .room-field input::placeholder { color: var(--steel); opacity: 1; }
+:root[data-theme]:not([data-theme=club]) :is(.room-toggle label span, .penalties label span, .format-picker label span,
+    .deck-picker, #deck-choices button, .avatar-grid button, .orientation-modes button, .menu-links button,
+    #restart, #rules [data-mute-toggle], #friends-open, .room-light, .room-sit, .room-resume, #sheet-share,
+    .dialog-actions button:not(.gold-button)),
+:root[data-theme]:not([data-theme=club]) #actions .option:not([data-joker-mode]):not([id=rematch]) {
+  color: var(--ink);
+  background: var(--glass);
+  border-color: var(--line);
+  border-radius: var(--cell);
+}
+:root[data-theme]:not([data-theme=club]) #friends-room .room-mode label span {
+  border-radius: var(--pill);
+  background: transparent;
+}
+:root[data-theme]:not([data-theme=club]) :is(#friends-room .room-toggle, .format-picker, .penalties) input:checked + span,
+:root[data-theme]:not([data-theme=club]) :is(#deck-choices button, #avatar-catalog .avatar-grid button, #rules .orientation-modes button)[aria-pressed=true],
+:root[data-theme]:not([data-theme=club]) #rules [data-mute-toggle][data-muted=true] {
+  background: var(--selected);
+  color: var(--gold-light);
+  border-color: var(--ij-rim);
+  box-shadow: inset 0 1px #fff1;
+}
+:root[data-theme]:not([data-theme=club]) .room-mode input:checked + span { font-weight: 700; }
+:root[data-theme]:not([data-theme=club]) .penalties label span::after,
+:root[data-theme]:not([data-theme=club]) #deck-choices button::after { border-color: var(--ij-rim); }
+:root[data-theme]:not([data-theme=club]) .penalties input:checked + span::after,
+:root[data-theme]:not([data-theme=club]) #deck-choices button[aria-pressed=true]::after {
+  border-color: var(--gold);
+  background: var(--gold);
+  box-shadow: inset 0 0 0 2px var(--selected);
+}
+:root[data-theme]:not([data-theme=club]) .room-primary:disabled {
+  color: var(--soft);
+  background: var(--ij-field);
+  border-color: var(--line);
+  border-radius: var(--pill);
+}
+
+/* Spectators see the same felt and status colours as the players. */
+:root[data-theme]:not([data-theme=club]) :is(#watch-code, .watch-info, .watch-place small, #watch-detail,
+    .watch-summary thead th, .watch-person small, #watch-teams, .watch-note, #watch-feedback) { color: var(--soft); }
+:root[data-theme]:not([data-theme=club]) #watch-connection { color: var(--warning); }
+:root[data-theme]:not([data-theme=club]) #watch-connection[data-live=true] { color: var(--success); }
+:root[data-theme]:not([data-theme=club]) #watch-connection::before { background: currentColor; box-shadow: none; }
+:root[data-theme]:not([data-theme=club]) #watch .is-offline .watch-person small { color: var(--danger); }
+:root[data-theme]:not([data-theme=club]) .watch-card:empty { background: var(--pattern); }
+:root[data-theme]:not([data-theme=club]) .watch-card:empty::after { color: var(--ij-edge); }
+:root[data-theme]:not([data-theme=club]) :is(.watch-turn, .watch-winner) :is(.watch-card, .watch-avatar) {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 2px var(--gold), 0 0 12px var(--shine);
+}
+
+/* One material for popovers, set introductions and settings. Opaque surfaces
+   avoid re-blurring cards moving under controls. */
+:root[data-theme]:not([data-theme=club]) :is(dialog:not(.notebook), #rules[open], #avatar-catalog, #sheet-export,
+    #set-intro .intro-panel, #reactions-menu, #decision:not([data-panel=bid])) {
+  color-scheme: inherit;
+  color: var(--ink);
+  border-color: var(--ij-rim);
+  background: var(--panel);
+  border-radius: var(--round);
+  box-shadow: inset 0 1px #fff2, 0 10px 24px var(--shade);
+}
+:root[data-theme]:not([data-theme=club]) :is(dialog, #rules, #sheet, #sheet-export)::backdrop {
+  background: var(--veil, #100704d1);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+:root[data-theme]:not([data-theme=club]) :is(#decision, .table-tools button) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+:root[data-theme]:not([data-theme=club]) .intro-light { background: var(--veil, #100704d1); }
+:root[data-theme]:not([data-theme=club]) #rules .modal-head { background: var(--glass); }
+:root[data-theme]:not([data-theme=club]) :is(dialog:not(.notebook) .close, #rules .close) {
+  color: var(--ink);
+  background: transparent;
+  border-color: var(--line);
+}
+:root[data-theme]:not([data-theme=club]) :is(.rule-copy h3, #sheet-export .modal-head h2, .intro-number,
+    #intro-number, .musicStatus, #decision:not([data-panel=bid]) #decision-title) { color: var(--gold-light); }
+:root[data-theme]:not([data-theme=club]) :is(.intro-title, .orientation-setting) { color: var(--ink); }
+:root[data-theme]:not([data-theme=club]) :is(.rule-copy p, .rule-copy li, .orientation-note, #sheet-export-note,
+    .intro-rule, .intro-skip, .joker-label small, #decision:not([data-panel=bid]) #decision-hint) { color: var(--soft); }
+:root[data-theme]:not([data-theme=club]) .menu-links button::after { border-color: var(--soft); }
+:root[data-theme]:not([data-theme=club]) #rules .tableMusic select {
+  color: var(--ink);
+  background:
+    linear-gradient(45deg, transparent 50%, var(--gold) 50%) right 17px center / 6px 6px no-repeat,
+    linear-gradient(135deg, var(--gold) 50%, transparent 50%) right 11px center / 6px 6px no-repeat, var(--ij-field);
+  border-color: var(--line);
+  border-radius: var(--cell);
+}
+:root[data-theme]:not([data-theme=club]) #rules select option {
+  background-color: var(--ij-field);
+  color: var(--ink);
+}
+:root[data-theme]:not([data-theme=club]) #reactions-menu .rx-phrase {
+  background: var(--glass);
+  border-color: var(--line);
+  color: var(--ink);
+}
+:root[data-theme]:not([data-theme=club]) #reactions-menu button:is(:hover, :focus-visible, :active) {
+  background: var(--selected);
+  border-color: var(--ij-rim);
+}
+:root[data-theme]:not([data-theme=club]) :is(#reactions-open:not([aria-disabled=true]) > svg, .avatar-choice svg),
+:root[data-theme]:not([data-theme=club]) .avatar-grid [aria-pressed=true]::after {
+  color: var(--main-ink);
+  background: var(--main-fill);
+  border-color: var(--shell);
+}
+:root[data-theme]:not([data-theme=club]) :is(.room-primary:enabled, .gold-button, #resume-game,
+    #actions[data-kind=end] #rematch, #dock-actions button.slam-action, #sheet-png, #actions[data-kind=trump] .no-trump) {
+  background: var(--main-fill);
+  color: var(--main-ink);
+  border-color: var(--ij-rim);
+  border-radius: var(--pill);
+  box-shadow: var(--button-depth, inset 0 1px #fff4, 0 2px 6px var(--shade));
+}
+:root[data-theme]:not([data-theme=club]) :is(.room-panel, #rules, #deck-catalog, #avatar-catalog, .top)
+    :is(button:focus-visible, input:focus-visible, select:focus-visible, input:focus-visible + span) {
+  outline-color: var(--gold-light);
+}
+@media (hover: hover) {
+  :root[data-theme]:not([data-theme=club]) :is(.room-light, .room-resume, .room-sit, .deck-picker,
+      #deck-choices button, .table-tools button, .nav-button, #rules .menu-links button, #restart,
+      #rules .close, #rules [data-mute-toggle], #reactions-menu .rx-phrase):enabled:hover {
+    background: var(--selected);
+    border-color: var(--ij-rim);
+  }
+}
+
+/* The handwritten order and the matching scorebook use the same ink. */
+:root[data-theme]:not([data-theme=club]) #decision[data-panel=bid] {
+  --blue: var(--pen);
+  --rule: var(--pen-line);
+  border-color: var(--trim);
+  background: linear-gradient(118deg, #c786511f, transparent 38%, transparent 73%, #b076392b), var(--paper-base);
+  box-shadow: inset 0 0 14px #9f592026, 0 1px var(--trim), 0 3px #d8c09c, 0 10px 24px var(--shade);
+}
+:root[data-theme]:not([data-theme=club]) #decision[data-panel=bid]::after {
+  border-color: var(--pen-line);
+  outline-color: var(--pen-line);
+}
+:root[data-theme]:not([data-theme=club]) #decision[data-panel=bid] #decision-hint { color: var(--pen); }
+:root[data-theme]:not([data-theme=club]) #decision #actions .bid-option:enabled:active { background: var(--marker); }
+:root[data-theme]:not([data-theme=club]) #sheet {
+  --ink: var(--pen);
+  --paper: var(--paper-base);
+  --rule: var(--pen-muted);
+  --faint-rule: var(--pen-line);
+}
+:root[data-theme]:not([data-theme=club]) #sheet :is(#sheet-download, #sheet-previous, .close, .score-scroll table,
+    #history .ledger-bid, .premium-total) {
+  color: var(--pen);
+  border-color: var(--pen-line);
+}
+:root[data-theme]:not([data-theme=club]) #sheet :is(#sheet-round, #sheet-contenders, #history .future-set .ledger-group th,
+    #history thead tr:nth-child(2) th, #history .cut-score, #history .pair-stats dt, .sheet-notes, #penalty-note) { color: var(--pen-muted); }
+:root[data-theme]:not([data-theme=club]) #history .current-deal > * { background: var(--marker); }
+:root[data-theme]:not([data-theme=club]) #history .current-deal th { box-shadow: inset 3px 0 var(--trim); }
+:root[data-theme]:not([data-theme=club]) #history .sheet-dealer { background: var(--trim); }
+
+/* Fan – satin reflection, concentric trim and a stamped rosette. */
+:root[data-theme=fan] .table-stamp {
+  border-radius: 50%;
+  outline: 1px solid currentColor;
+  outline-offset: 4px;
+  background: radial-gradient(circle, #4a1022 49%, transparent 50%),
+    repeating-conic-gradient(currentColor 0deg 1deg, transparent 1deg 9deg);
+}
+:root[data-theme=fan] #game .felt-body::before {
+  box-shadow: inset 0 0 0 1px #ffbd9310, inset 0 -12px 22px #ed155010, 0 0 0 6px #3f02180f;
+}
+:root[data-theme=fan] #game .status-dock {
+  background: radial-gradient(ellipse at 50% 0, #9d143d40, transparent 72%), var(--panel);
+}
+:root[data-theme=fan] .room-header h1 { letter-spacing: -.045em; }
+:root[data-theme=fan] .room-panel::before { border-radius: var(--cell); }
+:root[data-theme=fan] #decision[data-panel=bid] { border-radius: 15px; }
+:root[data-theme=fan] #decision[data-panel=bid]::after { border-radius: 10px; }
+
+/* Trick – sharp corners and printed sparks from the magician's poster. */
+:root[data-theme=trick] :is(.brand, .room-header h1, .room-seats-head h2, #rules-title,
+    #set-intro .intro-title, #intro-title, #decision:not([data-panel=bid]) #decision-title,
+    #deck-catalog-title, #avatar-title, #last-title) {
+  font-family: IJTablePoster, var(--ui);
+  font-weight: 700;
+  letter-spacing: -.01em;
+  text-transform: uppercase;
+  line-height: 1.15;
+}
+:root[data-theme=trick] .brand span { transform: skewX(-6deg); }
+:root[data-theme=trick] .room-header h1 { font-size: clamp(1.75rem, 6.6vmin, 3.2rem); }
+:root[data-theme=trick] :is(.room-primary, #resume-game, #actions[data-kind=end] #rematch) {
+  font-family: IJTablePoster, var(--ui);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .025em;
+}
+:root[data-theme=trick] .room-panel::before { border-radius: 2px; }
+:root[data-theme=trick] #game .felt-body::before,
+:root[data-theme=trick] .watch-felt::after {
+  border-radius: 14% 3% / 10% 3%;
+  border-color: #dfab762e;
+  outline-color: #ff61321e;
+  box-shadow: none;
+}
+:root[data-theme=trick] .table-stamp { border-radius: 5%; }
+:root[data-theme=trick] .table-stamp::before,
+:root[data-theme=trick] .table-stamp::after {
+  content: "";
+  position: absolute;
+  width: 21%;
+  height: 21%;
+  transform: rotate(-45deg);
+  background: #ff653695;
+  clip-path: polygon(50% 0, 60% 39%, 100% 50%, 60% 61%, 50% 100%, 40% 61%, 0 50%, 40% 39%);
+}
+:root[data-theme=trick] .table-stamp::before { top: -11%; left: -11%; }
+:root[data-theme=trick] .table-stamp::after { right: -11%; bottom: -11%; background: #fbd1978a; }
+:root[data-theme=trick] #decision[data-panel=bid] { border-radius: 3px; }
+:root[data-theme=trick] #decision[data-panel=bid]::after { border-radius: 1px; border-color: var(--trim); }
+
+/* Flight – brass rails and fine double rules, with dark text over linen. */
+:root[data-theme=flight] #game .felt-body::before,
+:root[data-theme=flight] .watch-felt::after {
+  border-color: #17544152;
+  outline-color: #70432236;
+  box-shadow: inset 0 1px #fff5, 0 1px #753e1817;
+}
+:root[data-theme=flight] #game .felt-body::after { opacity: .14; mix-blend-mode: multiply; }
+:root[data-theme=flight] .table-stamp { border-radius: 14%; outline: 1px solid #80412227; outline-offset: 4px; }
+:root[data-theme=flight] .seat.active .plaque strong { color: #043a2e; font-weight: 700; }
+:root[data-theme=flight] .seat.active[data-urgency=soon] .plaque strong { color: var(--warning); }
+:root[data-theme=flight] .seat.active[data-urgency=urgent] .plaque strong { color: var(--danger); }
+:root[data-theme=flight] #decision #actions .suit-row { --mark: var(--success); }
+:root[data-theme=flight] #decision #actions .suit-row[data-joker-mode=low] { --mark: var(--danger); }
+:root[data-theme=flight] #trump-mark { background: #edddbd; }
+:root[data-theme=flight] .rotation-suit { background: #fff5df; border-color: var(--line); color: var(--ink); }
+:root[data-theme=flight] .rotation-suit.past { background: var(--pattern); color: var(--steel); }
+:root[data-theme=flight] .rotation-suit[aria-current=step] { background: var(--main-fill); color: var(--main-ink); }

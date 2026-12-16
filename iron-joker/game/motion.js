@@ -162,7 +162,7 @@ const TableMotion = (() => {
     };
   }
 
-  function frameAnimation(element, keys, options) {
+  function frameAnimation(element, keys, options, startTime) {
     const properties = [...new Set(keys.flatMap(key => Object.keys(key)))].filter(p => p !== "offset" && p !== "easing");
     const resting = Object.fromEntries(properties.map(p => [p,element.style[p]]));
     const ease = easingCurve(options.easing);
@@ -175,8 +175,11 @@ const TableMotion = (() => {
         if (points[0].t > 0) points.unshift({t:0, value:getComputedStyle(element)[property], ease:easingCurve()});
         if (points.at(-1).t < 1) points.push({t:1, value:getComputedStyle(element)[property]});
         const blends = points.slice(1).map((p,i) => interpolateValue(property,points[i].value,p.value));
+        // Most 120 Hz frames are still in the previous segment. Reset only
+        // when an easing reverses direction or the trajectory is reframed.
+        let i=0;
         return t => {
-          let i=0;
+          while (i && t<points[i].t) i--;
           while (i+2<points.length && t>points[i+1].t) i++;
           const start=points[i], end=points[i+1];
           const f = end.t>start.t ? (t-start.t)/(end.t-start.t) : 1;
@@ -185,7 +188,7 @@ const TableMotion = (() => {
       });
     }
     setKeyframes(keys);
-    const started = performance.now();
+    const started = startTime ?? performance.now();
     function draw(now) {
       const progress = Math.max(0,Math.min(1,(now-started)/options.duration));
       const t = ease(progress);
@@ -200,15 +203,15 @@ const TableMotion = (() => {
     }};
   }
 
-  function startAnimation(element, keys, options) {
+  function startAnimation(element, keys, options, startTime) {
     if (verifiedClock === "native") {
       try { return element.animate(keys,options); }
       catch { verifiedClock = "frames"; }
     }
-    return frameAnimation(element,keys,options);
+    return frameAnimation(element,keys,options,startTime);
   }
 
-  async function finishTogether(effects, signal, onLand) {
+  async function finishTogether(effects, signal, onLand, duration) {
     // A stalled compositor or suspended rAF must not block the next room
     // revision. Only release this visual group. Never reissue a game action.
     let timeout, release;
@@ -218,7 +221,9 @@ const TableMotion = (() => {
     try {
       signal.addEventListener("abort", abort, {once:true});
       if (signal.aborted) abort();
-      const end = Math.max(0, ...effects.map(animation => {
+      // The exact duration is known for a flight and its shadow. Querying
+      // computed timing after attaching each layer can force a style flush.
+      const end = duration ?? Math.max(0, ...effects.map(animation => {
         const time = animation.effect?.getComputedTiming?.().endTime;
         return Number.isFinite(time) ? time : 2500;
       }));
@@ -247,7 +252,8 @@ const TableMotion = (() => {
 
   function animate(element, keys, options, signal) {
     if (!element || signal.aborted) return;
-    return finishTogether([startAnimation(element, keys, {...options, duration:gameDuration(options.duration)})], signal);
+    const duration = gameDuration(options.duration);
+    return finishTogether([startAnimation(element, keys, {...options, duration})], signal, null, duration);
   }
 
   // Decorative motion uses the same clocks as card flights. A fresh lobby
@@ -310,25 +316,25 @@ const TableMotion = (() => {
 
   // The bounding box of a fanned card includes the empty space around its corners.
   // Keep the unrotated dimensions separately for a seamless hand-off at both ends.
+  function axes(node, parents) {
+    const saved = parents?.get(node);
+    if (saved) return saved;
+    const {transform, rotate} = getComputedStyle(node);
+    const up = node.parentElement;
+    let matrix = up && up !== document.body ? axes(up, parents).matrix : new DOMMatrix();
+    // Both operations return a fresh matrix. Siblings can safely reuse
+    // the composed parent axes, including the rotated landscape viewport.
+    if (rotate && rotate !== "none") matrix = matrix.rotate(parseFloat(rotate));
+    if (transform && transform !== "none") matrix = matrix.multiply(new DOMMatrix(transform));
+    const result = {matrix, resting:transform};
+    parents?.set(node,result);
+    return result;
+  }
   function footprint(element, parents) {
     if (!element) return null;
     const rect = element.getBoundingClientRect();
     if (!rect.width || !rect.height) return null;
-    let matrix = new DOMMatrix(), resting;
-    for (let node = element; node && node !== document.body; node = node.parentElement) {
-      let axes = parents?.get(node);
-      if (!axes) {
-        const {transform, rotate} = getComputedStyle(node);
-        axes = {
-          transform:transform === "none" ? null : new DOMMatrix(transform),
-          rotation:rotate && rotate !== "none" ? new DOMMatrix().rotate(parseFloat(rotate)) : null
-        };
-        if (node === element) resting = transform;
-        else parents?.set(node, axes);
-      }
-      if (axes.transform) matrix = axes.transform.multiply(matrix);
-      if (axes.rotation) matrix = axes.rotation.multiply(matrix);
-    }
+    const {matrix,resting} = axes(element,parents);
     const width = element.offsetWidth, height = element.offsetHeight;
     return {
       x: rect.left + rect.width / 2, y: rect.top + rect.height / 2,
@@ -351,25 +357,30 @@ const TableMotion = (() => {
     return {id:card.dataset.cardId, pose:{x,y,w,h,r}};
   }
 
-  function settleHand(previous, signal) {
+  function settleHand(previous, signal, slots, measured) {
     // Measure the fan in one pass. Starting a transform before measuring
     // the next card can force a separate style/layout update per card.
+    if (!previous.size || signal.aborted) return;
     const shifts = [], measure = measureGroup();
-    for (const card of handCards()) {
+    for (const card of slots || handCards()) {
       const from = previous.get(card.dataset.cardId);
-      if (!from) continue;
-      const to = measure(card);
+      if (!from || card.classList.contains("dragging")) continue;
+      const to = measured ? measured.get(card) : measure(card);
       if (!to || Math.abs(from.x - to.x) + Math.abs(from.y - to.y) < 1) continue;
       shifts.push({card, from, to, resting:to.resting});
     }
-    return Promise.all(shifts.map(({card, from, to, resting}) => {
+    if (!shifts.length) return;
+    const timing = {duration:gameDuration(210), easing:easeOut};
+    const started = performance.now();
+    const effects = shifts.map(({card, from, to, resting}) => {
       const base = resting === "none" ? "" : resting;
-      return animate(card, [
+      return startAnimation(card, [
         {transform: "translate(" + (from.x - to.x) + "px," + (from.y - to.y) + "px) " +
           "rotate(" + (from.r - to.r) + "deg) " + base},
-        {transform: resting}
-      ], {duration: 210, easing: easeOut}, signal);
-    }));
+        {transform: "translate(0px,0px) rotate(0deg) " + base}
+      ], timing, started);
+    });
+    return finishTogether(effects, signal, null, timing.duration);
   }
 
   function temporaryHide(element) {
@@ -475,14 +486,9 @@ const TableMotion = (() => {
     return {path, easing};
   }
 
-  async function fly(layer, from, to, {face, size, origin, flip, flipAxis = "y", via, duration, slam = false, insert = false, onLand, landing, departure, drawSide, drop = false}, signal) {
-    if (!from || !to || signal.aborted) return;
-    const width = Math.max(1, (size?.width ?? face?.offsetWidth) || Math.max(from.w,to.w));
-    const height = Math.max(1, (size?.height ?? face?.offsetHeight) || Math.max(from.h,to.h));
+  function flightBody(face, flip, flipAxis) {
     const object = document.createElement("div");
     object.className = "card-flight";
-    object.style.cssText = "position:absolute;top:0;left:0;transform-origin:center;pointer-events:none;" +
-      "width:" + width + "px;height:" + height + "px;will-change:transform";
     const planes = document.createElement("div");
     planes.className = "card-flight-planes";
     const front = face ? makeFace(face) : null;
@@ -498,13 +504,26 @@ const TableMotion = (() => {
     const shadow = document.createElement("div");
     shadow.className = "card-flight-shadow";
     object.append(shadow, planes);
+    return {object, planes, shadow};
+  }
+
+  async function fly(layer, from, to, {face, size, origin, flip, flipAxis = "y", via, duration, slam = false, insert = false, onLand, landing, departure, drawSide, drop = false, backs}, signal) {
+    if (!from || !to || signal.aborted) return;
+    const width = Math.max(1, (size?.width ?? face?.offsetWidth) || Math.max(from.w,to.w));
+    const height = Math.max(1, (size?.height ?? face?.offsetHeight) || Math.max(from.h,to.h));
+    // At most five staggered flights overlap at normal speed. Reuse plain
+    // backs within this packet only, never interactive cards or printed faces.
+    const body = backs?.pop() || flightBody(face,flip,flipAxis);
+    const {object, planes, shadow} = body;
+    object.style.width = width + "px";
+    object.style.height = height + "px";
     if (!origin) origin = layer.getBoundingClientRect();
     layer.append(object);
     const pose = p => "translate3d(" + (p.x - origin.left - width / 2) + "px," + (p.y - origin.top - height / 2) + "px,0)" +
       " rotate(" + p.r + "deg) scale(" + p.w / width + "," + p.h / height + ")";
     const trajectory = {pose, via, slam, insert, drawSide, drop, fade:flip === "hide" || !face};
     const {path, easing} = travelPath(from, to, trajectory);
-    const turn = front && turnPath(flip, slam);
+    const turn = face && turnPath(flip, slam);
     const horizontalEdge = flipAxis === "x";
     const rotation = turn && turn.map(([offset,angle,tilt]) => ({
       offset, transform:"perspective(520px) " + (horizontalEdge
@@ -520,9 +539,10 @@ const TableMotion = (() => {
         opacity:(.27-.1*lift)*(.55+.45*projection)};
     });
     const timing = {duration:gameDuration(duration), easing:"linear", fill:"both"};
-    const moving = startAnimation(object,path, {...timing,easing});
-    const effects = [moving, startAnimation(shadow,shade,timing)];
-    if (rotation) effects.push(startAnimation(planes,rotation,timing));
+    const started = performance.now();
+    const moving = startAnimation(object,path, {...timing,easing}, started);
+    const effects = [moving, startAnimation(shadow,shade,timing,started)];
+    if (rotation) effects.push(startAnimation(planes,rotation,timing,started));
     function reframe() {
       const bounds = layer.getBoundingClientRect();
       if (bounds.width === origin.width && bounds.height === origin.height) return;
@@ -538,9 +558,13 @@ const TableMotion = (() => {
     }
     window.addEventListener("resize", reframe);
     try {
-      await finishTogether(effects, signal, onLand);
+      await finishTogether(effects, signal, onLand, timing.duration);
     }
-    finally { window.removeEventListener("resize", reframe); object.remove(); }
+    finally {
+      window.removeEventListener("resize", reframe);
+      object.remove();
+      if (backs && !signal.aborted && backs.length < 5) backs.push(body);
+    }
   }
 
   async function tuck(layer, seat, from, to, back, card, own, onLand, signal) {
@@ -569,18 +593,24 @@ const TableMotion = (() => {
     seats.append(below);
     TableFeedback.declare("low");
     const lift = "perspective(440px) translate(" + -dx * 2 + "px," + (-3-dy) + "px) rotateX(" + -dy * 6 + "deg) rotateY(" + dx * 6 + "deg)";
+    const lifted = covers.map(card => card.parentElement).filter(Boolean);
     try {
-      const shadows = covers.map(card => getComputedStyle(card).boxShadow);
+      // Fade a static shadow under each lifted card. Interpolating a blur
+      // radius on every frame would repaint the engraved face on mobile.
+      for (const slot of lifted) slot.classList.add("tuck-lift");
       await Promise.all([
-        fly(below, lip, to, {face:back, insert:true, duration:260, onLand}, signal),
-        ...covers.map((card,i) => animate(card, [
-          {transform:"none", boxShadow:shadows[i]},
-          {transform:lift, boxShadow:"1px 5px 8px #170e0a70", offset:.26},
-          {transform:lift, boxShadow:"1px 5px 8px #170e0a70", offset:.64},
-          {transform:"none", boxShadow:shadows[i]}
+        fly(below, lip, to, {face:back, size:to, insert:true, duration:260, onLand}, signal),
+        ...covers.map(card => animate(card, [
+          {transform:"none"},
+          {transform:lift, offset:.26},
+          {transform:lift, offset:.64},
+          {transform:"none"}
         ], {duration:260, easing:"ease-in-out"}, signal))
       ]);
-    } finally { below.remove(); }
+    } finally {
+      for (const slot of lifted) slot.classList.remove("tuck-lift");
+      below.remove();
+    }
   }
 
   function countText(n) {
@@ -636,7 +666,7 @@ const TableMotion = (() => {
     const show = temporaryHide(face);
     async function slide(from, to) {
       await Promise.all([
-        fly(layer, from, to, {face:back, insert:true, duration:cutSlide}, signal),
+        fly(layer, from, to, {face:back, origin, size:pack, insert:true, duration:cutSlide}, signal),
         animate(lid, [
           {translate:"0 0"}, {translate:"2px -4px", offset:.35},
           {translate:"2px -4px", offset:.68}, {translate:"0 0"}
@@ -646,11 +676,11 @@ const TableMotion = (() => {
     try {
       TableFeedback.move();
       if (returning) {
-        await fly(layer, display, lip, {face, flip:"turn-down", flipAxis:"x", duration:returnTurn}, signal);
+        await fly(layer, display, lip, {face, origin, size:display, flip:"turn-down", flipAxis:"x", duration:returnTurn}, signal);
         await slide(lip, pack);
       } else {
         await slide(pack, lip);
-        await fly(layer, lip, display, {face, flip:"show", flipAxis:"x", duration:295-cutSlide, onLand:TableFeedback.reveal}, signal);
+        await fly(layer, lip, display, {face, origin, size:display, flip:"show", flipAxis:"x", duration:295-cutSlide, onLand:TableFeedback.reveal}, signal);
       }
     } finally { lid.remove(); show(); }
   }
@@ -677,12 +707,13 @@ const TableMotion = (() => {
     if (emptied) source.classList.remove("empty");
     // The entire packet shares a deck and four destinations. Reuse coordinates
     // while the viewport is stable instead of walking every ancestor per card.
-    const anchors = new Map();
+    const anchors = new Map(), backs = [];
     const anchorAt = el => {
       if (!anchors.has(el)) anchors.set(el,footprint(el));
       return anchors.get(el);
     };
     const seats = first.state.players.map((_, index) => seatFor(index));
+    const destinations = seats.map(playerAnchor);
     const counters = seats.map(seat => seat?.querySelector("[data-deal-count]"));
     const handCount = document.getElementById("hand-count");
     function showCount(index) {
@@ -696,24 +727,26 @@ const TableMotion = (() => {
     // before hiding or launching anything, so arrivals need no reflow.
     const measure = measureGroup();
     anchors.set(source, measure(source));
-    for (const [id, card] of slots) {
-      if (!previous.has(id)) anchors.set(card, measure(card));
-    }
+    for (const card of slots.values()) anchors.set(card, measure(card));
+    for (let i=1; i<destinations.length; i++) anchors.set(destinations[i],measure(destinations[i]));
     let origin = layer.getBoundingClientRect();
     const onResize = () => { anchors.clear(); origin = null; };
     window.addEventListener("resize",onResize);
-    const settling = settleHand(previous, signal);
+    const settling = settleHand(previous, signal, slots.values(), anchors);
+    const packetStart = performance.now();
     const cards = events.map(async (event, i) => {
       const own = event.seat === 0 ? slots.get(event.card?.id) : null;
       const exposedSource = i===0 ? exposed : null;
       const show = temporaryHide(own);
       try {
-        await wait(i * 58, signal);
+        // Anchor every launch to one packet clock, independent of how long
+        // it took to construct the previous flight or service network events.
+        await waitReal(packetStart + gameDuration(i * 58) - performance.now(), signal);
         if (signal.aborted) return;
         TableFeedback.deal();
         const seat = seats[event.seat];
         const position = Number(seat.dataset.seat);
-        const anchor = anchorAt(own || playerAnchor(seat));
+        const anchor = anchorAt(own || destinations[event.seat]);
         const start = anchorAt(source);
         if ((exposedSource || start) && anchor) {
           const w = Math.max(24, Math.min(start?.w || anchor.w, 49));
@@ -723,11 +756,13 @@ const TableMotion = (() => {
           const face = exposedSource ? indicator : own;
           const flip = exposedSource ? (own ? null : "hide") : (own ? "show" : null);
           if (!origin) origin = layer.getBoundingClientRect();
-          await fly(layer, from, arrive(anchor), {face,origin,size:own && !exposedSource ? anchor : null,
+          await fly(layer, from, arrive(anchor), {face,origin,size:exposedSource || (own ? anchor : null),
+            backs:face ? null : backs,
             flip,flipAxis:position%2===0 ? "x" : "y",duration:250,
             departure:exposedSource ? null : () => footprint(source),
             landing:() => arrive(footprint(own || playerAnchor(seat)))}, signal);
         }
+        if (signal.aborted) return;
         counts[event.seat] = event.state.players[event.seat].hand.length;
         showCount(event.seat);
       } finally { show(); }
@@ -779,16 +814,16 @@ const TableMotion = (() => {
   async function play(event, paint, layer, signal, released) {
     const lottery = event.type === "lottery";
     const previous = !lottery && event.seat === 0 ? handLayout() : null;
-    const previousSeat = !lottery && footprint(playerAnchor(seatFor(event.seat)));
+    const previousSeat = !lottery && !released && !previous?.get(event.card.id) && footprint(playerAnchor(seatFor(event.seat)));
     paint(event);
     const tableDraw = lottery && event.seat == null;
     const seat = tableDraw ? null : seatFor(event.seat);
     const slot = tableDraw ? document.getElementById("lottery-table") : seat?.querySelector(".slot");
     const face = slot?.lastElementChild;
     const finish = footprint(face);
-    const anchor = lottery ? footprint(deck()) : previousSeat || footprint(playerAnchor(seat));
-    if (!finish || !anchor) return;
     const own = released || previous?.get(event.card.id);
+    const anchor = lottery ? footprint(deck()) : own || previousSeat || footprint(playerAnchor(seat));
+    if (!finish || !anchor) return;
     const width = Math.min(finish.w * .78, Math.max(28, anchor.w * .9));
     const position = tableDraw ? 0 : Number(seat.dataset.seat);
     const start = own || (lottery ? anchor : at(anchor, width, width * finish.h / finish.w, (position - 2) * 11));
@@ -973,7 +1008,7 @@ const TableMotion = (() => {
               const show = temporaryHide(face);
               try {
                 TableFeedback.move();
-                await fly(layer,source,finish,{face,flip:"show",flipAxis:"x",duration:295,onLand:TableFeedback.reveal},signal);
+                await fly(layer,source,finish,{face,size:finish,flip:"show",flipAxis:"x",duration:295,onLand:TableFeedback.reveal},signal);
               }
               finally { show(); }
             } else await accent(document.getElementById("trump"), 135, signal);

@@ -36,8 +36,14 @@ jobs:
           async function club() {
             const server="https://iron-joker.youngcarp32.chatgpt.site";
             const [menu,game]=await Promise.all([get(main),get(main+"game/")]);
-            if(!(await menu.text()).includes('name="application-version" content="0.7.2"') ||
+            if(!(await menu.text()).includes('name="application-version" content="0.7.3"') ||
                !(await game.text()).includes('data-relay="'+server+'"'))throw Error("Club client missing");
+            await Promise.all(['club-shell.js','themes/sections.css','game/table-themes.css',
+              'game/deal-lights.js','game/bot-turn.js'].map(async asset=>{
+              const r=await get(main+asset+'?v=0.7.3');
+              const type=asset.endsWith('.js')?'javascript':'css';
+              if(!r.headers.get('content-type')?.includes(type))throw Error("Missing "+asset);
+            }));
             const response=await get(server+"/api/account/me",{
               method:"POST",headers:{"Content-Type":"application/json",Origin:origin},body:"{}"
             });

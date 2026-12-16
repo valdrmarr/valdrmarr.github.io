@@ -80,13 +80,18 @@
   paintAvatar();
 
   // Only finalised deals enter the counters. The save travels separately.
+  let creditedId="", creditedDeals=0;
   function credit(view, id) {
     const rows = view?.history;
     if (!rows?.length || !view.humanSeats?.includes(0)) return;
+    if (creditedId===id && creditedDeals===rows.length) return;
     const stats = read(statsKey);
     const marks = stats.credited && typeof stats.credited === "object" ? stats.credited : {};
     const previous = marks[id] || 0;
-    if (previous >= rows.length) return;
+    if (previous >= rows.length) {
+      creditedId=id; creditedDeals=rows.length;
+      return;
+    }
     for (const key of ["played","hits","taken","points","matches"]) {
       if (!Number.isFinite(stats[key])) stats[key] = 0;
     }
@@ -130,6 +135,7 @@
   function home() {
     if (goingHome) return;
     goingHome = true;
+    window.ClubShell?.depart("home");
     location.replace("/iron-joker/");
   }
   function rememberSettings() {

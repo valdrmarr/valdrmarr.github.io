@@ -108,11 +108,22 @@ const avatar=i=>{
 };
 const av=(i=-1,live=false)=>'<span class="ava'+(live?' online':'')+'">'+avatar(i)+'</span>';
 const mark=()=>'<span class="mark" role="img" aria-label="Горная пика"></span>';
-const navs=[['home','Главная'],['rank','Рейтинг'],['friends','Друзья'],['medals','Достижения'],['profile','Профиль']];
-function nav(inner=false){return '<nav class="nav '+(inner?'inner':'')+'">'+navs.map(([id,n])=>btn('go:'+id,ico(id)+n,id===view?'active':'')).join('')+'</nav>'}
+// A single live navigation bar stays mounted while sections change.
+const navs=[['home','Главная'],['rank','Рейтинг'],['friends','Друзья'],['profile','Профиль']];
+const rootTab=id=>navs.findIndex(([tab])=>tab===id);
+const rail=$('clubNav');
+rail.innerHTML='<i aria-hidden="true"></i>'+navs.map(([id,n])=>btn('go:'+id,ico(id==='rank'?'cup':id)+'<span>'+n+'</span>','railButton')).join('');
+function updateRail(){
+ const parent=view==='medals'?'profile':rootTab(view)>=0?view:trail.find(entry=>rootTab(entry.id)>=0)?.id||'home';
+ rail.style.setProperty('--tab',String(rootTab(parent)));
+ for(const button of rail.querySelectorAll('button')){
+  if(button.dataset.a==='go:'+parent)button.setAttribute('aria-current',view===parent?'page':'location');
+  else button.removeAttribute('aria-current')
+ }
+}
 function toast(text){$('toast').textContent=text;$('toast').className='on';clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').className='',2600)}
 function setOrient(){game.className=state.orient==='auto'?'':state.orient}
-function hideModal(){modal='';box.hidden=true;box.innerHTML='';app.inert=false}
+function hideModal(){modal='';box.hidden=true;box.innerHTML='';app.inert=rail.inert=false}
 
 const peak='<img class="peak" alt="" src="/iron-joker/mountain.svg">';
 let releaseDepth=null;
@@ -138,12 +149,11 @@ function lobby(){
    '<span>4 игрока</span><i></i><span>20 раздач</span><i></i><span>по 9 карт</span>';
  const primary=btn(active?'resume':'go:play',ico('cards','cards')+'<span>'+(active?(state.theme==='fan'?'Вернуться':'Вернуться за стол'):'Играть')+'</span>'+ico('arrow','arrow'),'primary',active?'aria-label="Вернуться за стол"':'');
  const secondary=btn('launch:friends',ico('friends')+'<span>С друзьями</span>'+ico('arrow','arrow'),'invite');
- const links=navs.slice(1,4).map(([id,name])=>btn('go:'+id,ico(id==='rank'?'cup':id)+name,'homeLink')).join('');
  return '<div class="lobby '+state.theme+(state.reduced?'':' live')+(active?' hasMatch':'')+'" data-theme="'+state.theme+'">'+
   '<div class="homeSafe"><header>'+profile+tools+'</header>'+
   '<div class="homeStage"><div class="homeArt">'+themeArt()+'</div>'+title+
   '<div class="summary">'+summary+'</div><div class="startButtons">'+primary+secondary+'</div></div>'+
-  '<footer aria-label="Разделы клуба">'+links+'</footer></div><div class="dust" aria-hidden="true"></div></div>'
+  '</div><div class="dust" aria-hidden="true"></div></div>'
 }
 
 // Artwork and buttons share the same design coordinates. The header and navigation
@@ -154,7 +164,7 @@ function sizeHome(){
  const w=safe.clientWidth,h=safe.clientHeight;
  const wide=w>=h*1.12;
  const short=!wide&&h<1.91*w;
- const scale=wide?Math.min(w/810,h/390):Math.min(w/390,h/(short?764:844));
+ const scale=wide?Math.min(w/810,h/390):Math.min(w/390,h/(short?790:844));
  const lobby=safe.parentElement;
  lobby.classList.toggle('ls',wide);
  lobby.classList.toggle('shortHome',short);
@@ -179,8 +189,9 @@ function paint(){
  releaseDepth?.();releaseDepth=null;
  homeSize?.disconnect();
  setOrient();
- document.querySelector('meta[name=theme-color]').content=view==='home'?
-  ({club:'#041b13',fan:'#190610',trick:'#030303',flight:'#f0dfc0'})[state.theme]:'#0f2d22';
+ ClubShell.apply(state.theme,state.reduced);
+ updateRail();
+ game.dataset.page=view;
  if(view==='home'){
   app.innerHTML=lobby();
   sizeHome();
@@ -193,14 +204,13 @@ function paint(){
   return
  }
  const [title,content]=pages[view]();
- const navVisible=navs.some(n=>n[0]===view);
- app.innerHTML='<div class="scene"></div><div class="page '+(navVisible?'section ':'')+'v-'+view+'"><div class="panel"><div class="bar">'+ib('back','back','Назад','circle')+'<h1>'+title+'</h1>'+(view==='settings'?ib('home','go:home','На главную','circle'):ib('settings','go:settings','Настройки','circle'))+'</div><div class="scroll" id="scroll">'+content+'</div></div>'+(navVisible?nav(true):'')+'</div>'
+ app.innerHTML='<div class="scene"></div><div class="page section v-'+view+'"><div class="panel"><div class="bar">'+ib('back','back','Назад','circle')+'<h1>'+title+'</h1>'+(view==='settings'?ib('home','go:home','На главную','circle'):ib('settings','go:settings','Настройки','circle'))+'</div><div class="scroll" id="scroll">'+content+'</div></div></div>'
 }
 
 function refresh(){let top=$('scroll')?.scrollTop||0;render();if($('scroll'))$('scroll').scrollTop=top}
 function dialog(title,content){
  clearTimeout(toastTimer);$('toast').className='';
- modal=title;app.inert=true;box.innerHTML='<section class="pop" role="dialog" aria-modal="true" aria-label="'+title+'"><div class="bar"><h2>'+title+'</h2>'+ib('x','close','Закрыть','circle')+'</div><div class="poptext">'+content+'</div></section>';box.hidden=false;
+ modal=title;app.inert=rail.inert=true;box.innerHTML='<section class="pop" role="dialog" aria-modal="true" aria-label="'+title+'"><div class="bar"><h2>'+title+'</h2>'+ib('x','close','Закрыть','circle')+'</div><div class="poptext">'+content+'</div></section>';box.hidden=false;
  const first=box.querySelector('input:not([readonly])');
  if(first&&first.id!=='nickname'&&(first.id!=='flagQuery'||matchMedia('(pointer:fine)').matches))first.focus();
  else box.querySelector('.sel, .bar button')?.focus({preventScroll:true})
@@ -299,7 +309,7 @@ function achievements(){
   if(achieve===1&&!done||achieve===2&&done)return '';
   return '<div class="award '+(done?'done':'')+'"><div class="medal">'+ico(['medals','spark','cup','cards'][i%4])+'</div><div>'+pName(name,req)+'<div class="track"><span style="width:'+100*progress(i)/goals[i][1]+'%"></span></div></div><b>'+(done?ico('check'):progress(i)+' / '+goals[i][1])+'</b></div>'
  }).join('');
- return ['Достижения','<div class="sectionHead"><span class="count">'+ico('medals')+n+' из '+awards.length+'</span>'+segments('achieve',['Все','Получены','В процессе'],achieve)+'</div><div class="awards">'+(cards||info('Здесь появятся твои награды.'))+'</div>'+info('Прогресс сохраняется в этом браузере.')]
+ return ['Достижения','<div class="sectionHead"><span class="count">'+ico('medals')+n+' из '+awards.length+'</span>'+segments('achieve',['Все','Получены','В процессе'],achieve)+'</div><div class="awards">'+(cards||info('Здесь появятся твои награды.'))+'</div>'+info(ClubAccount.active()?'Прогресс сохраняется в профиле.':'Прогресс сохраняется на этом устройстве.')]
 }
 
 const faceNames=['Маска','Король пик','Дама пик','Тигр','Аполлон','Кот у моря','Шлем','Силуэт','Гений','Странник','Великан','Генерал','Лев','Джокер','Ослик','Монах','Самурай','Том','Неон'];
@@ -352,17 +362,27 @@ function render(){
  if($('mixerSlot')){ $('mixerSlot').replaceWith(mixer);ClubMusic.tell(ClubMusic.message) }
  volumeStyle();
 }
-function show(to,back=false){
+function show(to,back=false,scroll=0){
  if(!Object.hasOwn(pages,to)&&to!=='home')return;
  hideModal();nextMode='';
- if(to==='home'||navs.some(n=>n[0]===to)&&!back)trail=[];
- else if(to!==view&&!back)trail.push(view);
- view=to;render()
+ if(to===view){
+  $('scroll')?.scrollTo?.({top:0,behavior:ClubShell.quiet()?'instant':'smooth'});
+  return
+ }
+ const was=view, from=rootTab(was), dest=rootTab(to);
+ if(to==='home'||dest>=0&&!back)trail=[];
+ else if(!back)trail.push({id:view,scroll:$('scroll')?.scrollTop||0});
+ view=to;
+ render();
+ const panel=$('scroll');
+ if(panel&&scroll)panel.scrollTop=scroll;
+ ClubShell.enter(app,back||to==='home' ? -1 : from>=0&&dest>=0 ? Math.sign(dest-from) : 1);
 }
 function back(){
  if(ClubAccount.back())return;
  if(modal){closeDialog();if(!modal)nextMode='';return}
- show(trail.pop()||'home',true)
+ const previous=trail.pop();
+ show(previous?.id||'home',true,previous?.scroll)
 }
 function changeProfile(mode=''){
  nextMode=mode;editAvatar=state.face;draftName=state.nickname;draftFlag=myFlag();edit()
@@ -373,8 +393,14 @@ async function launch(mode){
  if(mode!=='resume'&&!state.nickname){changeProfile(mode);return}
  if(!save())return;
  if(launching)return;launching=true;
- await ClubAccount.flush();
- location.assign('/iron-joker/game/?club='+mode)
+ try{
+  ClubShell.depart('table');
+  await ClubAccount.flush();
+  location.assign('/iron-joker/game/?club='+mode)
+ }catch{
+  launching=false;ClubShell.cancel();
+  toast('Не удалось открыть стол. Повтори попытку.')
+ }
 }
 function setupMatch(){
  dialog('Настроить партию','<div class="gameSetup"><b>Формат</b>'+segments('pairs',['Каждый за себя','Пара на пару'],state.pairs?1:0)+
@@ -455,7 +481,7 @@ function options(){
  return ['Настройки','<div class="settings"><section>'+themeRow+'<h2>Звук и отклик</h2><div id="mixerSlot"></div>'+musicRow()+'<div class="musicStatus" role="status" data-music-status hidden></div>'+
  toggle('vibe','Виброотклик','На поддерживаемых устройствах')+
  '<h2>Карты</h2>'+deckButton()+
- toggle('hints','Подсвечивать доступные карты')+toggle('reduced','Сократить анимации карт')+
+ toggle('hints','Подсвечивать доступные карты')+toggle('reduced','Сократить анимации')+
  '</section><section><h2>Экран</h2>'+segments('orient',['Авто','Горизонтально','Вертикально'],orientations.indexOf(state.orient))+
  info('«Авто» следует повороту устройства. За столом поворот экрана зависит от браузера.')+
  '<h2>Язык</h2>'+settingsLanguages()+info('Сейчас доступна русская версия.')+
@@ -465,18 +491,19 @@ function profile(){
  const p=person();
  return ['Профиль','<div class="split"><div class="passport">'+btn('edit',av()+'<span class="editBadge">'+ico('edit')+'</span>','crest','aria-label="Изменить аватар"')+
  '<h2>'+me()+'</h2><div class="statusLine">'+flagButton(myFlag(),'profile')+'</div>'+
- btn('edit',ico('edit')+(p.name?'Изменить профиль':'Выбрать имя'),'plainbtn')+'</div><div class="right">'+ClubAccount.card()+lead('Мои результаты',ClubAccount.active()?'В аккаунте клуба':'На этом устройстве')+
+ btn('edit',ico('edit')+(p.name?'Изменить профиль':'Выбрать имя'),'plainbtn')+'</div><div class="right">'+lead('Мои результаты',ClubAccount.active()?'В аккаунте клуба':'На этом устройстве')+
  '<div class="data">'+stat(p.played,'Раздач')+stat(p.hits,'Точных заказов')+stat(p.taken,'Взяток')+'</div>'+
  (p.last?info('Последняя раздача · заказ '+natural(p.last[2])+', взяток '+natural(p.last[1])+'.'):'')+
  (p.matches?info('Полных партий — '+p.matches+'.'+(p.best!=null?' Лучший счёт — '+p.best+'.':'')):'')+
- listing(one('Достижения','Посмотреть прогресс','medals','go:medals')+one('Играть',settingsLine(),'cards','go:play'))+
+ listing(one('Достижения','Получено '+awards.filter((_,i)=>unlocked(i)).length+' из '+awards.length,'medals','go:medals'))+
+ ClubAccount.card()+
  '</div></div>']
 }
 function friends(){
  return ['Друзья',two('<div class="passport"><div class="crest">'+av()+'</div><h2>'+me()+'</h2>'+
  btn('edit',ico('edit')+'Изменить профиль','plainbtn')+'</div>',
  lead('Собери друзей за столом','Открой онлайн-стол и отправь друзьям ссылку или код. Если приглашение уже есть, введи код в разделе «Войти».')+
- btn('launch:friends',ico('friends')+'С друзьями','goldbtn wide')+
+ btn('launch:friends',ico('friends')+'Создать стол или войти','goldbtn wide')+
  (hasSavedTable()?btn('resume','Вернуться за стол','plainbtn wide'):'')+
  info(ClubAccount.active()?'Чтобы вернуться за стол на другом устройстве, войди в тот же аккаунт.':'Для возврата на место гостя открывай приглашение в этом же браузере.'))]
 }
@@ -545,7 +572,7 @@ function actions(a,k){
   case 'deck':chooseDeck(+k);break;
   case 'language':toast(+k?'Перевод пока в работе':'Выбран русский язык');break;
   case 'about':
-   dialog('Горный клуб','<div class="brandmark">'+mark()+'</div>'+lead('Ирон Джокер','Версия 0.7.2. Для игры с друзьями и синхронизации профиля нужен интернет.')+
+   dialog('Горный клуб','<div class="brandmark">'+mark()+'</div>'+lead('Ирон Джокер','Версия 0.7.3. Для игры с друзьями и синхронизации профиля нужен интернет.')+
    info('Играй как гость или создай аккаунт в профиле. У гостя результаты хранятся только на этом устройстве. <a href="/iron-joker/club-privacy.html" target="_blank" rel="noopener noreferrer">Защита данных</a>')+
    '<div class="footlinks"><a href="/iron-joker/download/" target="_blank" rel="noopener">Скачать APK</a><a href="/iron-joker/support.html" target="_blank" rel="noopener noreferrer">Помощь</a><a href="/iron-joker/Nunito-OFL.txt" target="_blank" rel="noopener">Nunito</a><a href="/iron-joker/Lora-OFL.txt" target="_blank" rel="noopener">Lora</a><a href="/iron-joker/themes/Oswald-OFL.txt" target="_blank" rel="noopener">Oswald</a><a href="/iron-joker/game/fonts/OFL-cormorant-garamond.txt" target="_blank" rel="noopener">Cormorant</a><a href="/iron-joker/flag-icons-LICENSE.txt" target="_blank" rel="noopener">Флаги</a><a href="/iron-joker/AB-notice.txt" target="_blank" rel="noopener">Абхазия</a></div>'+btn('close','Готово','plainbtn wide'));break;
  }
@@ -561,9 +588,17 @@ document.addEventListener('keydown',e=>{
  if(e.key==='Enter'&&e.target.id==='nickname'){e.preventDefault();saveProfile()}
 });
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
-window.addEventListener('clubprogress',()=>{if(!modal)render()});
+window.addEventListener('clubprogress',()=>{
+ if(modal)return;
+ const stats=json(statKey);
+ for(const k of ['played','hits','taken','matches'])state[k]=natural(stats[k]);
+ state.last=Array.isArray(stats.last)?stats.last:null;
+ state.best=Number.isFinite(stats.best)?stats.best:null;
+ if(view==='home'&&app.querySelector('.lobby')?.classList.contains('hasMatch')===hasSavedTable())return;
+ refresh()
+});
 const invitation=new URLSearchParams(location.search).get('room')?.trim().toUpperCase();
-if(invitation&&(invitation.startsWith("J")||["0.7.0","0.7.1","0.7.2"].includes(new URLSearchParams(location.search).get("v")))&&/^[JSR][ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(invitation))location.replace('/iron-joker/game/?room='+encodeURIComponent(invitation));
+if(invitation&&(invitation.startsWith("J")||["0.7.0","0.7.1","0.7.2","0.7.3"].includes(new URLSearchParams(location.search).get("v")))&&/^[JSR][ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(invitation))location.replace('/iron-joker/game/?room='+encodeURIComponent(invitation));
 else {
  render();
  ClubAccount.attach({btn,ico,esc,dialog,hideModal,toast,profile:()=>show('profile'),inProfile:()=>view==='profile',blocked:()=>!!modal&&!box.querySelector('.accountDialog')});

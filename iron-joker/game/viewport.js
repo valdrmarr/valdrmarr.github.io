@@ -28,28 +28,36 @@
   var legacyHeight = !CSS.supports("height", "100dvh");
   var legacyTable = !CSS.supports("height", "1cqh");
   var table;
+  var scheduled = false;
 
   function measureTable() {
-    if (!table || !table.clientHeight) return;
+    if (!table) return;
     var height = table.clientHeight;
+    if (!height) return;
     var wide = height <= 700 && table.clientWidth >= height * 1.15;
-    table.style.setProperty("--felt-unit", height / 100 + "px");
+    var unit = height / 100 + "px";
+    if (table.style.getPropertyValue("--felt-unit") !== unit) table.style.setProperty("--felt-unit", unit);
     table.classList.toggle("wide-felt", wide);
     table.classList.toggle("short-felt", wide && height <= 300);
   }
   function measure() {
+    scheduled = false;
     if (legacyHeight && window.innerHeight) {
-      root.style.setProperty("--screen-height", window.innerHeight + "px");
+      var value = window.innerHeight + "px";
+      if (root.style.getPropertyValue("--screen-height") !== value) root.style.setProperty("--screen-height", value);
     }
     if (legacyTable) measureTable();
   }
   if (legacyHeight || legacyTable) {
     measure();
-    window.addEventListener("resize", measure);
-    window.addEventListener("pageshow", measure);
-    window.addEventListener("orientationchange", function () {
+    var queueMeasure = function () {
+      if (scheduled) return;
+      scheduled = true;
       requestAnimationFrame(measure);
-    });
+    };
+    window.addEventListener("resize", queueMeasure);
+    window.addEventListener("pageshow", queueMeasure);
+    window.addEventListener("orientationchange", queueMeasure);
   }
 
   // The markup uses only modal dialogs, including nested settings and pickers.
@@ -121,6 +129,10 @@
   // Cancel the browser's pan, never the events used by the card handlers.
   function installTableLock() {
     var locked = false;
+    // Modern engines honour the fixed table and touch-action in hold.css.
+    // Avoid a synchronous, document-wide scroll blocker on every drag sample.
+    var needsPanGuard = !("PointerEvent" in window) || !CSS.supports("touch-action", "none") ||
+      !CSS.supports("overscroll-behavior", "none");
     function preventPan(event) {
       if (!event.cancelable || event.touches.length !== 1) return;
       var target = event.target;
@@ -136,8 +148,8 @@
       root.classList.toggle("table-active", locked);
       if (locked) {
         window.scrollTo(0, 0);
-        document.addEventListener("touchmove", preventPan, {capture:true, passive:false});
-      } else {
+        if (needsPanGuard) document.addEventListener("touchmove", preventPan, {capture:true, passive:false});
+      } else if (needsPanGuard) {
         document.removeEventListener("touchmove", preventPan, true);
       }
     }
