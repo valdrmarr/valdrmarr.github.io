@@ -60,7 +60,7 @@ window.TableRooms = ((legacy) => {
     const link = new URL(script?.dataset.invite || "https://valdrmarr.github.io/iron-joker/game/");
     link.search = ""; link.hash = "";
     link.searchParams.set("room", code);
-    link.searchParams.set("v", "0.7.1");
+    link.searchParams.set("v", "0.7.2");
     return link.href;
   }
   function random(bytes) {
@@ -399,6 +399,10 @@ window.TableRooms = ((legacy) => {
     }
   }
 
+  // A dropped request may never have reached the table, or just its
+  // reply may be lost. Repeat an unconfirmed guest JOIN with the same
+  // token in this tab. The J server returns the original seat either way.
+  let pendingJoin = null;
   async function open(code, op, params, token) {
     if (active || oldActive) throw new Error("Сначала выйдите из текущей комнаты.");
     address(code);
@@ -411,6 +415,7 @@ window.TableRooms = ((legacy) => {
       // A browser can close immediately after a successful admission, before
       // its reply arrives. Save our secret before the first network write.
       if (reserve) remember(s, null);
+      if (op === "join" && code[0] === "J") pendingJoin = {code, token, params};
       const data = request(s, op, params);
       // Classic R invitations still use the original six portrait IDs.
       if (reserve && code[0] === "R" && /^face\d+$/.test(data.avatar)) {
@@ -420,12 +425,14 @@ window.TableRooms = ((legacy) => {
       const result = await post(code, data);
       if (active !== s) throw new Error("Подключение отменено.");
       receive(s, result);
+      if (pendingJoin?.token === token) pendingJoin = null;
       emit({pending:false});
       connect(s);
       schedule(s);
       return latest.room;
     } catch (error) {
       const denied = error.confirmed && (reserve && error.status < 500 || [403,404,410].includes(error.status));
+      if (denied && pendingJoin?.token === token) pendingJoin = null;
       finish(s, error.message, denied);
       throw error;
     }
@@ -462,6 +469,8 @@ window.TableRooms = ((legacy) => {
     }
     const seat = readSeat(code);
     if (!seat) throw new Error("Откройте ссылку в том же браузере, в котором вы заняли место.");
+    if (!seat.confirmed && !seat.host && pendingJoin?.code === code && pendingJoin.token === seat.token)
+      return open(code,"join",pendingJoin.params,seat.token);
     return open(code,"resume",null,seat.token);
   }
 
@@ -542,10 +551,12 @@ window.TableRooms = ((legacy) => {
   }
   function wake() {
     const s = active;
-    if (!s || !latest.room || navigator.onLine === false) return;
+    // A network change can end before admission finishes. Unpause now,
+    // but let open() start the first sync once it has the room.
+    if (!s || navigator.onLine === false) return;
     s.paused = false;
     s.retryAt = 0;
-    schedule(s, 0);
+    if (latest.room) schedule(s, 0);
   }
   window.addEventListener("pagehide", () => pause({type:"pagehide"}));
   window.addEventListener("pageshow", event => { if (event.persisted) wake(); });

@@ -36,7 +36,7 @@ jobs:
           async function club() {
             const server="https://iron-joker.youngcarp32.chatgpt.site";
             const [menu,game]=await Promise.all([get(main),get(main+"game/")]);
-            if(!(await menu.text()).includes('name="application-version" content="0.7.1"') ||
+            if(!(await menu.text()).includes('name="application-version" content="0.7.2"') ||
                !(await game.text()).includes('data-relay="'+server+'"'))throw Error("Club client missing");
             const response=await get(server+"/api/account/me",{
               method:"POST",headers:{"Content-Type":"application/json",Origin:origin},body:"{}"
@@ -47,6 +47,22 @@ jobs:
           async function rooms() {
             const h=await (await get(api+"/health")).json();
             if(h.rooms!==1||h.authoritative!==1||h.profiles!==1)throw Error("Missing room or profile binding");
+          }
+          // Exercise the same public invitation endpoint as each client.
+          // An unused code must receive the table handler's structured 404.
+          // No table creation, seat reservation, or account is required.
+          async function invitation(from) {
+            const rid=crypto.randomUUID();
+            const r=await fetch(api+"/api/table/JCLUBTEST",{
+              method:"POST",headers:{Origin:from,"Content-Type":"text/plain;charset=UTF-8"},
+              body:JSON.stringify({op:"inspect",rid}),credentials:"omit",redirect:"error",
+              signal:AbortSignal.timeout(9000)
+            });
+            const p=await r.json();
+            const missing=r.status===404 && p.status===404 && typeof p.error==="string";
+            const live=r.status===200 && ["started","full","ended"].every(k=>typeof p[k]==="boolean");
+            if(r.headers.get("access-control-allow-origin")!==from || p.rid!==rid || !(missing||live))
+              throw Error("Invitation service unavailable");
           }
           async function profile() {
             const r=await get(api+"/api/profile",{method:"POST",headers:{"Content-Type":"application/json",Origin:origin},body:'{"op":"top"}'});
@@ -64,6 +80,8 @@ jobs:
             probe("GitHub Pages",club),
             probe("GitHub Pages legacy",()=>site(main+"legacy-0.6.4.html",api)),
             probe("Cloudflare client",()=>site(api+"/","same-origin")),
-            probe("Room service",rooms),probe("Leaderboard",profile)
+            probe("Room service",rooms),probe("Leaderboard",profile),
+            probe("Browser invitation",()=>invitation(origin)),
+            probe("Android invitation",()=>invitation("https://iron-joker.youngcarp32.chatgpt.site"))
           ]);
           JS
