@@ -1,0 +1,190 @@
+name: Iron Joker 0.7.2 · Verify 92px camera inset on Android 15
+on:
+  push:
+    branches:
+      - qa/iron-joker-insets-072
+
+permissions:
+  contents: read
+
+jobs:
+  upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 35
+            gpu: host
+            build: ''
+    env:
+      DISPLAY: ':99'
+      LIBGL_ALWAYS_SOFTWARE: '1'
+      GALLIUM_DRIVER: llvmpipe
+      SDK: ${{ matrix.api }}
+      APK: mobile/club-android/Iron-Joker-0.7.2-direct.apk
+      PKG: io.github.valdrmarr.ironjoker.direct
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: mobile/club-android
+
+      - name: Verify the exact APK, signature, package and version
+        shell: bash
+        run: |
+          set -euo pipefail
+          previous="$RUNNER_TEMP/Iron-Joker-0.7.1-direct.apk"
+          curl --retry 3 --connect-timeout 15 --max-time 120 -fsSL "https://github.com/valdrmarr/valdrmarr.github.io/releases/download/iron-joker-v0.7.1/Iron-Joker-0.7.1-direct.apk" -o "$previous"
+          echo "e3488bb623ac0269d73030a4833b9ae558aa503a5f0452cd7fbb8ef8f74e8b02  $previous" | sha256sum --check
+          echo "172901e49a06c321da79cd1033bd11e5f0abd8186611082a657c982894e93c5d  $APK" | sha256sum --check
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          cert=c912485ed06003bfc1e7006f5b9949495872dc889a42691d3e9c0a86e528df87
+          for file in "$previous" "$APK"; do
+            "$tools/apksigner" verify --verbose --print-certs "$file" > "$RUNNER_TEMP/ij-signature.txt"
+            test "$(sed -n 's/^.*certificate SHA-256 digest: //p' "$RUNNER_TEMP/ij-signature.txt" | sort -u)" = "$cert"
+            "$tools/aapt" dump badging "$file" > "$RUNNER_TEMP/ij-package.txt"
+            if [[ "$file" == "$previous" ]]; then
+              grep -F "package: name='$PKG' versionCode='7001' versionName='0.7.1'" "$RUNNER_TEMP/ij-package.txt"
+            else
+              grep -F "package: name='$PKG' versionCode='7002' versionName='0.7.2'" "$RUNNER_TEMP/ij-package.txt"
+              grep -Fx "application-label:'Iron Joker'" "$RUNNER_TEMP/ij-package.txt"
+              grep -F "targetSdkVersion:'36'" "$RUNNER_TEMP/ij-package.txt"
+            fi
+          done
+          test -c /dev/kvm
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+
+      - name: Build a test-only Android Instrumentation with a temporary local identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ij-insets"
+          cp "$APK" "$RUNNER_TEMP/ij-insets/new.apk"
+          cp "$RUNNER_TEMP/Iron-Joker-0.7.1-direct.apk" "$RUNNER_TEMP/ij-insets/old.apk"
+          cd "$RUNNER_TEMP/ij-insets"
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          sdk=$(find "$ANDROID_HOME/platforms" -name android.jar | sort -V | tail -1)
+          cat > AndroidManifest.xml <<'XML'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="test.ironjoker.notch">
+            <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="35"/>
+            <application android:hasCode="true"/>
+            <instrumentation android:name="test.ironjoker.notch.Notch" android:targetPackage="io.github.valdrmarr.ironjoker.direct"/>
+          </manifest>
+          XML
+          cat > Notch.java <<'JAVA'
+          package test.ironjoker.notch;
+          import android.app.*;
+          import android.content.Intent;
+          import android.graphics.Rect;
+          import android.os.Bundle;
+          import android.view.*;
+          import android.webkit.WebView;
+          import java.util.Collections;
+          import java.util.concurrent.*;
+          public class Notch extends Instrumentation {
+            public void onCreate(Bundle b) { super.onCreate(b); start(); }
+            public void onStart() {
+              try {
+                String name=getTargetContext().getPackageName();
+                Intent i=new Intent().setClassName(name,"io.github.valdrmarr.ironjoker.MainActivity");
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                Activity a=startActivitySync(i);
+                Thread.sleep(9500);
+                CountDownLatch measured=new CountDownLatch(1);
+                final String[] result={""};
+                runOnMainSync(()->{
+                    ViewGroup content=a.findViewById(android.R.id.content);
+                    ViewGroup root=(ViewGroup)content.getChildAt(0);
+                    DisplayCutout notch=new DisplayCutout(new Rect(0,92,0,0),Collections.singletonList(new Rect(318,0,402,92)));
+                    WindowInsets insets=new WindowInsets.Builder(root.getRootWindowInsets()).setDisplayCutout(notch).build();
+                    if(insets.getInsets(WindowInsets.Type.displayCutout()).top!=92)throw new AssertionError("no inset");
+                    root.dispatchApplyWindowInsets(insets);
+                    root.postDelayed(()->{
+                      WebView w=(WebView)root.getChildAt(0);
+                      int[] pos=new int[2]; w.getLocationOnScreen(pos);
+                      w.evaluateJavascript("(()=>{const d=devicePixelRatio, y=s=>Math.round(document.querySelector(s).getBoundingClientRect().top*d); return [y('.homeProfile'),y('.homeTools'),Math.round(parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top'))*d)]})()", v->{
+                        result[0]=pos[1]+","+w.getHeight()+","+v;
+                        measured.countDown();
+                      });
+                    },2600);
+                });
+                if(!measured.await(10,TimeUnit.SECONDS))throw new Error("no reply");
+                Bundle status=new Bundle();status.putString("geometry",result[0]);sendStatus(1,status);
+                Thread.sleep(9000);
+                finish(Activity.RESULT_OK,status);
+              } catch(Throwable e) {Bundle b=new Bundle();b.putString("failure",e.toString());finish(Activity.RESULT_CANCELED,b);}
+            }
+          }
+          JAVA
+          mkdir -p classes dex
+          javac -source 8 -target 8 -classpath "$sdk" -d classes Notch.java
+          "$tools/d8" --min-api 30 --lib "$sdk" --output dex classes/test/ironjoker/notch/*.class
+          "$tools/aapt2" link -I "$sdk" --manifest AndroidManifest.xml -o probe.apk
+          (cd dex && zip -q ../probe.apk classes.dex)
+          # No production key. Instrumentation must share the local test signature.
+          keytool -genkeypair -keystore tmp.p12 -alias qa -storepass android -keypass android -keyalg RSA -validity 1 -dname 'CN=Local Emulator'
+          for f in old new probe; do
+            "$tools/zipalign" -f -p 4 "$f.apk" "$f-aligned.apk"
+            "$tools/apksigner" sign --ks tmp.p12 --ks-pass pass:android --out "$f-qa.apk" "$f-aligned.apk"
+            cmp <(unzip -p "$f.apk" classes.dex) <(unzip -p "$f-qa.apk" classes.dex)
+          done
+          cat > "$RUNNER_TEMP/cutout.py" <<'PYTEST'
+          import json,os,pathlib,re,subprocess,time
+          test=pathlib.Path(os.environ['RUNNER_TEMP'],'ij-insets')
+          out=pathlib.Path('screenshots')
+          out.mkdir(exist_ok=True)
+          def adb(*args):return subprocess.check_output(['adb', *map(str,args)], timeout=120)
+          def sh(*cmd):return adb('shell',*cmd).decode().strip()
+          sh('input','keyevent','KEYCODE_WAKEUP')
+          sh('wm','dismiss-keyguard')
+          sh('settings','put','secure','immersive_mode_confirmations','confirmed')
+          sh('svc','power','stayon','true')
+          sh('wm','size','720x1600')
+          sh('wm','density','280')
+          sh('wm','user-rotation','lock',0)
+          sh('cmd','connectivity','airplane-mode','enable')
+          time.sleep(3)
+          assert b'Success' in adb('install',test/'probe-qa.apk')
+          for file in ('old','new'):
+              assert b'Success' in adb('install','-r',test/(file+'-qa.apk'))
+              proc=subprocess.Popen(['adb','shell','am','instrument','-w','test.ironjoker.notch/.Notch'],stdout=subprocess.PIPE,text=True)
+              geometry=None
+              for line in proc.stdout:
+                  print(file,line.strip(),flush=True)
+                  if 'INSTRUMENTATION_STATUS: geometry=' in line:
+                      geometry=json.loads('['+line.strip().split('geometry=')[1]+']')
+                      (out/(file+'.png')).write_bytes(adb('exec-out','screencap','-p'))
+              assert proc.wait()==0 and geometry
+              y,h,(profile,tools,top)=geometry
+              if file=='old':
+                  assert y==92 and h==1508,geometry
+              else:
+                  assert y==0 and h==1600 and top==92 and min(profile,tools)>=92,geometry
+          print('PASS 0.7.1 strip reproduced, 0.7.2 fills 720x1600, controls outside 92px cutout')
+          PYTEST
+
+      - name: Check camera inset on Android API ${{ matrix.api }}
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: ${{ matrix.api }}
+          emulator-build: ${{ matrix.build }}
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          ram-size: 3072M
+          heap-size: 256M
+          emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu ${{ matrix.gpu }} -feature -Vulkan -camera-back none -camera-front none
+          script: python3 "$RUNNER_TEMP/cutout.py"
+
+      - name: Preserve Android screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: iron-joker-072-camera-android-api${{ matrix.api }}
+          path: screenshots/*.png
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: warn
