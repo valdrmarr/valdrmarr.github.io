@@ -1,0 +1,102 @@
+/* A joining player's image can be taller than it is wide. Keep it out of
+   grid track sizing, even before decoding or when a seat is reclaimed. */
+#room-seats, .watch-summary { --portrait-size: clamp(35px, 9.5vw, 40px); }
+#room-seats li { grid-template-columns: var(--portrait-size) minmax(0, 1fr) auto; }
+.room-seat-number, .watch-avatar {
+  width: var(--portrait-size);
+  height: var(--portrait-size);
+  overflow: hidden;
+}
+.room-seat-number { position: relative; }
+.room-seat-number img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.watch-avatar { flex-basis: var(--portrait-size); }
+@media (orientation: landscape) and (max-height: 540px) {
+  #room-seats { --portrait-size: 34px; }
+  .watch-summary { --portrait-size: clamp(27px, 8vh, 34px); }
+}
+
+/* Android wraps the copy button and an extra Share button together. Let
+   that whole group flow to a second line if the code needs more room. */
+.room-invite { container-type: inline-size; }
+#room-copy-code { max-width: 100%; }
+#room-copy-code strong { overflow-wrap: anywhere; }
+#room-copy-link { flex: 1 1 auto; min-width: 0; }
+@container (max-width: 314px) {
+  #room-copy-code strong { font-size: min(1.5rem, (100cqw - 30px) / 10); }
+}
+@media (orientation: portrait) and (max-width: 680px), (max-width: 539px) {
+  .room-invite {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px 12px;
+  }
+  .room-invite .room-label, #room-copy-status, #room-manual-copy { flex-basis: 100%; }
+  #room-copy-code { flex: none; min-height: 40px; }
+  #room-copy-code + * { flex: 1 1 auto; }
+  #room-copy-status:empty { display: none; }
+}
+
+/* The turn ring, partner arcs, dealer marker, hits and deal origins all
+   follow the same measured circle. Only the inner portrait is clipped. */
+#game #seats {
+  --portrait-unit: var(--felt-unit, 1cqh);
+  --avatar: min(clamp(52px, 6.6vw, 82px), 12 * var(--portrait-unit));
+}
+#game .avatar { flex: none; }
+#game .identity { --crown-room: calc(.42 * var(--avatar)); }
+#game .seat[data-seat="2"] .identity {
+  --north: 12%;
+  top: max(var(--crown-room) + 6px, var(--north) - var(--avatar) * .5 - 20px);
+  transform: translateX(-50%);
+}
+@media (orientation: portrait) and (max-width: 600px) {
+  #game #seats { --avatar: min(clamp(43px, 13.4vw, 66px), 9.8 * var(--portrait-unit)); }
+  #game .seat[data-seat="2"] .identity { --north: 14%; }
+  #game .seat[data-seat="0"] .joker-call { left: calc(var(--avatar) + 7px); }
+  #game .seat[data-seat="0"] .bubble { left: calc(var(--avatar) + 21px); }
+  @container card-table (max-height: 575px) {
+    #game .identity { --crown-room: calc(.32 * var(--avatar)); }
+  }
+  @container card-table (max-height: 490px) {
+    #game .seat[data-seat="1"] .back-fan { left: calc(50% + var(--avatar) * .5 + 3px); }
+    #game .seat[data-seat="3"] .back-fan { right: calc(50% + var(--avatar) * .5 + 3px); }
+  }
+}
+
+/* In landscape the north seat is a row. Its portrait sits just left of
+   the trick so its crown clears the rim without pushing the hand down. */
+@media (orientation: landscape) and (min-aspect-ratio: 6/5) and (max-height: 900px) {
+  #game #seats { --avatar: min(clamp(40px, 8.7vw, 96px), 18.8 * var(--portrait-unit)); }
+  #game .seat[data-seat="0"] .identity { --avatar: inherit; }
+  #game .seat[data-seat="2"] .identity {
+    --crown-room: calc(.31 * var(--avatar));
+    left: calc(50% - var(--avatar) - var(--face) * 1.12);
+    top: calc(var(--crown-room) + 5px);
+    transform: none;
+  }
+  #game .seat[data-seat="2"] .plaque { align-self: flex-start; }
+  /* Reclaim the crown space in hands one and two. The bidding paper
+     stays between the north portrait and the top edge of the hand. */
+  #game .seat[data-seat="2"] .identity:has(.premium-crown[hidden]) { top: max(7px, 2.3%); }
+  #game .seat[data-seat="2"] .identity:has(.premium-crown[hidden]) .plaque { align-self: center; }
+  #game #seats:has([data-seat="2"] .premium-crown:not([hidden])) ~ #decision[data-panel="bid"] { top: 46%; }
+  #game .seat[data-seat="1"], #game .seat[data-seat="3"] { --py: 42%; }
+  @container card-table (max-height: 350px) {
+    #game #seats { --avatar: min(8.7vw, 17.4 * var(--portrait-unit)); }
+    #game .identity { --crown-room: calc(.31 * var(--avatar)); }
+  }
+  @container card-table (max-height: 255px) {
+    #game #seats { --avatar: min(8.7vw, 16 * var(--portrait-unit)); }
+    #game .plaque { margin-top: 2px; }
+    #game .plaque strong { font-size: .9rem; }
+    #game .plaque small { margin-top: 1px; }
+  }
+}

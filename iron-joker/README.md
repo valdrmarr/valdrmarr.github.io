@@ -1,9 +1,9 @@
 <div align="center">
   <img src="https://valdrmarr.github.io/iron-joker/download/icon-512.png" alt="Горная пика" width="100">
   <h1>Ирон Джокер</h1>
-  <p><strong>Горный клуб · Версия 0.7.5</strong></p>
+  <p><strong>Горный клуб · Версия 0.7.6</strong></p>
   <p>Карточная игра на четверых. Сыграй с друзьями по ссылке или проведи партию с ботами без интернета.</p>
-  <p><a href="https://github.com/valdrmarr/valdrmarr.github.io/releases/download/iron-joker-v0.7.5/Iron-Joker-0.7.5-direct.apk"><strong>Скачать APK · 43,8 МБ</strong></a>　·　<a href="https://valdrmarr.github.io/iron-joker/?v=0.7.5"><strong>Играть в браузере</strong></a>　·　<a href="https://valdrmarr.github.io/iron-joker/download/">Страница игры</a></p>
+  <p><a href="https://github.com/valdrmarr/valdrmarr.github.io/releases/download/iron-joker-v0.7.6/Iron-Joker-0.7.6-direct.apk"><strong>Скачать APK · 43,9 МБ</strong></a>　·　<a href="https://valdrmarr.github.io/iron-joker/?v=0.7.6"><strong>Играть в браузере</strong></a>　·　<a href="https://valdrmarr.github.io/iron-joker/download/">Страница игры</a></p>
 </div>
 
 <p align="center">
@@ -12,11 +12,12 @@
   <img src="https://valdrmarr.github.io/iron-joker/download/screenshots/073/flight-table.png" alt="Партия за игровым столом" width="29%">
 </p>
 
-## Что изменилось в 0.7.5
+## Что изменилось в 0.7.6
 
-При раздаче карта разворачивается вокруг горизонтальной оси X от 180° через 270° до 360° и ложится в руку лицом вверх. Уже открытый козырь остаётся виден. Время раздачи и анимации ходов соперников сохранились.
-
-[Сравнить раздачу с версией 0.7.4 в замедленном режиме](https://valdrmarr.github.io/iron-joker/download/deal-075.html)
+- Нажми на свой аватар, чтобы отправить одну из 12 анимированных эмоций или быструю реплику. На аватаре другого игрока откроются фразы с его именем. Их видит весь стол.
+- После двух точных заказов в пульке над аватаром появляется золотая корона. Нажми на чужую корону, чтобы отметить претендента на премию, или на свою, чтобы открыть счёт.
+- Нажми на светящиеся точки внизу стола, чтобы увидеть заставку, короткое правило пульки и номер раздачи.
+- Портреты за столом стали крупнее. В комнате ожидания вертикальные фотографии теперь остаются внутри круга.
 
 ## Оформление клуба
 
@@ -42,12 +43,12 @@
 
 ## Установка на Android
 
-Скачай [подписанный APK](https://github.com/valdrmarr/valdrmarr.github.io/releases/download/iron-joker-v0.7.5/Iron-Joker-0.7.5-direct.apk) на телефон с Android 7 или новее. Открой файл и подтверди установку. Если система запросит разрешение на установку из браузера, его можно отключить после установки. Для прямых сборок от 0.7.0 до 0.7.4 выбери **«Обновить»**. Под иконкой появится надпись **Iron Joker**. Старая бета и ярлык из браузера могут остаться отдельными иконками.
+Скачай [подписанный APK](https://github.com/valdrmarr/valdrmarr.github.io/releases/download/iron-joker-v0.7.6/Iron-Joker-0.7.6-direct.apk) на телефон с Android 7 или новее. Открой файл и подтверди установку. Если система запросит разрешение на установку из браузера, его можно отключить после установки. Для прямых сборок от 0.7.0 до 0.7.5 выбери **«Обновить»**. Под иконкой появится надпись **Iron Joker**. Старая бета и ярлык из браузера могут остаться отдельными иконками.
 
-Это сборка для прямой установки с тестовой подписью. [Открыть релиз](https://github.com/valdrmarr/valdrmarr.github.io/releases/tag/iron-joker-v0.7.5) · [Скачать контрольную сумму](https://github.com/valdrmarr/valdrmarr.github.io/releases/download/iron-joker-v0.7.5/Iron-Joker-0.7.5-direct.apk.sha256)
+Это сборка для прямой установки с тестовой подписью. [Открыть релиз](https://github.com/valdrmarr/valdrmarr.github.io/releases/tag/iron-joker-v0.7.6) · [Скачать контрольную сумму](https://github.com/valdrmarr/valdrmarr.github.io/releases/download/iron-joker-v0.7.6/Iron-Joker-0.7.6-direct.apk.sha256)
 
 **SHA-256**
 
-`c4a82426f8769ad476e6254cc705ffeb4ae719fcd6394f1419589008385d1ad3`
+`4d6bda5dc263fcc35e0b5854c045c9d333319307bd9c8214eaaed559a413b285`
 
 [Помощь](https://valdrmarr.github.io/iron-joker/support.html) · [Конфиденциальность](https://valdrmarr.github.io/iron-joker/club-privacy.html)

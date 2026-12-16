@@ -930,9 +930,15 @@ function setupSeats() {
     offline.title = "До возвращения игрока за него ходит бот";
     offline.hidden = true;
     avatar.append(offline);
-    const premium = button(avatar, "✦", () => openDialog("sheet"), "premium-chip");
+    const action = button(avatar, "", null, "portrait-action");
+    action.hidden = true;
+    action.setAttribute("aria-haspopup", "dialog");
+    action.setAttribute("aria-controls", "reactions-menu");
+    action.setAttribute("aria-expanded", "false");
+    // The crown and portrait are sibling buttons, with different actions.
+    const premium = button(avatar, "", i === 0 ? () => openDialog("sheet") : null, "premium-crown");
     premium.hidden = true;
-    premium.setAttribute("aria-haspopup", "dialog");
+    if (i === 0) premium.setAttribute("aria-haspopup", "dialog");
     const plaque = make("div","plaque");
     const stat = make("small");
     const nameLabel = make("strong");
@@ -1003,13 +1009,14 @@ function paintOrders(view) {
   view.players.forEach((player, seat) => {
     const marker = seatViews[seat].premium;
     const missed = player.bid !== null && (player.won > player.bid || player.won + remaining < player.bid);
-    setHidden(marker,!completed.length || completed.length === 4 || missed || completed.some(deal => {
+    setHidden(marker,completed.length < 2 || completed.length >= 4 || missed || completed.some(deal => {
       const {bid, won} = deal.players[seat];
       return bid !== won;
     }));
     if (!marker.hidden) {
       setAttr(marker,"title",player.name + " идёт на премию · точных заказов " + completed.length + " из 4");
-      setAttr(marker,"aria-label", marker.title + ". Открыть лист счёта");
+      setAttr(marker,"aria-label",seat === 0 ? "Вы идёте на премию. Открыть лист счёта"
+        : player.name + " идёт на премию! Отправить реплику");
     }
   });
   const balance = $("bid-balance");
@@ -1556,7 +1563,6 @@ $("restart").onclick = () => {
   leaveTable();
 };
 $("rules-open").onclick = () => openDialog("rules");
-$("set-help").onclick = () => TableFormat.showDetails(displayedState || state);
 function updateTableSettings() {
   const pairs = document.querySelector('input[name="format"][value="pairs"]').checked;
   const penalty = Number(document.querySelector('input[name="penalty"]:checked').value);

@@ -60,7 +60,7 @@ window.TableRooms = ((legacy) => {
     const link = new URL(script?.dataset.invite || "https://valdrmarr.github.io/iron-joker/game/");
     link.search = ""; link.hash = "";
     link.searchParams.set("room", code);
-    link.searchParams.set("v", "0.7.5");
+    link.searchParams.set("v", "0.7.6");
     return link.href;
   }
   function random(bytes) {
@@ -190,14 +190,23 @@ window.TableRooms = ((legacy) => {
     return data;
   }
 
+  function receiveReaction(s,{seq,seat,id,at,match}) {
+    if (!s.token || latest.status!=="ready" || !Number.isInteger(seat) || seat<1 || seat>3 || !legacy.reactionIds.includes(id)) return;
+    if (s.code[0]==="J") {
+      // The same J signal can arrive over a socket and an overlapping HTTPS
+      // poll. Cooldown makes the server timestamp unique per sender.
+      if (at!=null) {
+        if (match!==latest.room?.matchNumber || !Number.isSafeInteger(at) || at<=s.reactionAt[seat]) return;
+        s.reactionAt[seat]=at;
+      }
+    } else {
+      if (!(seq > (s.lastReaction || 0))) return;
+      s.lastReaction = seq;
+    }
+    notify(reactions,{seat,id});
+  }
   function receive(s, packet) {
     if (active !== s) return;
-    if (s.token) for (const {seq,seat,id} of packet.reactions || []) {
-      if (seq > (s.lastReaction || 0) && seat > 0 && seat < 4 && legacy.reactionIds.includes(id)) {
-        s.lastReaction = seq;
-        notify(reactions,{seat,id});
-      }
-    }
     const previous = latest.room;
     if (packet.unchanged) {
       if (!previous) throw networkError();
@@ -206,6 +215,7 @@ window.TableRooms = ((legacy) => {
       if (changed || latest.status !== "ready" || latest.error !== s.storageError) {
         emit({room:changed ? {...previous, seats:packet.seats} : previous, status:"ready", error:s.storageError});
       }
+      for (const signal of packet.reactions || []) receiveReaction(s,signal);
       return;
     }
     const {room} = packet;
@@ -242,7 +252,9 @@ window.TableRooms = ((legacy) => {
     room.server = true;
     remember(s, room);
     const previousSheet = packet.previousSheet || (newMatch ? null : latest.previousSheet);
+    if (newMatch) s.reactionAt.fill(0);
     emit({room, view, previousSheet, status:"ready", error:s.storageError}, events);
+    for (const signal of packet.reactions || []) receiveReaction(s,signal);
   }
 
   function detach(s) {
@@ -322,10 +334,7 @@ window.TableRooms = ((legacy) => {
         return;
       }
       if (packet.reaction) {
-        const {id,seat} = packet.reaction;
-        if (Number.isInteger(seat) && seat > 0 && seat < 4 && legacy.reactionIds.includes(id)) {
-          notify(reactions, {seat,id});
-        }
+        receiveReaction(s,packet.reaction);
         return;
       }
       try {
@@ -340,10 +349,18 @@ window.TableRooms = ((legacy) => {
   async function send(s, payload) {
     s.pulseAt = Date.now()+5000;
     const socket = s.ws;
+    if (payload.op==="react" && s.code[0]==="J" && socket?.readyState!==1) {
+      const type=contentType(s.code);
+      try { return await exchange(s.code,payload,type,1400); }
+      catch(error) {
+        if (error.status || active!==s || s.paused || navigator.onLine===false) throw error;
+        return exchange(s.code,payload,type,1500);
+      }
+    }
     if (socket?.readyState === 1) {
       try {
         return await new Promise((resolve,reject) => {
-          const timeout = setTimeout(() => reject(networkError()), 2800);
+          const timeout = setTimeout(() => reject(networkError()), payload.op==="react" ? 1400 : 2800);
           function settle(callback, value) {
             clearTimeout(timeout);
             s.waiters.delete(payload.rid);
@@ -357,7 +374,10 @@ window.TableRooms = ((legacy) => {
           catch { settle(reject,networkError()); }
         });
       } catch (error) {
-        if (error.status || active !== s || s.paused || payload.op==="react") throw error;
+        if (error.status || active !== s || s.paused) throw error;
+        // A missing reaction ACK must never tear down a working game socket.
+        // J deduplicates a short HTTPS replay by sender and request ID.
+        if (payload.op==="react") return exchange(s.code,payload,contentType(s.code),1500);
         if (s.ws === socket) {
           detach(s);
           s.retryAt = Date.now() + 5000;
@@ -407,7 +427,7 @@ window.TableRooms = ((legacy) => {
     if (active || oldActive) throw new Error("Сначала выйдите из текущей комнаты.");
     address(code);
     const s = {code, token, tab:hex(16), pulseAt:Date.now()+5000, host:op === "create", savedAt:0, storageError:"", waiters:new Map(),
-      syncRound:0, wsFailures:0, retryAt:0, failures:0, reactionAfter:0};
+      syncRound:0, wsFailures:0, retryAt:0, failures:0, reactionAfter:0, reactionAt:[0,0,0,0]};
     active = s;
     emit({...idle, status:"connecting", pending:true});
     const reserve = op === "create" || op === "join";
@@ -529,7 +549,7 @@ window.TableRooms = ((legacy) => {
   function react(id) {
     const s = active;
     if (!s) return legacy.react(id);
-    if (!s.token || (s.code[0]==="J" && s.ws?.readyState!==1) || latest.status !== "ready" || !latest.room?.reactions ||
+    if (!s.token || latest.status !== "ready" || !latest.room?.reactions ||
         !legacy.reactionIds.includes(id) || Date.now() < s.reactionAfter) return false;
     s.reactionAfter = Date.now() + legacy.reactionDelay;
     send(s,request(s,"react",{id})).catch(() => {});

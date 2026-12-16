@@ -1,4 +1,4 @@
-// Only an approved short ID crosses the network. The artwork and words are local.
+// Names are resolved in the viewer's seat order. Only preset IDs go over the wire.
 (() => {
   "use strict";
   const rooms = window.TableRooms;
@@ -8,136 +8,61 @@
   const intro = document.getElementById("set-intro");
   const decision = document.getElementById("decision");
   const faces = {
-    clap: "Аплодисменты", laugh: "Смех", wow: "Удивление",
-    sad: "Обидно", think: "В раздумьях", fire: "Огонь",
-    facepalm: "Фейспалм", angry: "Злюсь"
+    wave:"Привет!", like:"Класс!", clap:"Браво!", fire:"Огонь!", laugh:"Смешно", wink:"Подмигнуть",
+    wow:"Ого!", sweat:"Пронесло", think:"Думаю…", cry:"До слёз", devil:"Хитро!", heart:"Сердце"
   };
   const lines = {
-    good: "Хороший ход!", thanks: "Спасибо!", oops: "Эх, штанга!",
-    extra: "Кому лишнюю?", joker: "Джокер из рукава!", again: "Ещё партию?"
+    luck:"Всем удачи!", thanks:"Спасибо!", wait:"Секунду, думаю…", good:"Хороший ход!",
+    extra:"Кому лишнюю?", joker:"Джокер из рукава!", oops:"Эх, штанга!", again:"Ещё партию?",
+    hello:"Всем привет!", nice:"Красиво сыграно!", close:"Чуть-чуть не хватило!"
   };
-  const symbols = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  symbols.setAttribute("class", "icons");
-  symbols.setAttribute("aria-hidden", "true");
-  // Vector faces remain recognisable even on phones without a colour emoji font.
-  symbols.innerHTML = `<defs>
-    <radialGradient id="rx-gold" cx=".35" cy=".2" r=".82">
-      <stop stop-color="#fff5a8"/><stop offset=".62" stop-color="#ffd151"/><stop offset="1" stop-color="#ef8c20"/>
-    </radialGradient>
-    <linearGradient id="rx-water" x2="0" y2="1">
-      <stop stop-color="#c5f8ff"/><stop offset="1" stop-color="#269fe6"/>
-    </linearGradient>
-    <linearGradient id="rx-flame" x2="0" y2="1">
-      <stop stop-color="#ffd34c"/><stop offset=".5" stop-color="#ff852c"/><stop offset="1" stop-color="#cd3a22"/>
-    </linearGradient>
-    <g id="rx-base"><circle cx="24" cy="24" r="20.6" fill="url(#rx-gold)" stroke="#d78527"/>
-      <path d="M10 15Q14 8 22 7" stroke="#fffad1" stroke-width="2.3" stroke-linecap="round" fill="none"/></g>
-    <symbol id="rx-clap" viewBox="0 0 48 48">
-      <path d="M26 2v5M36 5l-3 5M43 13l-6 2" fill="none" stroke="#ffc853" stroke-width="2.8" stroke-linecap="round"/>
-      <g stroke="#b65c19" stroke-linejoin="round" stroke-width="1.2">
-        <path fill="#ef9826" d="M16 43l-7-8q-4-3-3-8l5-14q2-4 5-1l6-5q3-1 4 2l6 8 7 11 6 6-9 10z"/>
-        <path fill="url(#rx-gold)" d="M4 35l5-5 1-13q2-3 4 0l1 7 7-14c2-3 5-1 4 2l-4 10 7-11c2-3 5 0 4 2l-7 12 8-9c2-2 5 0 3 3l-8 9 7-5c3-2 5 1 2 4l-10 9q-4 4-9 4l-5 6z"/>
-      </g>
-    </symbol>
-    <symbol id="rx-laugh" viewBox="0 0 48 48"><use href="#rx-base"/>
-      <path d="M10 19q5-7 10 0m8 0q5-7 10 0" fill="none" stroke="#54301f" stroke-linecap="round" stroke-width="3.3"/>
-      <path d="M10 23q14 4 28 0c-2 21-26 21-28 0" fill="#57251c"/>
-      <path d="M12 24q12 3 24 0l-2 4q-10 2-20 0z" fill="#fffdf5"/>
-      <path d="M17 35q7-6 14 0-7 6-14 0" fill="#fa7880"/>
-      <path d="M9 21C-8 29 5 37 9 29Q11 25 9 21M39 21Q37 25 39 29C43 37 56 29 39 21" fill="url(#rx-water)" stroke="#3379b0"/>
-    </symbol>
-    <symbol id="rx-wow" viewBox="0 0 48 48"><use href="#rx-base"/>
-      <path d="M9 15q4-6 10-4m10 0q6-2 10 4" fill="none" stroke="#9e5420" stroke-linecap="round" stroke-width="2.2"/>
-      <g fill="#4a281e"><ellipse cx="15" cy="20" rx="3.4" ry="4.3"/><ellipse cx="33" cy="20" rx="3.4" ry="4.3"/>
-        <ellipse cx="24" cy="33" rx="5.8" ry="7.4"/></g>
-      <path d="M20 38q4-5 8 0-4 4-8 0" fill="#ee7d6b"/>
-    </symbol>
-    <symbol id="rx-sad" viewBox="0 0 48 48"><use href="#rx-base"/>
-      <path d="M9 16q6 0 10-5m10 0q4 5 10 5" fill="none" stroke="#a16627" stroke-linecap="round" stroke-width="2.5"/>
-      <path d="M10 21q5 5 9 0m10 0q5 5 9 0M17 35q7-7 14 0" fill="none" stroke="#522719" stroke-linecap="round" stroke-width="3.1"/>
-      <path d="M11 23C-4 41 22 41 11 23" fill="url(#rx-water)" stroke="#3379b0"/>
-    </symbol>
-    <symbol id="rx-think" viewBox="0 0 48 48"><use href="#rx-base"/>
-      <path d="M9 12q5-5 11-2m8 4 10 2" fill="none" stroke="#9e5420" stroke-linecap="round" stroke-width="2.6"/>
-      <g fill="#4a281e"><ellipse cx="13" cy="18" rx="2.8" ry="3.7"/><ellipse cx="31" cy="21" rx="2.8" ry="3.7"/></g>
-      <path d="M16 29q6-3 13 0" fill="none" stroke="#522719" stroke-linecap="round" stroke-width="2.5"/>
-      <path d="M7 43 6 30q0-5 4-3l3 8 14-4q5 0 3 4l-9 3q4 8-5 8z" fill="url(#rx-gold)" stroke="#bf6e25" stroke-width="1.6"/>
-    </symbol>
-    <symbol id="rx-fire" viewBox="0 0 48 48">
-      <path d="M20 2Q35 8 33 23q5-4 5-9C59 54-6 57 9 19q1 7 5 8C12 18 26 15 20 2" fill="url(#rx-flame)" stroke="#fa7923" stroke-linejoin="round"/>
-      <path d="M24 19Q39 35 28 43C15 49 9 33 21 28L20 34Q25 30 24 19" fill="#ffda50"/>
-      <path d="M25 32Q32 41 24 44Q17 41 25 32" fill="#fff8b6"/>
-    </symbol>
-    <symbol id="rx-facepalm" viewBox="0 0 48 48"><use href="#rx-base"/>
-      <path d="M9 22q4 4 9 0m10 0q5 4 9 0M16 35q4-5 10-2" fill="none" stroke="#57301b" stroke-width="3" stroke-linecap="round"/>
-      <path d="M22 15l-9-5c-3-2-5 2-2 4l8 6-7-2c-4-1-4 3-1 4l12 6-5 1c-4 1-3 5 0 5l8 1 4 3 6 8 10-7-6-9c-1-8-3-14-10-19l-7-5c-3-2-5 1-3 3l7 6-11-8c-3-2-5 2-2 4l8 5" fill="#ffda92" stroke="#9e501a" stroke-width="1.6" stroke-linejoin="round"/>
-      <path d="M19 20l8 5m-6-10 9 6m-4-7 6 5" stroke="#c88238" stroke-width="1.6" stroke-linecap="round"/>
-    </symbol>
-    <radialGradient id="rx-heat" cx=".49" cy=".87" r=".91">
-      <stop stop-color="#ffbb74"/><stop offset=".68" stop-color="#ff573a"/><stop offset="1" stop-color="#d91e1b"/>
-    </radialGradient>
-    <symbol id="rx-angry" viewBox="0 0 48 48">
-      <circle cx="24" cy="24" r="20.6" stroke="#b53a1a" fill="url(#rx-heat)"/>
-      <path d="M10 15Q14 8 22 7" stroke="#ffac84" stroke-width="2.3" stroke-linecap="round" fill="none"/>
-      <path d="M10 17l10 5m8 0 10-5M16 35q8-8 16 0" fill="none" stroke="#461e21" stroke-width="3.3" stroke-linecap="round"/>
-      <g fill="#461e21"><ellipse cx="16" cy="23" rx="3" ry="3.7"/><ellipse cx="32" cy="23" rx="3" ry="3.7"/></g>
-    </symbol>
-  </defs>`;
-  felt.append(symbols);
-
-  function icon(id) {
-    const svg = document.createElementNS(symbols.namespaceURI, "svg");
-    svg.setAttribute("viewBox", "0 0 48 48");
-    svg.setAttribute("aria-hidden", "true");
-    const use = document.createElementNS(symbols.namespaceURI, "use");
-    use.setAttribute("href", "#rx-" + id);
-    svg.append(use);
-    return svg;
-  }
-  const toggle = document.createElement("button");
-  toggle.type = "button";
-  toggle.id = "reactions-open";
-  toggle.title = "Эмоции и реплики";
-  toggle.setAttribute("aria-label", toggle.title);
-  toggle.setAttribute("aria-expanded", "false");
-  toggle.setAttribute("aria-controls", "reactions-menu");
-  toggle.setAttribute("aria-haspopup", "dialog");
-  toggle.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">
-    <circle cx="12" cy="12" r="10"/><path d="M8 9v1m8-1v1m-8 4q4 6 8 0"/>
-  </svg>`;
+  const general = ["luck","thanks","wait","good","extra","joker","oops","again"];
+  const personal = {
+    thanks:name => "Спасибо, " + name + "!",
+    good:name => "Хороший ход, " + name + "!",
+    bravo:name => "Браво, " + name + "!",
+    clever:name => "Хитро, " + name + "!",
+    saved:name => "Вот это взятка, " + name + "!",
+    unlucky:name => "Не повезло, " + name + "!"
+  };
+  const legacy = {sad:"cry", facepalm:"sweat", angry:"devil"};
+  const avatar = seat => felt.querySelector('[data-player="' + seat + '"] .avatar');
+  const menu = document.createElement("section");
+  menu.id = "reactions-menu";
+  menu.setAttribute("role","dialog");
+  menu.setAttribute("aria-labelledby","rx-title");
   const reader = document.createElement("span");
   reader.className = "sr";
-  reader.setAttribute("role", "status");
-  const menu = document.createElement("div");
-  menu.id = "reactions-menu";
-  menu.setAttribute("role", "dialog");
-  menu.setAttribute("aria-label", "Эмоции и реплики");
-  menu.hidden = true;
-  felt.append(menu,reader);
-  for (const [id,label] of Object.entries({...faces,...lines})) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.dataset.reaction = id;
-    if (faces[id]) {
-      button.title = label;
-      button.setAttribute("aria-label", label);
-      button.append(icon(id));
-    } else {
-      button.className = "rx-phrase";
-      button.textContent = label;
-    }
-    menu.append(button);
-  }
-
-  const avatar = seat => felt.querySelector('[data-player="' + seat + '"] .avatar');
+  reader.setAttribute("role","status");
+  const notice = document.createElement("div");
+  notice.className = "rx-notice";
+  notice.hidden = menu.hidden = true;
+  felt.append(menu,reader,notice);
   const bubbles = new Map();
-  let match = null;
-  let view, timeout, nextSend;
+  let view, match, opener, timeout, noteTimer, nextSend = 0;
+  function message(id, seat, source) {
+    if (lines[id]) return lines[id];
+    const [key, offset] = id.split("-");
+    const target = source.players[(seat + Number(offset)) % 4];
+    if (!target) return "";
+    return key === "premium" ? target.name + " идёт на премию!" : personal[key]?.(target.name);
+  }
+  function icon(id) {
+    const img = document.createElement("img");
+    img.alt = "";
+    img.draggable = false;
+    img.src = "art/reactions/" + id + ".svg" + (document.documentElement.dataset.motion === "reduced" ? "#still" : "");
+    return img;
+  }
   function dismiss(focus = false) {
     clearTimeout(timeout);
+    if (!opener) return;
+    const anchor = opener;
+    opener = null;
+    anchor.setAttribute("aria-expanded","false");
     menu.hidden = true;
-    toggle.setAttribute("aria-expanded","false");
-    if (focus && !toggle.hidden) toggle.focus({preventScroll:true});
+    menu.replaceChildren();
+    if (focus && !anchor.hidden) anchor.focus({preventScroll:true});
   }
   function remove(seat) {
     const current = bubbles.get(seat);
@@ -148,24 +73,37 @@
   }
   function reset() {
     dismiss();
+    clearTimeout(noteTimer);
+    notice.hidden = true;
     for (const seat of [...bubbles.keys()]) remove(seat);
     reader.textContent = "";
   }
+  function note(text) {
+    clearTimeout(noteTimer);
+    reader.textContent = notice.textContent = text;
+    notice.hidden = false;
+    noteTimer = setTimeout(() => { notice.hidden = true; }, 1350);
+  }
   function show({seat,id}, source=view, bot=false) {
-    if (!match || game.hidden || !intro.hidden || document.hidden || !source ||
+    if (!match || game.hidden || !intro.hidden || document.hidden || !source?.players[seat] ||
         source.humanSeats.includes(seat) === bot || !rooms.reactionIds.includes(id)) return false;
     const anchor = avatar(seat);
     if (!anchor) return false;
+    const face = faces[id] ? id : legacy[id];
+    const label = face ? faces[face] : message(id,seat,source);
+    if (!label) return false;
     remove(seat);
     const node = document.createElement("span");
-    node.className = "rx-bubble " + (faces[id] ? "rx-face" : "rx-words");
+    node.className = "rx-bubble " + (face ? "rx-face" : "rx-words");
     node.setAttribute("aria-hidden","true");
     node.dataset.emote = id;
-    if (faces[id]) node.append(icon(id));
-    else node.textContent = lines[id];
+    if (face) node.append(icon(face));
+    else node.textContent = label;
+    const duration = face ? 3800 : 4100;
+    node.style.setProperty("--rx-duration",duration+"ms");
     anchor.append(node);
-    reader.textContent = source.players[seat].name + " — " + (faces[id] || lines[id]);
-    bubbles.set(seat, {node, bot, timer:setTimeout(() => remove(seat), 2400)});
+    reader.textContent = source.players[seat].name + " — " + label;
+    bubbles.set(seat, {node,bot,timer:setTimeout(() => remove(seat),duration)});
     return true;
   }
 
@@ -236,70 +174,113 @@
     through = -1;
     lastStep = -Infinity;
     lastLine = lastRound = undefined;
-    roundCount = 0;
-    clearTimeout(nextSend);
-    toggle.removeAttribute("aria-disabled");
-    if (match === "solo") {
-      match = view = null;
-      toggle.hidden = true;
-    }
+    roundCount = nextSend = 0;
+    match = view = null;
+    for (const action of felt.querySelectorAll(".portrait-action")) action.hidden = true;
+  }
+  function activate(key, state) {
+    if (key !== match) resetMatch();
+    match = key;
+    if (!match) return;
+    const previous = view;
+    view = state;
+    view.players.forEach((player,i) => {
+      if (previous?.players[i].name === player.name) return;
+      const action = avatar(i)?.querySelector(".portrait-action");
+      if (!action) return;
+      if (action === opener) dismiss();
+      action.setAttribute("aria-label",i ? "Реплики для " + player.name : "Мои реакции");
+      action.hidden = false;
+    });
+    for (const [seat,bubble] of bubbles) if (view.humanSeats.includes(seat) === bubble.bot) remove(seat);
   }
   function solo(state) {
-    if (!state || state.online || game.hidden) return;
-    view = state;
-    match = "solo";
-    toggle.hidden = false;
-    avatar(0)?.append(toggle);
+    if (state && !state.online && !game.hidden) activate("solo",state);
   }
   window.TableReactions = Object.freeze({observe, solo, reset:resetMatch});
   rooms.onReaction(reaction => show(reaction));
-  rooms.on(update => {
-    const {room, status} = update;
+  rooms.on(({room,status,view:state}) => {
     if (match === "solo" && !room?.started) return;
-    const key = room?.started && room.reactions && status === "ready" && update.view?.online &&
-      update.view.humanSeats.includes(0) && !game.hidden ? room.code + "/" + room.seat : null;
-    if (key !== match) {
-      reset();
-      clearTimeout(nextSend);
-      toggle.removeAttribute("aria-disabled");
-      match = key;
-    }
-    view = update.view;
-    toggle.hidden = !match;
-    if (!match) return;
-    const me = avatar(0);
-    if (me && me !== toggle.parentNode) me.append(toggle);
-    for (const [seat,bubble] of bubbles) if (view.humanSeats.includes(seat) === bubble.bot) remove(seat);
+    const key = room?.started && room.reactions && status === "ready" && state?.online &&
+      state.humanSeats.includes(0) && !game.hidden ? room.code + "/" + room.seat + "/" + room.matchNumber : null;
+    activate(key,state);
   });
-
-  toggle.addEventListener("click", event => {
-    if (!menu.hidden) { dismiss(); return; }
-    if (!match || !intro.hidden || game.hidden || toggle.hasAttribute("aria-disabled")) return;
-    menu.hidden = false;
-    const box = felt.getBoundingClientRect();
-    const anchor = toggle.getBoundingClientRect();
-    const hand = document.getElementById("hand").getBoundingClientRect();
-    const edge = hand.height ? Math.min(hand.top, anchor.top) : anchor.top;
-    menu.style.left = Math.round(Math.max(6,Math.min(anchor.left - box.left,box.width - menu.offsetWidth - 6))) + "px";
-    menu.style.bottom = Math.round(Math.max(6,Math.min(box.bottom - edge + 10,box.height - menu.offsetHeight - 6))) + "px";
-    toggle.setAttribute("aria-expanded","true");
-    if (!event.detail) menu.firstElementChild.focus({preventScroll:true});
-    else timeout = setTimeout(() => dismiss(), 6000);
-  });
-  menu.addEventListener("click", event => {
-    const action = event.target.closest("button[data-reaction]");
-    if (!action || menu.hidden || !match || toggle.hasAttribute("aria-disabled")) return;
-    dismiss(!event.detail);
-    const id = action.dataset.reaction;
+  function send(id) {
+    if (!match || !intro.hidden || game.hidden) return;
+    if (Date.now() < nextSend) return note("Секунду между репликами");
     if (!(match === "solo" ? show({seat:0,id}) : rooms.react(id))) {
-      reader.textContent = "Не удалось отправить реакцию";
+      note("Не удалось отправить реакцию");
       return;
     }
-    toggle.setAttribute("aria-disabled","true");
-    nextSend = setTimeout(() => toggle.removeAttribute("aria-disabled"), rooms.reactionDelay);
+    nextSend = Date.now() + rooms.reactionDelay;
+  }
+  function option(id,label,face=false) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.reaction = id;
+    if (face) {
+      button.className = "rx-emoji";
+      button.title = label;
+      button.setAttribute("aria-label",label);
+      button.append(icon(id));
+    } else {
+      button.className = "rx-phrase";
+      button.textContent = label;
+    }
+    menu.append(button);
+  }
+  function open(anchor,seat,keyboard) {
+    if (opener === anchor) return dismiss(keyboard);
+    dismiss();
+    const name = view.players[seat].name;
+    const heading = document.createElement("h2");
+    heading.id = "rx-title";
+    heading.textContent = seat ? "Реплики для " + name : "За столом";
+    const close = document.createElement("button");
+    close.className = "rx-close";
+    close.type = "button";
+    close.setAttribute("aria-label","Закрыть реплики");
+    close.textContent = "×";
+    menu.append(heading,close);
+    if (seat) {
+      for (const key of Object.keys(personal)) option(key + "-" + seat,personal[key](name));
+    } else {
+      for (const [id,label] of Object.entries(faces)) option(id,label,true);
+      for (const id of general) option(id,lines[id]);
+    }
+    opener = anchor;
+    anchor.setAttribute("aria-expanded","true");
+    menu.hidden = false;
+    menu.scrollTop = 0;
+    // Position in local coordinates, even inside a scaled WebView.
+    const box = felt.getBoundingClientRect();
+    const rect = anchor.getBoundingClientRect();
+    const scale = felt.clientHeight / box.height || 1;
+    const room = felt.clientHeight - menu.offsetHeight - 6;
+    const above = (rect.top - box.top) * scale - menu.offsetHeight - 12;
+    const below = (rect.bottom - box.top) * scale + 12;
+    const desired = above >= 6 ? above : below <= room ? below : room / 2;
+    menu.style.top = Math.round(Math.max(6,Math.min(room,desired))) + "px";
+    if (keyboard) menu.querySelector("[data-reaction]").focus({preventScroll:true});
+    else timeout = setTimeout(() => dismiss(),12000);
+  }
+  felt.addEventListener("click", event => {
+    const button = event.target.closest(".portrait-action,.premium-crown");
+    if (!button || button.hidden || !match || !intro.hidden || game.hidden) return;
+    const seat = Number(button.closest(".seat").dataset.player);
+    if (button.classList.contains("premium-crown")) {
+      dismiss();
+      if (seat) send("premium-" + seat);
+    } else open(button,seat,!event.detail);
+  });
+  menu.addEventListener("click", event => {
+    const button = event.target.closest("button");
+    if (!button || menu.hidden || !match) return;
+    dismiss(!event.detail);
+    if (button.dataset.reaction) send(button.dataset.reaction);
   });
   function outside(event) {
-    if (!menu.hidden && !menu.contains(event.target) && !toggle.contains(event.target)) dismiss();
+    if (!menu.hidden && !menu.contains(event.target) && !opener.contains(event.target)) dismiss();
   }
   document.addEventListener("pointerdown", outside, true);
   document.addEventListener("focusin", outside);
@@ -309,6 +290,7 @@
     dismiss(true);
   });
   window.addEventListener("resize", () => dismiss());
+  window.addEventListener("tablemotionchange",reset);
   document.addEventListener("visibilitychange", reset);
   const overlays = new MutationObserver(() => {
     if (!intro.hidden) reset();
