@@ -61,6 +61,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          Xvfb :99 -screen 0 1280x1920x24 -ac +extension GLX -noreset > "$RUNNER_TEMP/xvfb.log" 2>&1 &
           mkdir -p "$RUNNER_TEMP/ij-insets"
           cp "$APK" "$RUNNER_TEMP/ij-insets/new.apk"
           cp "$RUNNER_TEMP/Iron-Joker-0.7.1-direct.apk" "$RUNNER_TEMP/ij-insets/old.apk"
