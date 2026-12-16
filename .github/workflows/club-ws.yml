@@ -1,0 +1,114 @@
+name: Iron Joker 0.7.2 live WebSocket
+on:
+  push:
+    branches: [qa/iron-joker-ws-072]
+permissions: {}
+jobs:
+  lobby:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Check both origins, server push and transport recovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/ijws"
+          py="$RUNNER_TEMP/ijws/bin/python"
+          "$py" -m pip install -q --disable-pip-version-check --only-binary=:all: --no-deps websockets==15.0.1
+          "$py" - <<'PY'
+          import asyncio, http.client, json, logging, secrets, sys
+          from websockets.asyncio.client import connect
+          logging.disable(logging.CRITICAL)
+          server = 'iron-joker-playtest.vesternblack.workers.dev'
+          path = '/api/table/J' + ''.join(secrets.choice('ABCDEFGHJKLMNPQRSTUVWXYZ23456789') for _ in range(8))
+          origins = ['https://iron-joker.youngcarp32.chatgpt.site', 'https://valdrmarr.github.io']
+          users = [dict(token=secrets.token_hex(32), tab=secrets.token_hex(16), live=1) for _ in origins]
+          def packet(i, op, **extra):
+              return dict(users[i], op=op, rid=secrets.token_hex(16), **extra)
+          def post(i, op, **extra):
+              data = packet(i, op, **extra)
+              client = http.client.HTTPSConnection(server, timeout=9)
+              try:
+                  client.request('POST', path, json.dumps(data).encode(), {
+                      'Origin': origins[i], 'Content-Type': 'text/plain;charset=UTF-8'})
+                  response = client.getresponse()
+                  reply = json.load(response)
+                  assert response.status == 200 and response.getheader('Access-Control-Allow-Origin') == origins[i]
+                  assert reply.get('rid') == data['rid'] and not reply.get('error')
+                  return reply
+              finally:
+                  client.close()
+          def socket(i):
+              return connect('wss://'+server+path, origin=origins[i], proxy=None, open_timeout=8, close_timeout=2)
+          async def receive(ws, accept):
+              async with asyncio.timeout(7):
+                  while True:
+                      data = json.loads(await ws.recv())
+                      assert not data.get('error')
+                      if accept(data):
+                          return data['room']
+          async def call(ws, i, op, **extra):
+              data = packet(i, op, **extra)
+              await ws.send(json.dumps(data))
+              return await receive(ws, lambda r:r.get('rid')==data['rid'])
+          def check(room, mine, guest):
+              assert not room['started'] and room['seat']==mine
+              assert [k for k,s in enumerate(room['seats']) if s] == [0,guest]
+              assert room['seats'][guest]['name']=='QA Pages' and room['seats'][guest]['online']
+          async def push(ws, seat):
+              room = await receive(ws, lambda r:not r.get('rid') and r.get('room',{}).get('seats',[None]*4)[seat])
+              check(room, 0, seat)
+              return room['revision']
+          async def main():
+              owned = joined = False
+              step = 'create test lobby'
+              success = False
+              try:
+                  room = post(0,'create',name='QA APK',roomName='QA transport',avatar='face0')['room']
+                  owned = room['host'] and room['seat']==0
+                  assert owned and not room['started']
+                  step = 'APK WSS handshake'
+                  async with socket(0) as host:
+                      assert (await call(host,0,'sync'))['seat']==0
+                      step = 'Pages HTTPS join / APK push'
+                      added = post(1,'join',name='QA Pages',avatar='face1')['room']
+                      joined = True
+                      check(added,1,1)
+                      await push(host,1)
+                      print('PASS APK WSS received Pages HTTPS join', flush=True)
+                      step = 'Pages WSS action / APK push'
+                      async with socket(1) as guest:
+                          check(await call(guest,1,'sync'),1,1)
+                          moved = await call(guest,1,'seat',seat=2)
+                          check(moved,2,2)
+                          assert await push(host,2) >= moved['revision']
+                          print('PASS Pages WSS seat move delivered to APK WSS', flush=True)
+                          guest.transport.abort()
+                      step = 'HTTPS recovery after WSS disconnect'
+                      fresh = post(1,'sync')['room']
+                      check(fresh,2,2)
+                      assert fresh['revision'] >= moved['revision']
+                      users[1]['tab'] = secrets.token_hex(16)
+                      check(post(1,'resume')['room'],2,2)
+                      step = 'WSS resubscription'
+                      async with socket(1) as restored:
+                          check(await call(restored,1,'sync'),2,2)
+                          check(await call(restored,1,'seat',seat=3),3,3)
+                          await push(host,3)
+                      print('PASS same seat via HTTPS sync and resume, WSS reconnected without duplicates', flush=True)
+                  success = True
+              except Exception as error:
+                  print('FAIL',step,type(error).__name__,flush=True)
+              finally:
+                  for i, active in ((1,joined),(0,owned)):
+                      if active:
+                          try:
+                              assert post(i,'leave')['ok']
+                          except Exception:
+                              print('FAIL leave for', ('APK','Pages')[i], flush=True)
+                              success = False
+              if not success:
+                  sys.exit(1)
+              print('PASS guest left, host closed the unstarted QA lobby')
+          asyncio.run(main())
+          PY
