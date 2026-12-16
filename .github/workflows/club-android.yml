@@ -1,0 +1,342 @@
+name: Iron Joker 0.7.3 · Android upgrade and cutout
+on:
+  push:
+    branches:
+      - qa/iron-joker-android-073
+
+permissions:
+  contents: read
+
+jobs:
+  upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 35
+            gpu: host
+            build: ''
+    env:
+      DISPLAY: ':99'
+      LIBGL_ALWAYS_SOFTWARE: '1'
+      GALLIUM_DRIVER: llvmpipe
+      SDK: ${{ matrix.api }}
+      APK: mobile/club-android/Iron-Joker-0.7.3-direct.apk
+      PKG: io.github.valdrmarr.ironjoker.direct
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: mobile/club-android
+
+      - name: Verify the exact APK, signature, package and version
+        shell: bash
+        run: |
+          set -euo pipefail
+          previous="$RUNNER_TEMP/Iron-Joker-0.7.2-direct.apk"
+          curl --retry 3 --connect-timeout 15 --max-time 120 -fsSL "https://github.com/valdrmarr/valdrmarr.github.io/releases/download/iron-joker-v0.7.2/Iron-Joker-0.7.2-direct.apk" -o "$previous"
+          echo "172901e49a06c321da79cd1033bd11e5f0abd8186611082a657c982894e93c5d  $previous" | sha256sum --check
+          echo "8326f2ee5c7e2c05bc3a762fb38de0976a10e1c609d7412a05f06a1179b95903  $APK" | sha256sum --check
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          cert=c912485ed06003bfc1e7006f5b9949495872dc889a42691d3e9c0a86e528df87
+          for file in "$previous" "$APK"; do
+            "$tools/apksigner" verify --verbose --print-certs "$file" > "$RUNNER_TEMP/ij-signature.txt"
+            test "$(sed -n 's/^.*certificate SHA-256 digest: //p' "$RUNNER_TEMP/ij-signature.txt" | sort -u)" = "$cert"
+            "$tools/aapt" dump badging "$file" > "$RUNNER_TEMP/ij-package.txt"
+            if [[ "$file" == "$previous" ]]; then
+              grep -F "package: name='$PKG' versionCode='7002' versionName='0.7.2'" "$RUNNER_TEMP/ij-package.txt"
+            else
+              grep -F "package: name='$PKG' versionCode='7003' versionName='0.7.3'" "$RUNNER_TEMP/ij-package.txt"
+              grep -Fx "application-label:'Iron Joker'" "$RUNNER_TEMP/ij-package.txt"
+              grep -F "targetSdkVersion:'36'" "$RUNNER_TEMP/ij-package.txt"
+            fi
+          done
+          test -c /dev/kvm
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+
+      - name: Prepare upgrade test and save-state checks
+        shell: bash
+        run: |
+          Xvfb :99 -screen 0 1280x1920x24 -ac +extension GLX -noreset > "$RUNNER_TEMP/xvfb.log" 2>&1 &
+          sleep 1
+          mkdir -p screenshots
+          cat > "$RUNNER_TEMP/ij-offline.py" <<'PY'
+          import os, re, struct, subprocess, time, xml.etree.ElementTree as ET
+          from pathlib import Path
+          pkg = os.environ['PKG']
+          activity = pkg + '/io.github.valdrmarr.ironjoker.MainActivity'
+          def adb(*args, timeout=45):
+              return subprocess.check_output(['adb', *map(str,args)], timeout=timeout)
+          def shell(*args):
+              return adb('shell',*args).decode('utf-8','replace').strip()
+          def rotate(value):
+              shell('wm','user-rotation','lock',value)
+              shell('settings','put','system','user_rotation',value)
+              time.sleep(4)
+          def keyboard():
+              # dumpsys input_method includes IME history. Inspect the active display's
+              # InsetsState and confirm the keyboard window is actually on screen.
+              display=shell('dumpsys','window','displays')
+              lines=[line.strip() for line in display.splitlines() if re.search(r'\b(?:mType|type)=ime\b',line) and re.search(r'(?:mVisible|visible)=',line)]
+              if lines:
+                  visible=bool(re.search(r'(?:mVisible|visible)=true',lines[0]))
+                  print('IME visible:',visible,flush=True)
+                  return visible
+              win=shell('dumpsys','window','windows')
+              ime=[block for block in re.split(r'Window #\d+ Window',win) if 'InputMethod}' in block[:150]]
+              if ime: return any('isOnScreen=true' in block for block in ime)
+              raise RuntimeError('No current IME state')
+          def screen(name,expected,landscape=False,view=None):
+              for attempt in range(4):
+                  if attempt or not view: view=nodes()
+                  if any(any(word in label(n) for word in expected) for n in view if n.get('package')==pkg):
+                      break
+                  time.sleep(2)
+              else:
+                  shell('screencap','-p','/data/local/tmp/missing.png')
+                  Path('screenshots',name+'-missing.png').write_bytes(adb('exec-out','cat','/data/local/tmp/missing.png'))
+                  raise RuntimeError('Expected UI missing for '+name)
+              healthy(pid)
+              is_up=keyboard()
+              shell('screencap','-p','/data/local/tmp/screen.png')
+              data = adb('exec-out','cat','/data/local/tmp/screen.png')
+              assert data.startswith(b'\x89PNG\r\n\x1a\n') and len(data)>4000, 'Invalid screenshot'
+              size=struct.unpack('>II',data[16:24])
+              assert size==((1600,720) if landscape else (720,1600)), 'Unexpected display size or rotation'
+              Path('screenshots',name+'.png').write_bytes(data)
+              print(name, size, len(data), 'bytes', flush=True)
+              assert not is_up, 'Visible keyboard overlays '+name
+              for n in view:
+                  if n.get('package')==pkg and n.get('class')=='android.webkit.WebView':
+                      print('WebView bounds',n.get('bounds'),flush=True)
+                      break
+              return view
+          def nodes():
+              xml = adb('exec-out','uiautomator','dump','/dev/tty',timeout=25).decode('utf-8','replace')
+              start,end=xml.find('<hierarchy'),xml.rfind('</hierarchy>')
+              if min(start,end)<0: return []
+              return list(ET.fromstring(xml[start:end+12]).iter('node'))
+          def label(node):
+              return (node.get('text','')+' '+node.get('content-desc','')).lower().strip()
+          def tap(text,edit=False,view=None,tries=3):
+              for attempt in range(tries):
+                  for n in (view if not attempt and view else nodes()):
+                      if n.get('package') != pkg: continue
+                      if edit and n.get('class') != 'android.widget.EditText': continue
+                      if not edit and not label(n).startswith(text.lower()): continue
+                      x,y,r,b=map(int,re.findall(r'-?\d+',n.get('bounds','')))
+                      if r<=x or b<=y: continue
+                      shell('input','tap',(x+r)//2,(y+b)//2)
+                      time.sleep(1.3)
+                      return True
+                  if attempt+1<tries: time.sleep(0.7)
+              return False
+          def healthy(pid):
+              assert shell('pidof','-s',pkg)==pid, 'Process stopped or restarted'
+              activities=shell('dumpsys','activity','activities')
+              assert any(pkg in line and 'resumedactivity' in line.lower() for line in activities.splitlines()), 'Game is not foreground'
+              crash=shell('logcat','-b','crash','-d')
+              assert pkg not in crash, 'Crash recorded for game process'
+              assert not re.search(r'ANR in '+re.escape(pkg), shell('logcat','-b','system','-d','ActivityManager:E','*:S'))
+              print('Verified foreground process and crash log',flush=True)
+          assert shell('getprop','ro.build.version.sdk')==os.environ['SDK']
+          assert '1' in (shell('getprop','ro.kernel.qemu'),shell('getprop','ro.boot.qemu'))
+          shell('svc','wifi','disable')
+          shell('svc','data','disable')
+          shell('cmd','connectivity','airplane-mode','enable')
+          assert shell('settings','get','global','airplane_mode_on')=='1'
+          shell('input','keyevent','KEYCODE_WAKEUP')
+          shell('wm','dismiss-keyguard')
+          shell('settings','put','secure','immersive_mode_confirmations','confirmed')
+          shell('svc','power','stayon','true')
+          shell('wm','size','720x1600')
+          shell('wm','density','280')
+          print(shell('wm','size'),shell('wm','density'),flush=True)
+          shell('setprop','debug.hwui.renderer','skiagl')
+          shell('settings','put','system','accelerometer_rotation','0')
+          shell('settings','put','system','user_rotation','0')
+          def current_uid(version):
+              listing=shell('pm','list','packages','-U','io.github.valdrmarr.ironjoker')
+              found=re.findall(r'^package:(\S+)\s+uid:(\d+)',listing,re.M)
+              assert len(found)==1 and found[0][0]==pkg, listing
+              assert re.search(r'\bversionCode='+str(version)+r'\b',shell('dumpsys','package',pkg))
+              print('Only one installation',found[0][0],'versionCode',version,'uid',found[0][1],flush=True)
+              return found[0][1]
+          def launch(check_prompt=False):
+              shell('logcat','-c')
+              result=shell('am','start','-W','-n',activity)
+              print(result,flush=True)
+              assert 'Status: ok' in result
+              current=shell('pidof','-s',pkg)
+              time.sleep(5)
+              if not check_prompt: return current
+              for n in nodes():
+                  if label(n) in ('got it','понятно') and n.get('package')!=pkg:
+                      x,y,r,b=map(int,re.findall(r'-?\d+',n.get('bounds','')))
+                      shell('input','tap',(x+r)//2,(y+b)//2)
+                      time.sleep(4)
+                      break
+              return current
+          def cutout():
+              prefix='com.android.internal.display.cutout.emulation.'
+              options=['punch_hole','tall','narrow','corner']
+              if os.environ['SDK']=='35':
+                  options=['tall','punch_hole','narrow','corner']
+              def listing():
+                  return shell('cmd','overlay','list','--user','0')
+              for item in options:
+                  name=prefix+item
+                  try:
+                      if name not in listing(): continue
+                      shell('cmd','overlay','enable-exclusive','--category','--user','0',name)
+                      time.sleep(4)
+                      if not re.search(r'\[x\]\s+'+re.escape(name)+r'\s*$',listing(),re.M|re.I): continue
+                      print('Enabled Android cutout',name,flush=True)
+                      return name
+                  except subprocess.SubprocessError:
+                      continue
+              print('::warning::No compatible Android display cutout overlay detected',flush=True)
+              return None
+          def report_insets():
+              lines=shell('dumpsys','window','displays').splitlines()
+              cut=[line.strip()[:400] for line in lines if 'DisplayCutout{' in line or '=displayCutout ' in line]
+              print('Display cutout insets', cut[:5],flush=True)
+              if not cut: print('::warning::No DisplayCutout in dumpsys',flush=True)
+          notch=cutout()
+          report_insets()
+          previous=Path(os.environ['RUNNER_TEMP'],'Iron-Joker-0.7.2-direct.apk')
+          assert b'Success' in adb('install',previous,timeout=150)
+          uid=current_uid(7002)
+          pid=launch(check_prompt=True)
+          menu=('играть','с друзьями','горный клуб')
+          view=screen('01-old-072-menu',menu)
+
+          # Fresh local guest only. No account or online room.
+          if not tap('Играть',view=view):
+              shell('input','tap',360,1290)
+              time.sleep(3)
+          view=screen('02-old-072-mode',('с ботами','полная партия'))
+          if not tap('С ботами',view=view):
+              shell('input','tap',360,325)
+              time.sleep(3)
+          if not tap('',edit=True):
+              raise RuntimeError('No guest nickname field')
+          shell('input','text','Alan073')
+          time.sleep(1)
+          if keyboard():
+              shell('input','keyevent','KEYCODE_BACK')
+              time.sleep(2)
+          if not tap('Продолжить'):
+              shell('input','swipe',385,715,385,340,420)
+              time.sleep(1)
+              if not tap('Продолжить'):
+                  raise RuntimeError('No Continue button')
+          time.sleep(20)
+          table=('игровой стол','лист счёта','жеребьёв','козыр','заказ','пулька','взятк','карта стола')
+          screen('03-old-072-match',table)
+          shell('am','force-stop',pkg)
+          assert b'Success' in adb('install','-r',os.environ['APK'],timeout=150)
+          assert current_uid(7003)==uid, 'User ID changed on upgrade'
+          pid=launch()
+          report_insets()
+          def app_labels(view):
+              return [label(n) for n in view if n.get('package')==pkg]
+          def bid_screen(name,landscape=False):
+              # Wait for the actual bid prompt, not just the table or a bot's bid.
+              expected=('сделайте заказ','ваш заказ','заказ 1')
+              for _ in range(5):
+                  view=nodes()
+                  labels=app_labels(view)
+                  if any(word in text for text in labels for word in expected): break
+                  if any('выберите козырь' in text or 'выберите масть' in text for text in labels):
+                      tap('Пики',view=view,tries=1)
+                  time.sleep(1)
+              screen(name,expected,landscape,view=view)
+          def cold_start():
+              shell('am','force-stop',pkg)
+              return launch()
+          def open_profile(prefix,view=None):
+              assert tap('Открыть профиль',view=view,tries=1) or tap('Профиль',view=view), 'Profile shortcut missing'
+              profile=screen(prefix+'-profile',('изменить профиль','мои результаты','гостевой профиль'))
+              assert any('alan073' in text for text in app_labels(profile)), 'Nickname missing in Profile'
+              return profile
+          resume=('вернуться за стол','вернуться')
+          view=screen('05-new-073-portrait',resume)
+          rotate(1)
+          report_insets()
+          screen('06-new-073-landscape',resume,landscape=True)
+          rotate(0)
+          navigation_error=None
+          try:
+              view=open_profile('07-new-073')
+              if not tap('Достижения',view=view,tries=1):
+                  shell('input','swipe',385,1190,385,470,420)
+                  time.sleep(1)
+                  assert tap('Достижения'), 'Missing achievements in Profile'
+              view=screen('07a-new-073-achievements',('получены','в процессе','награды'))
+              assert tap('Назад',view=view), 'Missing Back on achievements'
+              view=screen('07b-new-073-return-profile',('изменить профиль','мои результаты','гостевой профиль'))
+              assert tap('Настройки',view=view), 'Cannot open settings'
+              view=screen('07c-new-073-settings',('темы','звук и отклик'))
+              assert tap('На главную',view=view), 'Settings home action missing'
+          except Exception as error:
+              # Preserve the match evidence even on a navigation regression.
+              navigation_error=error
+              print('::error::Navigation failure:',repr(error),flush=True)
+              pid=cold_start()
+          assert tap('Вернуться'), 'Missing saved game'
+          time.sleep(3)
+          bid_screen('08-new-073-match')
+          rotate(1)
+          bid_screen('09-new-073-match-landscape',landscape=True)
+          healthy(pid)
+          assert shell('settings','get','global','airplane_mode_on')=='1'
+          print('PASS upgrade 0.7.2 to 0.7.3, same UID, one package, offline match and bid restored in both orientations. Cutout overlay:',notch,flush=True)
+          if navigation_error: raise navigation_error
+          print('PASS nickname, Profile → Achievements → Back → Profile, Settings → Home',flush=True)
+
+          # Extra screenshots are independent of the primary upgrade check.
+          rotate(0)
+          for i,title in enumerate(('Веер','Фокус Сырдона','Полёт карт'),start=2):
+              prefix='1'+str(i)+'-new-073-theme-0'+str(i)
+              try:
+                  pid=cold_start()
+                  assert tap('Настройки'), 'Settings missing'
+                  assert tap('Темы'), 'Theme picker missing'
+                  assert tap(title), 'Theme missing'
+                  view=screen(prefix+'-menu',resume)
+                  view=open_profile(prefix,view)
+                  assert tap('Главная',view=view), 'Cannot return home'
+                  assert tap('Вернуться'), 'Cannot resume match'
+                  time.sleep(2)
+                  bid_screen(prefix+'-match')
+              except Exception as error:
+                  print('::warning::Additional theme capture failed:',title,repr(error),flush=True)
+                  healthy(pid)
+          PY
+
+      - name: Upgrade offline on Android API ${{ matrix.api }}
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: ${{ matrix.api }}
+          emulator-build: ${{ matrix.build }}
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          ram-size: 3072M
+          heap-size: 256M
+          emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu ${{ matrix.gpu }} -feature -Vulkan -camera-back none -camera-front none
+          script: python3 "$RUNNER_TEMP/ij-offline.py"
+
+      - name: Preserve Android screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: iron-joker-073-upgrade-android-api${{ matrix.api }}
+          path: screenshots/*.png
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: warn
