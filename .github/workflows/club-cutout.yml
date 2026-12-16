@@ -102,7 +102,12 @@ jobs:
                     DisplayCutout notch=new DisplayCutout(new Rect(0,92,0,0),Collections.singletonList(new Rect(318,0,402,92)));
                     WindowInsets insets=new WindowInsets.Builder(root.getRootWindowInsets()).setDisplayCutout(notch).build();
                     if(insets.getInsets(WindowInsets.Type.displayCutout()).top!=92)throw new AssertionError("no inset");
-                    root.dispatchApplyWindowInsets(insets);
+                    // Android recalculates insets after a layout change. Keep the
+                    // synthetic camera attached to the parent for the whole test.
+                    content.setOnApplyWindowInsetsListener((view,actual) ->
+                         new WindowInsets.Builder(actual).setDisplayCutout(notch).build());
+                    content.requestApplyInsets();
+                    content.dispatchApplyWindowInsets(insets);
                     root.postDelayed(()->{
                       WebView w=(WebView)root.getChildAt(0);
                       int[] pos=new int[2]; w.getLocationOnScreen(pos);
@@ -149,6 +154,7 @@ jobs:
           sh('cmd','connectivity','airplane-mode','enable')
           time.sleep(3)
           assert b'Success' in adb('install',test/'probe-qa.apk')
+          geometry_log={}
           for file in ('old','new'):
               assert b'Success' in adb('install','-r',test/(file+'-qa.apk'))
               proc=subprocess.Popen(['adb','shell','am','instrument','-w','test.ironjoker.notch/.Notch'],stdout=subprocess.PIPE,text=True)
@@ -160,6 +166,8 @@ jobs:
                       (out/(file+'.png')).write_bytes(adb('exec-out','screencap','-p'))
               assert proc.wait()==0 and geometry
               y,h,(profile,tools,top)=geometry
+              geometry_log[file]=geometry
+          for file, (y,h,(profile,tools,top)) in geometry_log.items():
               if file=='old':
                   assert y==92 and h==1508,geometry
               else:
