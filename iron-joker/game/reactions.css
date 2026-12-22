@@ -114,12 +114,21 @@
   pointer-events: none;
   user-select: none;
 }
-.rx-face { width: clamp(36px, 12cqw, 52px); aspect-ratio: 1; }
+/* Use the portrait's inner circle. Keep the turn ring and the avatar's
+   independent hit targets outside this clip, even during rotation. */
+.avatar .rx-face {
+  display: block;
+  inset: 0;
+  translate: none;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--ij-field, #192322);
+}
 .avatar .rx-face img {
   width: 100%;
-  height: auto;
-  border-radius: 0;
-  filter: drop-shadow(0 2px 3px #130d0699);
+  height: 100%;
+  object-fit: contain;
+  object-position: center;
 }
 .rx-words, .rx-notice {
   width: max-content;
@@ -137,7 +146,7 @@
 }
 /* Positions are measured inside each containing block. Keep the box
    dimensions independent of the speech position and the image decoder. */
-#game #seats .seat .bubble, #game .rx-bubble {
+#game #seats .seat .bubble, #game .rx-words {
   left: var(--speech-x,0px); top: var(--speech-y,0px);
   bottom: auto; right: auto; translate: none; transform: none;
   visibility: hidden;
@@ -147,7 +156,8 @@
 .rx-notice { z-index: 43; max-width: 90%; }
 @media (prefers-reduced-motion:no-preference) {
   html[data-motion="full"] #reactions-menu:not([hidden]) { animation: rx-in .16s ease-out; }
-  html[data-motion="full"] .rx-bubble.rx-placed { animation: rx-pop var(--rx-duration) both; }
+  html[data-motion="full"] .rx-words.rx-placed { animation: rx-pop var(--rx-duration) both; }
+  html[data-motion="full"] .rx-face.rx-placed { animation: rx-face-fade var(--rx-duration) both; }
   html[data-motion="full"] .premium-crown:not([hidden]) { animation: rx-crown .36s ease-out; }
 }
 @keyframes rx-in {
@@ -159,6 +169,10 @@
   5% { opacity: 1; transform: scale(1.03); }
   10%,92% { opacity: 1; transform: scale(1); }
   100% { opacity: 0; transform: scale(.89); }
+}
+@keyframes rx-face-fade {
+  0%,100% { opacity: 0; }
+  5%,92% { opacity: 1; }
 }
 @keyframes rx-crown {
   0% { opacity: 0; transform: translate(-50%,-20%) rotate(-20deg) scale(.7); }

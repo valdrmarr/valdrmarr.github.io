@@ -32,52 +32,87 @@
 @container card-table (max-height:420px) and (min-width:510px) and (max-width:551px) {
   #game #reactions-menu { grid-template-columns: repeat(6,minmax(44px,1fr)); }
 }
-/* A crown has its own hit box. Decorative rotation belongs to the icon,
-   otherwise it intercepts taps on the portrait and its turn indicator. */
+/* The gold band sits on the same point of the portrait rim on all seats.
+   Position the artwork independently of the 44px touch area, which needs an
+   adjacent free space on compact tables. The crown itself is always tappable. */
 #game #seats .avatar .premium-crown {
   --badge-size: max(45px, .62 * var(--avatar));
+  --gap: max(24px, .5 * var(--avatar) + 2px);
+  --badge-x: calc(-.16 * var(--avatar) - .5 * var(--badge-size));
+  --badge-y: calc(-1 * (var(--gap) + var(--badge-size)));
   width: var(--badge-size);
   height: var(--badge-size);
-  top: calc(50% - .5 * var(--badge-size));
-  left: calc(50% + max(24px, .5 * var(--avatar) + 2px));
+  top: calc(50% + var(--badge-y));
+  left: calc(50% + var(--badge-x));
   border-radius: 10px;
   transform: none;
   background: none;
   animation: none;
   filter: none;
+  overflow: visible;
 }
 #game #seats .avatar .premium-crown::before {
-  inset: 0;
-  background: url("art/reactions/crown.svg") center / clamp(22px,.54 * var(--avatar),94%) auto no-repeat;
-  filter: drop-shadow(0 2px 2px #291401b3);
-  transform: rotate(-10deg);
+  inset: auto;
+  left: calc(-.16 * var(--avatar) - var(--badge-x));
+  top: calc(-.44 * var(--avatar) - var(--badge-y));
+  width: calc(.56 * var(--avatar));
+  aspect-ratio: 158 / 102;
+  background: url("art/reactions/crown.svg") center / contain no-repeat;
+  filter: drop-shadow(0 1px 1px #291401bf);
+  pointer-events: none;
+  transform-origin: bottom center;
+  transform: translate(-50%, -100%) rotate(-15deg);
 }
-#game #seats .avatar .premium-crown:active::before { transform: scale(1.09); }
-#game #seats .seat:is([data-seat="2"],[data-seat="3"]) .premium-crown {
-  left: calc(50% - max(24px, .5 * var(--avatar) + 2px) - var(--badge-size));
+/* Keep the two hit areas separate even on sub-44px portraits. */
+#game #seats .avatar .premium-crown::after {
+  content: "";
+  position: absolute;
+  left: calc(-.56 * var(--avatar) - var(--badge-x) - 2px);
+  top: calc(-.88 * var(--avatar) - var(--badge-y) - 2px);
+  width: calc(.56 * var(--avatar) + clamp(0px, var(--avatar) - 46px, .18 * var(--avatar)));
+  height: calc(.39 * var(--avatar) + 2px);
+}
+#game #seats .avatar .premium-crown:active::before {
+  transform: translate(-50%, -100%) rotate(-15deg) scale(1.09);
+}
+#game #seats .seat[data-seat="2"] .identity:has(.premium-crown:not([hidden])) {
+  top: calc(.37 * var(--avatar) + 4px);
+}
+#game #seats .seat[data-seat="2"] .premium-crown {
+  --badge-x: calc(-1 * (var(--gap) + var(--badge-size)));
+  --badge-y: calc(-.87 * var(--avatar) - 3px);
+}
+#game #seats .seat[data-seat="3"] .premium-crown {
+  --badge-x: calc(-1 * (var(--gap) + var(--badge-size)));
+  --badge-y: calc(-.5 * var(--badge-size));
+}
+#game #seats .seat[data-seat="1"] .premium-crown {
+  --badge-x: var(--gap);
+  --badge-y: calc(-.5 * var(--badge-size));
 }
 #game #seats .seat:is([data-seat="1"],[data-seat="3"]) .identity:has(.premium-crown:not([hidden])) .back-fan {
   visibility: hidden;
 }
-/* The local crown opens the score and must never intercept the first card.
-   On very short tables use the pocket above the corner of the hand. */
-#game #seats .seat[data-seat="0"] .avatar .premium-crown {
-  left: calc(50% - .5 * var(--badge-size));
-  top: calc(50% - max(24px, .5 * var(--avatar) + 2px) - var(--badge-size));
-}
 @media (orientation: landscape) and (min-aspect-ratio: 6/5) and (max-height:900px) {
+  /* On the shortest displays the score tools leave no room to lower
+     the side seats. Clear the crown tips by using the top safe inset. */
+  @media (max-height: 315px) {
+    body[data-screen="game"] main:has(.seat[data-seat="3"] .premium-crown:not([hidden])) > .top {
+      top: calc(var(--safe-top) + 2px);
+    }
+    #game:has(.seat[data-seat="3"] .premium-crown:not([hidden])) #trump { top: 3px; }
+  }
   @container card-table (max-height: 311px) {
     #game #seats .seat[data-seat="0"] .avatar .premium-crown {
-      left: calc(50% + max(24px, .5 * var(--avatar) + 2px));
-      top: calc(50% - clamp(40px, 60cqh - 94px, 66px));
+      --badge-x: var(--gap);
+      --badge-y: calc(-1 * clamp(40px, 60cqh - 94px, 66px));
     }
   }
 }
 /* On short phones keep two full 44px rows. Controls and stakes occupy
    independent lanes. The hand stays visible while deciding on a bid. */
 @media (orientation: landscape) and (min-aspect-ratio: 6/5) and (max-height:900px) {
-  #game #seats .seat[data-seat="2"] .identity:has(.premium-crown:not([hidden])) { top: var(--top-gap); }
-  #game #seats:has(.seat[data-seat="3"] .premium-crown:not([hidden])) { --flank-top: max(58px, 17.5 * var(--h)); }
+  #game #seats:has(.seat[data-seat="3"] .premium-crown:not([hidden])) { --flank-top: max(55px + .36 * var(--avatar), 17.5 * var(--h)); }
   #game #seats ~ #decision[data-panel]:is([data-panel="bid"],[data-panel="joker"]) {
     width: min(57%, 475px);
     top: 50%;
@@ -115,11 +150,8 @@
   }
 }
 @media (orientation: portrait) and (max-width:760px) {
-  #game #seats .seat[data-seat="2"] .identity:has(.premium-crown:not([hidden])) {
-    top: max(8px, 2.5%);
-  }
   #game #seats .seat[data-seat="2"] .avatar .premium-crown {
-    left: calc(50% + max(24px, .5 * var(--avatar) + 2px));
+    --badge-x: var(--gap);
   }
   #game #seats .seat[data-seat="2"] .identity:has(.premium-crown:not([hidden])) .back-fan { margin-left: max(52px, .62 * var(--avatar) + 8px); }
   #game #seats .seat[data-seat="0"] .identity:has(.premium-crown:not([hidden])) {
@@ -129,8 +161,8 @@
     max-width: var(--name-width);
   }
   #game #seats .seat[data-seat="0"] .avatar .premium-crown {
-    top: calc(50% - .5 * var(--badge-size));
-    left: calc(100% + var(--name-width) + 11px);
+    --badge-y: calc(-.5 * var(--badge-size));
+    --badge-x: calc(.5 * var(--avatar) + var(--name-width) + 9px);
   }
   @container card-table (max-width: 355px) {
     #game #seats .seat[data-seat="0"] .identity:has(.premium-crown:not([hidden])) .order-stats {
@@ -159,8 +191,10 @@
     #game #decision[data-panel="joker"] #decision-title { display:none; }
   }
   @container card-table (max-height: 460px) {
-    #game #seats .seat[data-seat="2"] .identity:has(.premium-crown:not([hidden])) { top: 6px; }
     #game .felt-body:has(#decision[data-panel="joker"]) #seats .seat[data-seat="0"] .identity { bottom: calc(2% + var(--hand-card) * 1.6 + 17px); }
+    #game .felt-body:has(#decision[data-panel="joker"]) #seats .seat[data-seat="0"] .identity:has(.premium-crown:not([hidden])) {
+      bottom: calc(2% + var(--hand-card) * 1.6 + 11px);
+    }
     #game #decision[data-panel="bid"] { --rim: 5px; width: calc(100% - 10px); }
     #game #decision[data-panel="bid"] .bid-script { height: 17px; }
     #game #decision[data-panel="bid"] #actions { margin-top: 2px; }

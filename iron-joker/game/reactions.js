@@ -124,7 +124,7 @@
   let frame;
   function place() {
     frame = 0;
-    const nodes = [...felt.querySelectorAll(".bubble:not([hidden]),.rx-bubble")];
+    const nodes = [...felt.querySelectorAll(".bubble:not([hidden]),.rx-words")];
     // Protect in-progress bids and visible messages before admitting queued ones.
     const priority = n => n.classList.contains("bubble") ? 0 : pending.has(n) ? 2 : 1;
     nodes.sort((a,b) => priority(a)-priority(b));
@@ -205,6 +205,12 @@
     node.style.setProperty("--rx-duration",duration+"ms");
     anchor.append(node);
     reader.textContent = source.players[seat].name + " — " + label;
+    // Emoji occupy the portrait itself and never compete for speech space.
+    if (face) {
+      node.classList.add("rx-placed");
+      bubbles.set(seat,{node,bot,timer:setTimeout(() => remove(seat),duration)});
+      return true;
+    }
     // Start the visible lifetime only when there is room, with a bounded
     // wait if an open menu or a very short viewport fills the entire table.
     pending.set(node,{seat,duration});
