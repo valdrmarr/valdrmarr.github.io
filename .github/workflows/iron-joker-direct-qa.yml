@@ -124,10 +124,25 @@ jobs:
                   x,y,r,b=bounds(n)
                   if r>x and b>y: choices.append(n)
               return sorted(choices,key=lambda n:(n.get('class')!='android.widget.Button',n.get('clickable')!='true'))
-          def press(n, card=False):
+          def press(n, hand=None):
               x,y,r,b=bounds(n)
-              # Only the left strip of a fanned card may be exposed.
-              shell('input','tap', x+min(28,(r-x)//3) if card else (x+r)//2, (y+b)//2)
+              px,py=(x+r)//2,(y+b)//2
+              if hand:
+                  # The hand can be arranged in two overlapping rows. A tap
+                  # at mid-height can belong to a different card in front.
+                  candidates=[(x+int((r-x)*u), y+int((b-y)*v))
+                              for v in (.23,.18,.3,.5,.75) for u in (.45,.33,.2,.62,.75)]
+                  def exposed(px,py):
+                      for other in hand:
+                          if other is n: continue
+                          l,t,right,bottom=bounds(other)
+                          if l-3<=px<=right+3 and t-3<=py<=bottom+3: return False
+                      return True
+                  free=[pt for pt in candidates if exposed(*pt)]
+                  assert free, ('No exposed point',label(n),[bounds(q) for q in hand])
+                  px,py=free[0]
+                  print('Play',label(n),bounds(n),'tap',px,py,flush=True)
+              shell('input','tap',px,py)
               time.sleep(1.3)
           def tap(text, edit=False, scroll=False):
               for attempt in range(5):
@@ -272,7 +287,7 @@ jobs:
           legal=[n for n in first if n.get('enabled')=='true']
           assert legal, 'No playable card'
           card=next((n for n in legal if 'джокер' not in label(n)),legal[0])
-          press(card,card=True)
+          press(card,hand=first)
           if 'джокер' in label(card): tap('Сверху')
           remaining=hand(8)
           assert Counter(map(label,first))-Counter(map(label,remaining))==Counter([label(card)])
