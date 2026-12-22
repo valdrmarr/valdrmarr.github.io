@@ -290,3 +290,37 @@ test('reaction buttons never resize the table mid-gesture',async t=>{
   await page.tap('.felt-body',{position:{x:12,y:150}});
   await waitFull(page);
 });
+
+for (const engine of [chromium,webkit]) {
+  test(engine.name()+' keeps the selected screen control visible across both rotations',async t=>{
+    const page=await open(t,{engine});
+    const cdp=engine===chromium ? await page.context().newCDPSession(page) : null;
+    const turn=(size,type,angle)=>cdp ? cdp.send('Emulation.setDeviceMetricsOverride',{
+      ...size,screenWidth:size.width,screenHeight:size.height,deviceScaleFactor:2,
+      mobile:true,screenOrientation:{type,angle}
+    }) : page.setViewportSize(size);
+    const visible=async selector=>{
+      // No scrollIntoView here. The selected row must already be tappable.
+      await page.waitForFunction(sel=>{
+        const el=document.querySelector(sel);
+        const b=el.getBoundingClientRect(),p=document.getElementById('scroll').getBoundingClientRect();
+        return b.top>=p.top && b.bottom<=p.bottom && b.height>=44 &&
+          [.1,.5,.9].every(v=>el.contains(document.elementFromPoint(b.x+b.width*v,b.y+b.height/2)));
+      },selector,{timeout:3500});
+    };
+    await page.goto(home);
+    await page.tap(settings);
+    await page.locator(horizontal).evaluate(el=>el.scrollIntoView({block:'center'}));
+    await page.tap(horizontal);
+    if(cdp)await waitFull(page);
+    await turn(landscape,'landscapePrimary',90);
+    await visible(horizontal);
+    await shot(page,'selected-wide-'+engine.name());
+    const vertical='[data-a="orient:2"]';
+    await page.tap(vertical);
+    if(cdp)await waitFull(page,false);
+    await turn(portrait,'portraitPrimary',0);
+    await visible(vertical);
+    await shot(page,'selected-tall-'+engine.name());
+  });
+}
