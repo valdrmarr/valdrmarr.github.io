@@ -6,8 +6,12 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 jar="${ANDROID_JSON_JAR:-$tmp/android-json.jar}"
 if [[ -z "${ANDROID_JSON_JAR:-}" ]]; then
-    curl --fail --silent --show-error --proto '=https' --max-time 60 --retry 2 -o "$jar" \
-      'https://repo.maven.apache.org/maven2/com/vaadin/external/google/android-json/0.0.20131108.vaadin1/android-json-0.0.20131108.vaadin1.jar'
+    path='com/vaadin/external/google/android-json/0.0.20131108.vaadin1/android-json-0.0.20131108.vaadin1.jar'
+    for mirror in https://maven-central.storage-download.googleapis.com/maven2 https://repo.maven.apache.org/maven2 https://repo1.maven.org/maven2; do
+        if curl -fsS --proto '=https' --connect-timeout 8 --max-time 30 --retry 1 -o "$jar" "$mirror/$path"; then
+            break
+        fi
+    done
 fi
 # SDK android.jar is a stub. This is the Android org.json host implementation.
 digest="$(sha256sum < "$jar")"
