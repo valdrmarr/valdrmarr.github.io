@@ -173,23 +173,29 @@
       if (screen() === "lobby" && !restart.open) return home();
       if (screen() === "game" && !state?.online) {
         const url = new URL(location.href);
-        if (url.searchParams.get("club") !== "resume") {
-          url.searchParams.set("club","resume");
+        if (url.searchParams.get("club") !== "solo") {
+          url.searchParams.set("club","solo");
           history.replaceState(history.state, "", url);
         }
       }
     }
     new MutationObserver(handleScreen).observe(document.body,{attributes:true,attributeFilter:["data-screen"]});
     restart.addEventListener("close",handleScreen);
-    if (invitation || route.get("friends") === "1" || mode === "friends") {
+    const code = route.get("room")?.trim().toUpperCase();
+    if (invitation && mode === "resume" && window.TableRooms?.saved(code)?.code === code) {
+      // The main action names the exact seat. Never fall through to a solo
+      // game or to some other room when this invitation has expired.
+      window.TableRoomUI.resumeSaved(code);
+    } else if (invitation || route.get("friends") === "1" || mode === "friends") {
       // rooms-ui.js has already opened the requested invite when present.
       if (screen() === "lobby") el("friends-open").click();
-    } else if (mode === "resume") {
+    } else if (mode === "solo" || mode === "resume") {
       if (state && !state.online && state.phase !== "end") {
         state.players[0].avatar = TableAvatars.selected;
         if (nick) state.players[0].name = nick;
+        enterGame();
+        present();
       }
-      if (!el("continue").hidden) el("continue").click();
     } else if (mode === "bots") {
       // Native confirmation protects an existing solo save.
       start.click();

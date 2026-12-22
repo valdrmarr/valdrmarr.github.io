@@ -114,7 +114,7 @@
   pointer-events: none;
   user-select: none;
 }
-.rx-face { width: clamp(36px,var(--avatar),70px); }
+.rx-face { width: clamp(36px, 12cqw, 52px); aspect-ratio: 1; }
 .avatar .rx-face img {
   width: 100%;
   height: auto;
@@ -135,20 +135,19 @@
   text-wrap: balance;
   overflow-wrap: anywhere;
 }
-.seat[data-seat="1"] .rx-words { left: -4px; translate: 0 -50%; }
-.seat[data-seat="3"] .rx-words { left: auto; right: -4px; translate: 0 -50%; }
-.seat[data-seat="0"] .rx-words {
-  left: -4px;
-  top: calc(-10px - var(--crown-room, var(--avatar) * .42));
-  translate: 0 -100%;
+/* Positions are measured inside each containing block. Keep the box
+   dimensions independent of the speech position and the image decoder. */
+#game #seats .seat .bubble, #game .rx-bubble {
+  left: var(--speech-x,0px); top: var(--speech-y,0px);
+  bottom: auto; right: auto; translate: none; transform: none;
+  visibility: hidden;
 }
-@container card-table (max-height:700px) and (min-aspect-ratio:1.15) {
-  .seat[data-seat="2"] .rx-words { left: 100%; translate: -100% -50%; }
-}
+#game #seats .seat .bubble { width: max-content; white-space: nowrap; }
+#game #seats .seat .bubble::after { display: none; }
 .rx-notice { z-index: 43; max-width: 90%; }
 @media (prefers-reduced-motion:no-preference) {
   html[data-motion="full"] #reactions-menu:not([hidden]) { animation: rx-in .16s ease-out; }
-  html[data-motion="full"] .rx-bubble { animation: rx-pop var(--rx-duration) both; }
+  html[data-motion="full"] .rx-bubble.rx-placed { animation: rx-pop var(--rx-duration) both; }
   html[data-motion="full"] .premium-crown:not([hidden]) { animation: rx-crown .36s ease-out; }
 }
 @keyframes rx-in {
@@ -156,7 +155,7 @@
 }
 @keyframes rx-pop {
   0% { opacity: 0; transform: scale(.72); }
-  5% { opacity: 1; transform: scale(1.08); }
+  5% { opacity: 1; transform: scale(1.03); }
   10%,92% { opacity: 1; transform: scale(1); }
   100% { opacity: 0; transform: scale(.89); }
 }

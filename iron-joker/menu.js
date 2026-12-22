@@ -86,19 +86,108 @@ function save(){
   ClubAccount.schedule();return true
  }catch{toast('Чтобы сохранить настройки, разреши хранение данных сайта.');return false}
 }
-function hasSavedTable(){
+function interruptedSolo(){
  const solo=json('trick-table.match.v1');
- if(solo.phase&&solo.phase!=='end'&&solo.players?.length===4)return true;
+ return !solo.online&&solo.phase&&solo.phase!=='end'&&solo.players?.length===4;
+}
+// Keep the launch target separate from an interrupted game with bots. An old
+// invitation, a reserved seat and a finished match are not games in progress.
+const seatPrefix='iron-joker.server-seat.v1.';
+const tableConfig=document.querySelector('script[data-relay][src*="menu.js"]')?.dataset;
+const checks=new Map();
+function savedSeats(){
+ const seats=[];
  try{
-  const prefix='iron-joker.server-seat.v1.';
   for(let i=0;i<ClubStore.length;i++){
    const k=ClubStore.key(i);
-   if(!k?.startsWith(prefix))continue;
+   if(!k?.startsWith(seatPrefix))continue;
    const seat=json(k);
-   if(Number.isFinite(seat.seen)&&Date.now()-seat.seen<86400000&&k===prefix+seat.code)return true;
+   if(k!==seatPrefix+seat.code||!/^[JSR][ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(seat.code)||
+      !/^[0-9a-f]{64}$/.test(seat.token)||seat.confirmed===false||seat.ended===true||
+      !Number.isFinite(seat.seen)||seat.seen>Date.now()+60000||Date.now()-seat.seen>=86400000)continue;
+   seats.push(seat);
   }
  }catch{}
- return false;
+ return seats.sort((a,b)=>b.seen-a.seen).slice(0,12)
+}
+function checkedSeat(seat){
+ const entry=checks.get(seat.code);
+ return entry?.token===seat.token&&entry.seen===seat.seen?entry:null;
+}
+function inProgress(seat){
+ return checkedSeat(seat)?.active??(seat.confirmed===true&&seat.started===true&&seat.ended===false);
+}
+function activeSeat(){
+ return savedSeats().find(inProgress);
+}
+const hasSavedTable=()=>!!activeSeat();
+async function inspectSeat({code,token}){
+ const rid=Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
+ const payload={op:'inspect',rid,token};
+ if(code[0]==='J'&&window.ClubTransport)return window.ClubTransport.post(code,payload,{timeout:3500});
+ // Endpoint comes exclusively from the bundled script, never a link or a save.
+ const source=code[0]==='S'?tableConfig.relay:tableConfig.tables;
+ const origin=source==='same-origin'?location.origin:new URL(source).origin;
+ if(origin!==location.origin&&!origin.startsWith('https://'))throw Error();
+ const wire=code.replace(/^R/,'S');
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),3500);
+ try{
+  const response=await fetch(origin+'/api/table/'+wire,{method:'POST',body:JSON.stringify(payload),
+   headers:{'Content-Type':code[0]==='R'||origin===location.origin?'application/json':'text/plain;charset=UTF-8'},
+   credentials:'omit',mode:'cors',redirect:'error',cache:'no-store',referrerPolicy:'strict-origin',signal:controller.signal});
+  const packet=await response.json();
+  if(packet?.rid!==rid)throw Error();
+  if(!response.ok||packet.error)throw Object.assign(Error(),{status:packet.status||response.status,confirmed:!!packet.error});
+  return packet;
+ }finally{clearTimeout(timer)}
+}
+function updateReturnButton(){
+ const active=hasSavedTable(),home=app.querySelector('.lobby');
+ if(home&&home.classList.contains('hasMatch')!==active){
+  home.classList.toggle('hasMatch',active);
+  home.querySelector('.summary').innerHTML=homeSummary(active);
+  home.querySelector('.startButtons .primary').outerHTML=homePrimary(active);
+  sizeHome();
+ }else if(view==='friends'&&!modal&&!!app.querySelector('[data-a="resume"]')!==active)refresh()
+}
+let checking=false,recheck=false,checkTimer;
+async function checkSeats(){
+ clearTimeout(checkTimer);
+ updateReturnButton();
+ if(document.hidden||navigator.onLine===false)return;
+ if(checking){recheck=true;return}
+ checking=true;
+ // A read-only check cannot claim a seat, affect presence or stop a bot.
+ // Try most recent first, never refresh every seat on each redraw.
+ const seats=savedSeats(),unavailable=new Set();
+ for(const seat of seats){
+  if(document.hidden||recheck||navigator.onLine===false)break;
+  const previous=checkedSeat(seat);
+  if(previous?.next>Date.now()){
+   if(previous.active)break;
+   continue
+  }
+  if(unavailable.has(seat.code[0]))continue;
+  let active=inProgress(seat);
+  let delay=12000;
+  try{
+   const info=await inspectSeat(seat);
+   if(typeof info?.seated==='boolean'&&typeof info.started==='boolean'&&typeof info.ended==='boolean'){
+    active=info.seated&&info.started&&!info.ended;
+    delay=info.seated&&!info.ended?(active?30000:15000):300000;
+   }else unavailable.add(seat.code[0]);
+  }catch(e){
+   // A timeout is not evidence the player lost their seat.
+   if(e.confirmed&&[403,404,410].includes(e.status)){active=false;delay=300000}
+   else unavailable.add(seat.code[0]);
+  }
+  checks.set(seat.code,{token:seat.token,seen:seat.seen,active,next:Date.now()+delay});
+  updateReturnButton();
+  if(active)break;
+ }
+ checking=false;
+ if(recheck){recheck=false;checkSeats()}
+ else if(seats.length&&!document.hidden)checkTimer=setTimeout(checkSeats,15000)
 }
 let view='home',trail=[],modal='',toastTimer,editAvatar=0,achieve=0,nextMode='';
 
@@ -139,15 +228,16 @@ function themeArt(){
  return '<div class="'+(fan?'red':'cascade')+'">'+lamp+scene+'</div>'
 }
 
+const homeSummary=active=>active?btn('go:play',ico('add')+'Новая партия','homeNew'):
+   '<span>4 игрока</span><i></i><span>20 раздач</span><i></i><span>по 9 карт</span>';
+const homePrimary=active=>btn(active?'resume':'go:play',ico('cards','cards')+'<span>'+(active?(state.theme==='fan'?'Вернуться':'Вернуться за стол'):'Играть')+'</span>'+ico('arrow','arrow'),'primary',active?'aria-label="Вернуться за стол"':'');
 function lobby(){
  const active=hasSavedTable();
  const profile=btn('go:profile','<span class="ava">'+avatar(-1)+(myFlag()?flagIcon(myFlag()):'')+'</span><span class="homeName"><strong>'+me()+'</strong><small>'+
    (person().name?'Профиль':'Выбрать имя')+ico('chev')+'</small></span>','homeProfile','aria-label="Открыть профиль"');
  const tools='<div class="homeTools"><span id="soundSlot"></span>'+ib('book','go:rules','Правила')+ib('settings','go:settings','Настройки')+'</div>';
  const title='<div class="heading"><div class="badge"><i></i>'+peak+'<span>Горный клуб</span><i></i></div><h1>Ирон <em>Джокер</em></h1></div>';
- const summary=active?btn('go:play',ico('add')+'Новая партия','homeNew'):
-   '<span>4 игрока</span><i></i><span>20 раздач</span><i></i><span>по 9 карт</span>';
- const primary=btn(active?'resume':'go:play',ico('cards','cards')+'<span>'+(active?(state.theme==='fan'?'Вернуться':'Вернуться за стол'):'Играть')+'</span>'+ico('arrow','arrow'),'primary',active?'aria-label="Вернуться за стол"':'');
+ const summary=homeSummary(active),primary=homePrimary(active);
  const secondary=btn('launch:friends',ico('friends')+'<span>С друзьями</span>'+ico('arrow','arrow'),'invite');
  return '<div class="lobby '+state.theme+(state.reduced?'':' live')+(active?' hasMatch':'')+'" data-theme="'+state.theme+'">'+
   '<div class="homeSafe"><header>'+profile+tools+'</header>'+
@@ -336,7 +426,8 @@ function selectFace(index){
 }
 
 const pages={
- play:()=>['Выбор игры',two(master('Сыграем?','У каждого по девять карт. В начале раздачи назови число взяток и постарайся взять ровно столько.'),listing(startBots()+friendsGame()+
+ play:()=>['Выбор игры',two(master('Сыграем?','У каждого по девять карт. В начале раздачи назови число взяток и постарайся взять ровно столько.'),listing(
+ (interruptedSolo()?mode('Продолжить с ботами','Прерванная партия','cards','launch:solo'):'')+startBots()+friendsGame()+
  mode('Настроить партию',settingsLine(),'settings','setup')+
  mode('Правила игры','Пульки, джокеры и подсчёт очков','book','go:rules')))],
 };
@@ -389,14 +480,17 @@ function changeProfile(mode=''){
 }
 let launching=false;
 async function launch(mode){
- if(!['friends','bots','resume'].includes(mode))return;
- if(mode!=='resume'&&!state.nickname){changeProfile(mode);return}
+ if(!['friends','bots','solo','resume'].includes(mode))return;
+ const code=mode==='resume'?activeSeat()?.code:null;
+ if(mode==='resume'&&!code){refresh();show('friends');return}
+ if(mode==='solo'&&!interruptedSolo()){refresh();return}
+ if((mode==='friends'||mode==='bots')&&!state.nickname){changeProfile(mode);return}
  if(!save())return;
  if(launching)return;launching=true;
  try{
   ClubShell.depart('table');
-  await ClubAccount.flush();
-  location.assign('/iron-joker/game/?club='+mode)
+  if(!code)await ClubAccount.flush();
+  location.assign('/iron-joker/game/?club='+mode+(code?'&room='+code:''))
  }catch{
   launching=false;ClubShell.cancel();
   toast('Не удалось открыть стол. Повтори попытку.')
@@ -511,7 +605,7 @@ function rankings(){
  const game=json('trick-table.match.v1');
  const players=game.players;
  if(!Array.isArray(players)||players.length!==4||!players.every(p=>Number.isFinite(p?.points))||!game.history?.length){
-   return ['Рейтинг',two(master('Первый результат','Заверши раздачу с ботами. Здесь появятся места игроков за твоим столом.'),lead('Места за столом','Счёт последней партии с ботами в этом браузере.')+listing((hasSavedTable()?one('Вернуться за стол','Продолжить партию','cards','resume'):'')+startBots()+one('Правила','Как начисляются очки','book','go:rules')))]
+   return ['Рейтинг',two(master('Первый результат','Заверши раздачу с ботами. Здесь появятся места игроков за твоим столом.'),lead('Места за столом','Счёт последней партии с ботами в этом браузере.')+listing((interruptedSolo()?one('Продолжить с ботами','Прерванная партия','cards','launch:solo'):'')+startBots()+one('Правила','Как начисляются очки','book','go:rules')))]
  }
  const first=Number.isInteger(game.firstDealer)&&game.firstDealer>=0&&game.firstDealer<4?game.firstDealer:0;
  const list=players.map((p,id)=>({n:esc(p.name||'Игрок'),id,sc:p.points,order:(id+4-first)%4})).sort((a,b)=>b.sc-a.sc||a.order-b.order);
@@ -519,7 +613,7 @@ function rankings(){
  const top=[1,0,2].map(j=>{const u=list[j];return '<div class="pod p'+j+'">'+face(u)+'<strong>'+u.n+'</strong><span>'+u.sc+'</span><b>'+(j+1)+'</b></div>'}).join('');
  return ['Рейтинг','<div class="ranking"><div class="prize"><div class="kicker">Партия с ботами</div><div class="podium">'+top+'</div></div><div class="right">'+lead('Места за столом','Личный счёт · раздач сыграно '+natural(game.history.length)+' из 20')+listing(list.map((u,j)=>'<div class="row '+(!u.id?'mine':'')+'"><em>'+(j+1)+'</em>'+face(u)+'<strong>'+u.n+'</strong><span class="count">'+u.sc+'</span></div>').join(''))+
  (game.format==='pairs'?info('Счёт пар · '+(players[0].points+players[2].points)+' и '+(players[1].points+players[3].points)):'')+
- (game.phase!=='end'?btn('resume','Вернуться за стол','plainbtn wide'):startBots())+'</div></div>']
+ (interruptedSolo()?btn('launch:solo','Продолжить с ботами','plainbtn wide'):startBots())+'</div></div>']
 }
 Object.assign(pages,{rank:rankings,medals:achievements,settings:options,profile,friends});
 function saveProfile(){
@@ -572,7 +666,7 @@ function actions(a,k){
   case 'deck':chooseDeck(+k);break;
   case 'language':toast(+k?'Перевод пока в работе':'Выбран русский язык');break;
   case 'about':
-   dialog('Горный клуб','<div class="brandmark">'+mark()+'</div>'+lead('Ирон Джокер','Версия 0.7.6. Для игры с друзьями и синхронизации профиля нужен интернет.')+
+   dialog('Горный клуб','<div class="brandmark">'+mark()+'</div>'+lead('Ирон Джокер','Версия 0.7.7. Для игры с друзьями и синхронизации профиля нужен интернет.')+
    info('Играй как гость или создай аккаунт в профиле. У гостя результаты хранятся только на этом устройстве. <a href="/iron-joker/club-privacy.html" target="_blank" rel="noopener noreferrer">Защита данных</a>')+
    '<div class="footlinks"><a href="/iron-joker/download/" target="_blank" rel="noopener">Скачать APK</a><a href="/iron-joker/support.html" target="_blank" rel="noopener noreferrer">Помощь</a><a href="/iron-joker/Nunito-OFL.txt" target="_blank" rel="noopener">Nunito</a><a href="/iron-joker/Lora-OFL.txt" target="_blank" rel="noopener">Lora</a><a href="/iron-joker/themes/Oswald-OFL.txt" target="_blank" rel="noopener">Oswald</a><a href="/iron-joker/game/fonts/OFL-cormorant-garamond.txt" target="_blank" rel="noopener">Cormorant</a><a href="/iron-joker/flag-icons-LICENSE.txt" target="_blank" rel="noopener">Флаги</a><a href="/iron-joker/AB-notice.txt" target="_blank" rel="noopener">Абхазия</a></div>'+btn('close','Готово','plainbtn wide'));break;
  }
@@ -589,6 +683,7 @@ document.addEventListener('keydown',e=>{
 });
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
 window.addEventListener('clubprogress',()=>{
+ checkSeats();
  if(modal)return;
  const stats=json(statKey);
  for(const k of ['played','hits','taken','matches'])state[k]=natural(stats[k]);
@@ -598,13 +693,17 @@ window.addEventListener('clubprogress',()=>{
  refresh()
 });
 const invitation=new URLSearchParams(location.search).get('room')?.trim().toUpperCase();
-if(invitation&&(invitation.startsWith("J")||["0.7.0","0.7.1","0.7.2","0.7.3","0.7.4","0.7.5","0.7.6"].includes(new URLSearchParams(location.search).get("v")))&&/^[JSR][ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(invitation))location.replace('/iron-joker/game/?room='+encodeURIComponent(invitation));
+if(invitation&&(invitation.startsWith("J")||["0.7.0","0.7.1","0.7.2","0.7.3","0.7.4","0.7.5","0.7.6","0.7.7"].includes(new URLSearchParams(location.search).get("v")))&&/^[JSR][ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(invitation))location.replace('/iron-joker/game/?room='+encodeURIComponent(invitation));
 else {
  render();
+ window.addEventListener('online',checkSeats);
+ window.addEventListener('storage',e=>{if(!e.key||e.key.includes(seatPrefix))checkSeats()});
+ document.addEventListener('visibilitychange',checkSeats);
+ checkSeats();
  ClubAccount.attach({btn,ico,esc,dialog,hideModal,toast,profile:()=>show('profile'),inProfile:()=>view==='profile',blocked:()=>!!modal&&!box.querySelector('.accountDialog')});
  if(location.hash==='#table'){
   history.replaceState(null,'',location.pathname+location.search);
-  launch(hasSavedTable()?'resume':'bots');
+  if(hasSavedTable())launch('resume');else show('play');
  }
 }
 

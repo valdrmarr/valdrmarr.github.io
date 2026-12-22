@@ -10,3 +10,14 @@ img[src="/iron-joker/faces/5.jpg"]{object-position:50% 53%}
 img[src="/iron-joker/faces/6.jpg"]{object-position:50% 13%}
 img[src="/iron-joker/faces/11.jpg"]{object-position:50% 35%}
 img:is([src="/iron-joker/faces/13.jpg"],[src="/iron-joker/faces/18.jpg"]){object-position:50% 23%}
+
+/* Keep both choices legible and reachable at narrow phone widths. */
+#solo-leave-dialog {width:min(420px,calc(100% - 24px));text-wrap:pretty}
+#solo-leave-title {text-wrap:balance}
+#solo-leave-dialog .dialog-actions {display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+#solo-leave-dialog button {white-space:normal;text-align:center;justify-content:center;line-height:1.25}
+#solo-leave-dialog button:focus-visible {outline:2px solid var(--gold-light);outline-offset:2px}
+@media (orientation:landscape) and (max-height:400px) {
+  #solo-leave-dialog {padding:16px;width:min(480px,calc(100% - 24px))}
+  #solo-leave-dialog .dialog-actions {grid-template-columns:auto 1fr;margin-top:14px}
+}

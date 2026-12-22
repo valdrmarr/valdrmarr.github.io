@@ -60,7 +60,7 @@ window.TableRooms = ((legacy) => {
     const link = new URL(script?.dataset.invite || "https://valdrmarr.github.io/iron-joker/game/");
     link.search = ""; link.hash = "";
     link.searchParams.set("room", code);
-    link.searchParams.set("v", "0.7.6");
+    link.searchParams.set("v", "0.7.7");
     return link.href;
   }
   function random(bytes) {
@@ -101,14 +101,17 @@ window.TableRooms = ((legacy) => {
       if (s.token && readSeat(s.code)?.token === s.token) {ClubStore.removeItem(prefix + s.code);window.ClubAccount?.saveGame?.()}
     } catch {}
   }
-  function remember(s, room) {
-    if (!s.token || active !== s || (room && Date.now() - s.savedAt < 30000)) return;
+  function remember(s, room, current=latest.view) {
+    const started=!!room?.started, ended=started && current?.phase==="end";
+    const stamp=room ? [started,ended,room.matchNumber].join("/") : "";
+    if (!s.token || active !== s || (room && s.stamp===stamp && Date.now() - s.savedAt < 30000)) return;
     const {code, token} = s;
-    const record = {code, token, confirmed:!!room, seen:Date.now(), host:room?.host ?? s.host, name:room?.name || "Стол " + code};
+    const record = {code, token, confirmed:!!room, seen:Date.now(), host:room?.host ?? s.host, name:room?.name || "Стол " + code, started, ended};
+    if (!room && s.reservation) record.reservation=s.reservation;
     try {
       ClubStore.setItem(prefix + code, JSON.stringify(record));
       if (readSeat(code)?.token !== token) throw new Error();
-      if (room) {s.savedAt = record.seen;window.ClubAccount?.saveGame?.()}
+      if (room) {s.stamp=stamp;s.savedAt = record.seen;window.ClubAccount?.saveGame?.()}
       for (const other of listSeats().filter(item => item.code !== code).slice(11)) forget(other);
       s.storageError = "";
     } catch {
@@ -119,7 +122,8 @@ window.TableRooms = ((legacy) => {
   function saved(value) {
     const code = codeFrom(value);
     if (value && !code) return null;
-    const seat = code ? readSeat(code) : listSeats()[0];
+    const available=code ? [] : listSeats().filter(r=>!r.ended);
+    const seat = code ? readSeat(code) : available.find(r=>r.started) || available[0];
     if (seat) return {code:seat.code, host:seat.host, name:seat.name, server:true};
     const old = legacy.saved();
     return !code || old?.code === code ? old : null;
@@ -156,7 +160,8 @@ window.TableRooms = ((legacy) => {
       throw error.status ? error : networkError();
     } finally { clearTimeout(deadline); }
   }
-  async function post(code, payload) {
+  async function post(code, payload, options={}) {
+    if (code[0]==="J" && window.ClubTransport) return window.ClubTransport.post(code,payload,options);
     const first = contentType(code);
     // Admission on both servers is idempotent with the same token and rid.
     // Automatic HTTP retries are limited to admission and public status.
@@ -181,6 +186,7 @@ window.TableRooms = ((legacy) => {
       data.token = s.token;
       data.tab = s.tab;
       data.live = 1;
+      if (s.code[0]==="J") data.seq=++s.seq;
     }
     if (latest.room && !full) {
       data.known = latest.room.revision;
@@ -250,7 +256,7 @@ window.TableRooms = ((legacy) => {
     if (room.turnClock?.until != null) room.turnClock.until += skew;
     room.inviteLink = invite(s.code);
     room.server = true;
-    remember(s, room);
+    remember(s, room, view);
     const previousSheet = packet.previousSheet || (newMatch ? null : latest.previousSheet);
     if (newMatch) s.reactionAt.fill(0);
     emit({room, view, previousSheet, status:"ready", error:s.storageError}, events);
@@ -269,6 +275,10 @@ window.TableRooms = ((legacy) => {
     if (active !== s) return;
     if (expired) forget(s);
     active = null;
+    s.opening?.abort();
+    s.probe?.abort();
+    s.command?.abort();
+    s.releaseWait?.();
     clearTimeout(s.timer);
     detach(s);
     emit({...idle, status:message ? "offline" : "idle", error:message});
@@ -346,10 +356,13 @@ window.TableRooms = ((legacy) => {
       }
     };
   }
-  async function send(s, payload) {
-    s.pulseAt = Date.now()+5000;
+  async function send(s, payload, options={}) {
+    const epoch=s.epoch;
+    s.pulseAt = Date.now()+4200;
     const socket = s.ws;
+    if (options.http) return post(s.code,payload,options);
     if (payload.op==="react" && s.code[0]==="J" && socket?.readyState!==1) {
+      if(window.ClubTransport)return post(s.code,payload,{timeout:2700});
       const type=contentType(s.code);
       try { return await exchange(s.code,payload,type,1400); }
       catch(error) {
@@ -360,7 +373,7 @@ window.TableRooms = ((legacy) => {
     if (socket?.readyState === 1) {
       try {
         return await new Promise((resolve,reject) => {
-          const timeout = setTimeout(() => reject(networkError()), payload.op==="react" ? 1400 : 2800);
+          const timeout = setTimeout(() => reject(networkError()), payload.op==="react" ? 1400 : 1900);
           function settle(callback, value) {
             clearTimeout(timeout);
             s.waiters.delete(payload.rid);
@@ -374,10 +387,10 @@ window.TableRooms = ((legacy) => {
           catch { settle(reject,networkError()); }
         });
       } catch (error) {
-        if (error.status || active !== s || s.paused) throw error;
+        if (error.status || active !== s || s.paused || epoch!==s.epoch) throw error;
         // A missing reaction ACK must never tear down a working game socket.
         // J deduplicates a short HTTPS replay by sender and request ID.
-        if (payload.op==="react") return exchange(s.code,payload,contentType(s.code),1500);
+        if (payload.op==="react") return window.ClubTransport ? post(s.code,payload,{timeout:1800}) : exchange(s.code,payload,contentType(s.code),1500);
         if (s.ws === socket) {
           detach(s);
           s.retryAt = Date.now() + 5000;
@@ -388,18 +401,24 @@ window.TableRooms = ((legacy) => {
     }
     // The WS response may have been lost after the durable commit. Replay
     // precisely the same request ID and game revision through HTTPS.
-    return post(s.code, payload);
+    return post(s.code, payload, options);
   }
   async function sync(s, handshake = false) {
     if (active !== s || s.paused || !latest.room) return;
     if (s.syncing && !handshake) { s.resync = true; return; }
+    const fresh=!!s.fresh;
+    s.fresh=false;
     const round = ++s.syncRound;
     s.syncing = true;
-    const full = s.needFull;
+    s.probe?.abort();
+    const probe=s.probe=new AbortController();
+    const full = s.needFull || fresh;
     s.needFull = false;
     try {
-      const packet = await send(s, request(s, "sync", null, full));
+      const data=request(s,"sync",fresh ? {fresh:1} : null,full);
+      const packet = await send(s,data,{http:fresh,signal:probe.signal,timeout:4100,hedge:650});
       if (active !== s || s.paused || s.syncRound !== round) return;
+      if(packet.unchanged && data.known!==latest.room.revision){schedule(s,0);return;}
       receive(s, packet);
       s.failures = 0;
       if (s.ws?.readyState === 1) s.wsFailures = 0;
@@ -408,11 +427,17 @@ window.TableRooms = ((legacy) => {
     } catch (error) {
       if (active !== s || s.paused || s.syncRound !== round || expired(s,error)) return;
       s.needFull = !!error.full || full;
-      const delay = error.full && !full ? 0 : Math.min(12000, 1600 * 2 ** Math.min(3, s.failures++));
-      emit({status:"reconnecting", error:error.message});
+      const delay=error.full && !full ? 0 : Math.round(Math.min(5500,350 * 2 ** Math.min(4,s.failures++)) * (.85+.3*Math.random()));
+      if(error.status===409 && s.token) {
+        // A late close may have retired this tab. Renew the connection
+        // identity only. The seat, authentication and game do not change.
+        s.tab=hex(16);detach(s);s.fresh=true;
+      }
+      emit({status:"reconnecting",error:"Повторяем подключение автоматически."});
       schedule(s, delay);
     } finally {
       if (s.syncRound === round) {
+        s.probe=null;
         s.syncing = false;
         if (s.resync) { s.resync = false; schedule(s, 0); }
       }
@@ -423,41 +448,74 @@ window.TableRooms = ((legacy) => {
   // reply may be lost. Repeat an unconfirmed guest JOIN with the same
   // token in this tab. The J server returns the original seat either way.
   let pendingJoin = null;
-  async function open(code, op, params, token) {
+  const retriable=error=>error.network || [408,425,429,500,502,503,504].includes(error.status);
+  // One user action, one immutable admission. A retry can never create a
+  // second room or allocate a second seat even after a lost acknowledgement.
+  async function admit(s,data) {
+    if (!window.ClubTransport || s.code[0]!=="J")return post(s.code,data);
+    let attempts=0;
+    while(active===s) {
+      const controller=s.opening=new AbortController();
+      try {
+        return await post(s.code,data,{signal:controller.signal,timeout:4600,hedge:750});
+      } catch(error) {
+        if(active!==s || !retriable(error))throw error;
+        if(error.cancelled && !s.paused)continue;
+        if(!s.paused && navigator.onLine!==false && ++attempts>=4)
+          throw Object.assign(new Error("Нет связи со столом. Место сохранено для повторной попытки."),{network:true});
+        await new Promise(resolve=>{
+          let timer;
+          const release=()=>{clearTimeout(timer);s.releaseWait=null;resolve();};
+          s.releaseWait=release;
+          if(!s.paused)timer=setTimeout(release,navigator.onLine===false?5000:Math.round((250+Math.random()*200)*2**attempts));
+        });
+      } finally {if(s.opening===controller)s.opening=null;}
+    }
+    throw new Error("Подключение отменено.");
+  }
+  async function open(code, op, params, token, rid) {
     if (active || oldActive) throw new Error("Сначала выйдите из текущей комнаты.");
     address(code);
     const s = {code, token, tab:hex(16), pulseAt:Date.now()+5000, host:op === "create", savedAt:0, storageError:"", waiters:new Map(),
-      syncRound:0, wsFailures:0, retryAt:0, failures:0, reactionAfter:0, reactionAt:[0,0,0,0]};
+      seq:0, epoch:0, syncRound:0, wsFailures:0, retryAt:0, failures:0, reactionAfter:0, reactionAt:[0,0,0,0]};
     active = s;
     emit({...idle, status:"connecting", pending:true});
     const reserve = op === "create" || op === "join";
     try {
       // A browser can close immediately after a successful admission, before
       // its reply arrives. Save our secret before the first network write.
+      const data=request(s,op,params);
+      if (rid) data.rid=rid;
+      if(reserve && code[0]==="J")s.reservation={op,params,rid:data.rid};
       if (reserve) remember(s, null);
       if (op === "join" && code[0] === "J") pendingJoin = {code, token, params};
-      const data = request(s, op, params);
+
       // Classic R invitations still use the original six portrait IDs.
       if (reserve && code[0] === "R" && /^face\d+$/.test(data.avatar)) {
         const classic = ["helmet","mountains","historic","modern","tears","flag"];
         data.avatar = classic[Number(data.avatar.slice(4)) % classic.length];
       }
-      const result = await post(code, data);
+      const result = await admit(s, data);
       if (active !== s) throw new Error("Подключение отменено.");
       receive(s, result);
       if (pendingJoin?.token === token) pendingJoin = null;
+      s.reservation=null;
       emit({pending:false});
       connect(s);
       schedule(s);
       return latest.room;
     } catch (error) {
-      const denied = error.confirmed && (reserve && error.status < 500 || [403,404,410].includes(error.status));
+      const denied = error.confirmed && (reserve && error.status < 500 && !retriable(error) || [403,404,410].includes(error.status));
       if (denied && pendingJoin?.token === token) pendingJoin = null;
       finish(s, error.message, denied);
       throw error;
     }
   }
   async function create({name,avatar,roomName,format="solo",penalty=500,difficulty="amateur",deckId="default"}={}) {
+    const params={name,avatar,roomName,format,penalty,difficulty,deckId};
+    const reserved=listSeats().find(r=>!r.confirmed && r.host && r.reservation?.op==="create" &&
+      Date.now()-r.seen<120000 && JSON.stringify(params)===JSON.stringify(r.reservation.params));
+    if(reserved)return resume(reserved.code);
     let code;
     do { code = (tables ? "J" : "S") + Array.from(random(8), byte => alphabet[byte % 32]).join(""); } while (readSeat(code));
     return open(code,"create",{name,avatar,roomName,format,penalty,difficulty,deckId},hex(32));
@@ -479,7 +537,10 @@ window.TableRooms = ((legacy) => {
   async function resume(value) {
     if (active) {
       if (value && active.code !== codeFrom(value)) throw new Error("Сначала выйдите из текущей комнаты.");
-      if (latest.status === "reconnecting") await sync(active);
+      if (latest.status === "reconnecting" && latest.room) {
+        restart(active);
+        await sync(active);
+      }
       return latest.room;
     }
     const code = value ? codeFrom(value) : saved()?.code;
@@ -489,6 +550,11 @@ window.TableRooms = ((legacy) => {
     }
     const seat = readSeat(code);
     if (!seat) throw new Error("Откройте ссылку в том же браузере, в котором вы заняли место.");
+    if (!seat.confirmed && code[0]==="J" && seat.reservation?.op===(seat.host?"create":"join") &&
+        /^[0-9a-f]{32}$/.test(seat.reservation.rid)) {
+      const {name,avatar,roomName,format,penalty,difficulty,deckId}=seat.reservation.params||{};
+      return open(code,seat.reservation.op,{name,avatar,roomName,format,penalty,difficulty,deckId},seat.token,seat.reservation.rid);
+    }
     if (!seat.confirmed && !seat.host && pendingJoin?.code === code && pendingJoin.token === seat.token)
       return open(code,"join",pendingJoin.params,seat.token);
     return open(code,"resume",null,seat.token);
@@ -501,10 +567,11 @@ window.TableRooms = ((legacy) => {
     if (latest.pending) throw new Error("Дождитесь ответа на предыдущий ход.");
     if (extra?.revision != null && extra.revision !== latest.room.gameRevision)
       throw new Error("Стол обновился. Выберите ход ещё раз.");
+    const controller=s.command=new AbortController();
     emit({pending:true, error:s.storageError});
     try {
-      const packet = await send(s, request(s,op,extra));
-      if (active !== s) return;
+      const packet = await send(s, request(s,op,extra),{signal:controller.signal});
+      if (active !== s || s.command!==controller) return;
       if (op === "leave") {
         // A friend may have started the game while this lobby command was in
         // flight. Keep a seat that the server has already dealt cards to.
@@ -514,6 +581,7 @@ window.TableRooms = ((legacy) => {
       receive(s,packet);
       schedule(s);
     } catch (error) {
+      if (active !== s || s.command!==controller)return;
       if (active === s) {
         // A 403 for a command may describe its permissions, not the seat.
         // A sync response is authoritative about whether the seat is lost.
@@ -523,12 +591,17 @@ window.TableRooms = ((legacy) => {
       }
       throw error;
     } finally {
-      if (active === s) emit({pending:false});
+      if (active === s && s.command===controller) {s.command=null;emit({pending:false});}
     }
   }
   function signalAway(s) {
     if (!s.token || !latest.room?.started || s.paused) return;
-    const body = JSON.stringify(request(s,"away",null,true));
+    const data=request(s,"away",null,true);
+    if(s.code[0]==="J" && window.ClubTransport) {
+      post(s.code,data,{timeout:2600,keepalive:true}).catch(()=>{});
+      return;
+    }
+    const body = JSON.stringify(data);
     // pagehide cannot wait for an acknowledgement. Queue before closing the
     // authenticated socket, or use the same protected POST in HTTP-only mode.
     if (s.ws?.readyState === 1) {
@@ -556,33 +629,76 @@ window.TableRooms = ((legacy) => {
     notify(reactions,{seat:0,id});
     return true;
   }
-  function pause(event) {
-    const s = active;
-    if (!s) return;
-    if (event?.type==="pagehide") {
-      signalAway(s);
-      // On a back/forward cache restore an old leave may still be in flight.
-      s.tab=hex(16);
-    }
-    s.paused = true;
+  // A suspended WebView can retain a dead socket and an unresolved fetch.
+  // Supersede both before asking for an authoritative snapshot. A callback
+  // from the old network can then neither close nor overwrite this session.
+  function interrupt(s) {
+    ++s.epoch;
+    ++s.syncRound;
+    s.syncing=s.resync=false;
     clearTimeout(s.timer);
+    s.probe?.abort();
+    s.probe=null;
+    s.command?.abort();
+    s.command=null;
     detach(s);
-    if (latest.room) emit({status:"reconnecting", error:"Восстанавливаем соединение со столом."});
   }
-  function wake() {
-    const s = active;
-    // A network change can end before admission finishes. Unpause now,
-    // but let open() start the first sync once it has the room.
-    if (!s || navigator.onLine === false) return;
-    s.paused = false;
-    s.retryAt = 0;
-    if (latest.room) schedule(s, 0);
+  function restart(s) {
+    interrupt(s);
+    s.paused=false;
+    s.retryAt=0;
+    s.wsFailures=s.failures=0;
+    s.fresh=true;
+    s.needFull=true;
+    s.lastWake=Date.now();
+    emit({status:"reconnecting",pending:false,error:"Возвращаемся за стол…"});
   }
-  window.addEventListener("pagehide", () => pause({type:"pagehide"}));
-  window.addEventListener("pageshow", event => { if (event.persisted) wake(); });
-  window.addEventListener("offline", pause);
-  window.addEventListener("online", wake);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) wake(); });
+  function pause(event) {
+    const s=active;
+    if (!s || s.paused) return;
+    // Only a deliberate exit sends 'away'. On backgrounding, the server's
+    // bounded lease covers a short interruption without extending the turn.
+    s.paused=true;
+    interrupt(s);
+    if (latest.room)emit({status:"reconnecting",pending:false,error:event.type==="offline"?"Ждём появления сети.":"Возвращаемся за стол…"});
+  }
+  function wake(event) {
+    const s=active;
+    if (!s || document.hidden) return;
+    const network=event?.type==="online" || event?.type==="ij-network";
+    const changed=s.paused || s.background || network;
+    if (!changed && latest.status==="ready" && event?.type==="focus")return;
+    if (!changed && Date.now()-(s.lastWake||0)<800)return;
+    if (network)window.ClubTransport?.networkChanged();
+    s.paused=s.background=false;
+    if (!latest.room) {
+      if(changed||s.releaseWait) {s.releaseWait?.();s.opening?.abort();}
+      return;
+    }
+    restart(s);
+    schedule(s,0);
+  }
+  window.addEventListener("pagehide",pause);
+  window.addEventListener("pageshow",event=>{if(event.persisted||active?.paused)wake(event);});
+  window.addEventListener("offline",pause);
+  window.addEventListener("online",wake);
+  window.addEventListener("ij-network",wake);
+  window.addEventListener("ij-resume",wake);
+  window.addEventListener("focus",wake);
+  document.addEventListener("freeze",pause);
+  document.addEventListener("resume",wake);
+  document.addEventListener("visibilitychange",event=>{
+    if(!document.hidden)wake(event);
+    else if(active)active.background=true;
+  });
+  let lastNetwork=navigator.connection?.type;
+  navigator.connection?.addEventListener?.("change",()=>{
+    // Downlink and RTT fluctuate even on a healthy connection.
+    if (!navigator.connection.type || lastNetwork===navigator.connection.type)return;
+    lastNetwork=navigator.connection.type;
+    if(active && !document.hidden && navigator.onLine!==false && Date.now()-(active.lastWake||0)>1200)
+      wake({type:"ij-network"});
+  });
 
   return Object.freeze({...legacy, on, onReaction, react, inspect, saved, create, join, watch, resume, leave,
     start:() => active ? command("start") : legacy.start(),

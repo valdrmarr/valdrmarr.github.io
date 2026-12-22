@@ -8,19 +8,19 @@
   const q = new URLSearchParams(location.search);
   const version = q.get("v") || "";
   if (/^0\.[0-6](\.|$)/.test(version) || q.has("legacy") ||
-      (q.has("room") && !["0.7.0","0.7.1","0.7.2","0.7.3","0.7.4","0.7.5","0.7.6"].includes(version) && !/^J[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/i.test(q.get("room"))) || q.has("friends")) {
+      (q.has("room") && !["0.7.0","0.7.1","0.7.2","0.7.3","0.7.4","0.7.5","0.7.6","0.7.7"].includes(version) && !/^J[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/i.test(q.get("room"))) || q.has("friends")) {
     location.replace("/iron-joker/legacy-0.6.4.html" + location.search + location.hash);
   }
 })();
 </script>
-<meta name="application-version" content="0.7.6">
+<meta name="application-version" content="0.7.7">
 <script src="/iron-joker/pages-storage.js?v=0.7.0"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta property="og:image" content="https://valdrmarr.github.io/iron-joker/download/icon-512.png">
 <meta name="theme-color" content="#0f2d22">
-<script src="/iron-joker/club-shell.js?v=0.7.6"></script>
-<link rel="stylesheet" href="/iron-joker/transitions.css?v=0.7.6">
-<title>Ирон Джокер · Горный клуб · 0.7.6</title>
+<script src="/iron-joker/club-shell.js?v=0.7.7"></script>
+<link rel="stylesheet" href="/iron-joker/transitions.css?v=0.7.7">
+<title>Ирон Джокер · Горный клуб · 0.7.7</title>
 <base href="/iron-joker/game/">
 <link rel="icon" type="image/svg+xml" href="/iron-joker/mountain.svg">
 <link rel="stylesheet" href="/iron-joker/club.css">
@@ -29,7 +29,7 @@
 <link rel="stylesheet" href="/iron-joker/decks.css">
 <link rel="stylesheet" href="/iron-joker/music.css">
 <link rel="stylesheet" href="/iron-joker/account.css">
-<link rel="stylesheet" href="/iron-joker/themes/sections.css?v=0.7.6">
+<link rel="stylesheet" href="/iron-joker/themes/sections.css?v=0.7.7">
 </head><body>
 <div id="game">
 <div id="app"></div><nav id="clubNav" aria-label="Разделы клуба"></nav><div id="overlay" hidden></div>
@@ -48,12 +48,13 @@
 <script src="/iron-joker/music.js"></script>
 <script src="/iron-joker/game/feedback.js?v=club5"></script>
 <script src="/iron-joker/countries.js"></script>
-<script src="/iron-joker/themes/depth.js?v=0.7.6"></script>
+<script src="/iron-joker/themes/depth.js?v=0.7.7"></script>
 <script src="/iron-joker/game/engine.js"></script>
 <script src="/iron-joker/game/card-suits.js"></script>
 <script src="/iron-joker/game/back-art.js"></script>
 <script src="/iron-joker/game/cards.js"></script>
-<script src="/iron-joker/progress.js?v=0.7.6"></script>
-<script src="/iron-joker/account.js?v=0.7.6"></script>
-<script src="/iron-joker/menu.js?v=0.7.6"></script>
+<script src="/iron-joker/progress.js?v=0.7.7"></script>
+<script src="/iron-joker/account.js?v=0.7.7"></script>
+<script src="/iron-joker/transport.js?v=0.7.7"></script>
+<script data-relay="https://iron-joker.youngcarp32.chatgpt.site" data-tables="https://iron-joker-playtest.vesternblack.workers.dev" src="/iron-joker/menu.js?v=0.7.7"></script>
 </body></html>

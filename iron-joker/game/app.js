@@ -116,13 +116,21 @@ function button(container, title, handle, cls) {
   container.append(b);
   return b;
 }
+let lastSoloSave = null;
 function readSave() {
   try {
     const saved = ClubStore.getItem(saveKey);
+    lastSoloSave = saved;
     return saved ? JokerGame.restore(JSON.parse(saved)) : null;
   } catch { return null; }
 }
-function storeGame() { try { ClubStore.setItem(saveKey, JSON.stringify(state)); } catch {} }
+function storeGame() {
+  try {
+    const raw = JSON.stringify(state);
+    ClubStore.setItem(saveKey, raw);
+    lastSoloSave = raw;
+  } catch {}
+}
 const nicknameKey = "iron-joker.nickname";
 function savedPlayerName() {
   try { return ClubStore.getItem(nicknameKey) || ""; } catch { return ""; }
@@ -222,6 +230,7 @@ function updateContinueButton() {
 function leaveTable() {
   cardGesture?.cancel();
   if (online) window.TableRoomUI.leave();
+  else if (state && !state.online && state.phase !== "end") openDialog("solo-leave-dialog");
   else lobby();
 }
 function start() {
@@ -810,7 +819,9 @@ function prompts() {
   const canAdvance = !online || (!online.room.server && online.room.host);
   if (online && !onlineReady()) {
     if (online.status === "ready") say("Передаём ход");
-    else say("Связь со столом прервана", online.error || "Ждём восстановления соединения");
+    else if (online.status === "reconnecting" || online.status === "connecting") {
+      say("Восстанавливаем связь…", online.error || "Возвращаемся за стол. Место за вами.");
+    } else say("Связь со столом прервана", online.error || "Ждём восстановления соединения");
   } else if (pendingJoker && state.turn !== 0) {
     say("Досрочный ход", "Джокер сверху");
     jokerChoices();
@@ -1562,6 +1573,27 @@ $("restart").onclick = () => {
   $("rules").close();
   leaveTable();
 };
+$("solo-leave-confirm").onclick = () => {
+  const dialog = $("solo-leave-dialog");
+  if (!dialog.open || online || !state || state.online || $("game").hidden) return;
+  // A pending worker can still commit a move. Finish it before clearing the
+  // save, and keep any newer game started in another tab.
+  botTurns.close();
+  try {
+    if (ClubStore.getItem(saveKey) === lastSoloSave) {
+      ClubStore.removeItem(saveKey);
+      ClubStore.removeItem("iron-joker.club-solo");
+    }
+  } catch {
+    $("solo-leave-info").textContent = "Не удалось удалить сохранение на устройстве. Попробуйте ещё раз.";
+    return;
+  }
+  lastSoloSave = null;
+  state = displayedState = null;
+  dialog.close();
+  window.ClubAccount?.saveGame?.();
+  lobby();
+};
 $("rules-open").onclick = () => openDialog("rules");
 function updateTableSettings() {
   const pairs = document.querySelector('input[name="format"][value="pairs"]').checked;
@@ -1694,7 +1726,17 @@ if (typeof TableRooms !== "undefined") TableRooms.on(receiveOnline);
 window.addEventListener("pagehide", () => { botTurns.close(); stopTableAnimations(); });
 window.addEventListener("pageshow", event => {
   if (!event.persisted) return;
-  for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
-  lobby();
+  // Returning from the browser cache should not send a live table to the
+  // lobby. Restore rendering and let the room client refresh its snapshot.
+  if (!$("game").hidden && state) {
+    if (!online) {
+      // A different tab may have finished or replaced the suspended game.
+      try {
+        if (ClubStore.getItem(saveKey) !== lastSoloSave) { lobby(); return; }
+      } catch {}
+      botTurns.prepare();
+    }
+    present();
+  }
 });
 

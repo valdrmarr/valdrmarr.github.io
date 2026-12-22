@@ -61,8 +61,13 @@ window.TableRoomUI = (() => {
   function setAddress(code) {
     if (location.protocol === "file:") return;
     const url = new URL(location.href);
-    if (code) url.searchParams.set(codeQuery, code);
-    else url.searchParams.delete(codeQuery);
+    if (code) {
+      url.searchParams.set(codeQuery, code);
+      if (latest.room?.server && !latest.room.spectator) url.searchParams.set("club","resume");
+    } else {
+      url.searchParams.delete(codeQuery);
+      if (url.searchParams.get("club") === "resume") url.searchParams.delete("club");
+    }
     url.searchParams.delete("friends");
     url.searchParams.delete("server");
     if (url.href !== location.href) history.replaceState(history.state, "", url);
@@ -226,6 +231,14 @@ window.TableRoomUI = (() => {
     if (previousSeat !== undefined) list.querySelector('[data-sit="' + previousSeat + '"]')?.focus({preventScroll:true});
   }
   function showEntry(busy) {
+    if (busy && operation === "resume") {
+      el("room-entry").hidden = true;
+      el("room-wait").hidden = true;
+      el("room-connection").hidden = true;
+      el("room-heading").textContent = "Возвращаемся за стол";
+      el("room-subtitle").textContent = "Стол " + enteredCode();
+      return;
+    }
     const join = entryMode() === "join";
     const code = join ? enteredCode() : "";
     const saved = savedRoom(code || undefined);

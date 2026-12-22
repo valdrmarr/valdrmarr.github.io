@@ -84,6 +84,108 @@
     notice.hidden = false;
     noteTimer = setTimeout(() => { notice.hidden = true; }, 1350);
   }
+  // A message belongs to its speaker, even when it names someone else.
+  // Test only rectangle boundaries and the nearest point to the speaker.
+  // This avoids overlap without measuring on every frame of an animation.
+  function nearestSpace(field, face, width, height, blocks, gap) {
+    const x0 = field.left + gap, x1 = field.right - width - gap;
+    const y0 = field.top + gap, y1 = field.bottom - height - gap;
+    if (x1 < x0 || y1 < y0) return;
+    const cx = (face.left + face.right - width) / 2;
+    const cy = (face.top + face.bottom - height) / 2;
+    const rows = [y0, y1, Math.max(y0,Math.min(y1,cy))];
+    for (const b of blocks) rows.push(b.top - height - gap,b.bottom + gap);
+    let best, score = Infinity;
+    for (const y of rows) {
+      if (y < y0 || y > y1 || (y-cy)**2 >= score) continue;
+      let left = x0;
+      const consider = right => {
+        if (right < left) return;
+        const x = Math.min(right,Math.max(left,cx));
+        const cost = (x-cx)**2 + (y-cy)**2;
+        if (cost < score) {
+          best = {left:x,top:y,right:x+width,bottom:y+height};
+          score = cost;
+        }
+      };
+      for (const b of blocks) {
+        if (b.bottom + gap <= y || b.top - height - gap >= y) continue;
+        consider(Math.min(x1,b.left-width-gap));
+        left = Math.max(left,b.right+gap);
+        if (left > x1) break;
+      }
+      consider(x1);
+    }
+    return best;
+  }
+  const table = felt.querySelector("#seats");
+  const placed = new WeakMap();
+  const pending = new WeakMap();
+  let frame;
+  function place() {
+    frame = 0;
+    const nodes = [...felt.querySelectorAll(".bubble:not([hidden]),.rx-bubble")];
+    // Protect in-progress bids and visible messages before admitting queued ones.
+    const priority = n => n.classList.contains("bubble") ? 0 : pending.has(n) ? 2 : 1;
+    nodes.sort((a,b) => priority(a)-priority(b));
+    if (!nodes.length || game.hidden || !felt.clientWidth) return;
+    const field = felt.getBoundingClientRect();
+    const scale = field.width / felt.clientWidth;
+    if (!scale) return;
+    const blocks = [];
+    for (const el of document.querySelectorAll("#game :is(.avatar,.plaque,.premium-crown,.dealer-chip,.joker-call,.back-fan,[data-deck]:not(.empty),.slot .card,#trump,#indicator,#hand,.table-tools,#decision,#reactions-menu,.rx-notice),.nav-group")) {
+      const r = el.getBoundingClientRect();
+      if (r.width && r.height && r.top < field.bottom && r.bottom > field.top &&
+          getComputedStyle(el).visibility !== "hidden") blocks.push(r);
+    }
+    const changes = [];
+    for (const node of nodes) {
+      const face = node.closest(".seat").querySelector(".avatar").getBoundingClientRect();
+      const parent = node.offsetParent;
+      if (!parent) continue;
+      const base = parent.getBoundingClientRect();
+      const w = node.offsetWidth * scale, h = node.offsetHeight * scale;
+      const old = placed.get(node);
+      const stable = old && old.width === w && old.height === h &&
+        old.x === face.left && old.y === face.top && old.fw === field.width && old.fh === field.height &&
+        blocks.every(b => b.right + 3 <= old.left || b.left >= old.right + 3 ||
+                          b.bottom + 3 <= old.top || b.top >= old.bottom + 3);
+      blocks.sort((a,b) => a.left - b.left);
+      const spot = stable ? old : nearestSpace(field,face,w,h,blocks,9 * scale) ||
+        nearestSpace(field,face,w,h,blocks,4 * scale);
+      if (spot) {
+        blocks.push(spot);
+        placed.set(node,{...spot,width:w,height:h,x:face.left,y:face.top,fw:field.width,fh:field.height});
+      }
+      changes.push({node,spot,dx:base.left/scale+parent.clientLeft,dy:base.top/scale+parent.clientTop});
+    }
+    for (const {node,spot,dx,dy} of changes) {
+      node.style.visibility = spot ? "visible" : "hidden";
+      if (!spot) continue;
+      node.style.setProperty("--speech-x",(spot.left/scale-dx)+"px");
+      node.style.setProperty("--speech-y",(spot.top/scale-dy)+"px");
+      if (pending.has(node)) {
+        const {seat,duration} = pending.get(node);
+        pending.delete(node);
+        const entry = bubbles.get(seat);
+        clearTimeout(entry.timer);
+        entry.timer = setTimeout(() => remove(seat),duration);
+        node.classList.add("rx-placed");
+      }
+    }
+  }
+  function schedulePlacement() {
+    if (frame || (!bubbles.size && !table?.querySelector(".bubble:not([hidden])"))) return;
+    if (window.requestAnimationFrame) frame = requestAnimationFrame(place);
+    else place();
+  }
+  if (table) {
+    const observer = new MutationObserver(schedulePlacement);
+    observer.observe(felt,{subtree:true,childList:true,attributes:true,attributeFilter:["hidden","data-seat"]});
+    if (window.ResizeObserver) new ResizeObserver(schedulePlacement).observe(felt);
+    window.addEventListener("resize",schedulePlacement);
+    document.fonts?.addEventListener("loadingdone",schedulePlacement);
+  }
   function show({seat,id}, source=view, bot=false) {
     if (!match || game.hidden || !intro.hidden || document.hidden || !source?.players[seat] ||
         source.humanSeats.includes(seat) === bot || !rooms.reactionIds.includes(id)) return false;
@@ -103,7 +205,11 @@
     node.style.setProperty("--rx-duration",duration+"ms");
     anchor.append(node);
     reader.textContent = source.players[seat].name + " — " + label;
-    bubbles.set(seat, {node,bot,timer:setTimeout(() => remove(seat),duration)});
+    // Start the visible lifetime only when there is room, with a bounded
+    // wait if an open menu or a very short viewport fills the entire table.
+    pending.set(node,{seat,duration});
+    bubbles.set(seat, {node,bot,timer:setTimeout(() => remove(seat),10000)});
+    schedulePlacement();
     return true;
   }
 
@@ -254,7 +360,7 @@
     menu.scrollTop = 0;
     // Position in local coordinates, even inside a scaled WebView.
     const box = felt.getBoundingClientRect();
-    const rect = anchor.getBoundingClientRect();
+    const rect = (anchor.closest(".identity") || anchor).getBoundingClientRect();
     const scale = felt.clientHeight / box.height || 1;
     const room = felt.clientHeight - menu.offsetHeight - 6;
     const above = (rect.top - box.top) * scale - menu.offsetHeight - 12;

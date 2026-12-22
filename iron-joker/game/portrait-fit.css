@@ -44,59 +44,201 @@
   #room-copy-status:empty { display: none; }
 }
 
-/* The turn ring, partner arcs, dealer marker, hits and deal origins all
-   follow the same measured circle. Only the inner portrait is clipped. */
+/* The turn arc, dealer, crown, hit target and flight origin share one
+   measured portrait. All percentages below are inside the safe area. */
 #game #seats {
-  --portrait-unit: var(--felt-unit, 1cqh);
-  --avatar: min(clamp(52px, 6.6vw, 82px), 12 * var(--portrait-unit));
+  --h: var(--felt-unit, 1cqh);
+  --avatar: min(clamp(60px, 9.2vw, 122px), 15 * var(--h));
 }
 #game .avatar { flex: none; }
-#game .identity { --crown-room: calc(.42 * var(--avatar)); }
+#game .identity { --crown-room: calc(.37 * var(--avatar)); }
 #game .seat[data-seat="2"] .identity {
-  --north: 12%;
-  top: max(var(--crown-room) + 6px, var(--north) - var(--avatar) * .5 - 20px);
+  top: calc(var(--crown-room) + 6px);
   transform: translateX(-50%);
 }
-@media (orientation: portrait) and (max-width: 600px) {
-  #game #seats { --avatar: min(clamp(43px, 13.4vw, 66px), 9.8 * var(--portrait-unit)); }
-  #game .seat[data-seat="2"] .identity { --north: 14%; }
-  #game .seat[data-seat="0"] .joker-call { left: calc(var(--avatar) + 7px); }
-  #game .seat[data-seat="0"] .bubble { left: calc(var(--avatar) + 21px); }
-  @container card-table (max-height: 575px) {
-    #game .identity { --crown-room: calc(.32 * var(--avatar)); }
+#game .plaque { min-width: 0; }
+#game .plaque strong, #game .plaque small { white-space: nowrap; }
+#game .plaque strong { overflow: hidden; text-overflow: ellipsis; }
+#game .seat:is([data-seat="1"],[data-seat="3"]) .dealer-chip {
+  left: calc(50% + var(--avatar) * .30);
+  right: auto;
+  top: 0;
+}
+
+/* North and side positions are measured from the upper edge, so an
+   additional line of stats doesn't move a face or a deal destination. */
+@media (orientation: portrait) and (max-width: 760px) {
+  #game #seats {
+    --avatar: min(clamp(48px, 21.4vw, 113px), 13 * var(--h));
+    --side-top: max(82px, 13.2 * var(--h));
+    --side-inset: max(15%, var(--avatar) * .5 + 11px);
   }
-  @container card-table (max-height: 490px) {
-    #game .seat[data-seat="1"] .back-fan { left: calc(50% + var(--avatar) * .5 + 3px); }
-    #game .seat[data-seat="3"] .back-fan { right: calc(50% + var(--avatar) * .5 + 3px); }
+  #game .seat[data-seat="1"] { --px: var(--side-inset); }
+  #game .seat[data-seat="3"] { --px: calc(100% - var(--side-inset)); }
+  #game .seat:is([data-seat="1"],[data-seat="3"]) .identity {
+    top: var(--side-top);
+    transform: translateX(-50%);
+  }
+  #game .seat[data-seat="2"] .identity {
+    top: max(4.8%, var(--crown-room) + 5px);
+    flex-direction: column;
+  }
+  #game .seat[data-seat="2"] .dealer-chip { left: calc(50% + var(--avatar) * .3); right: auto; top: 0; }
+  #game .seat[data-seat="2"] .back-fan { top: calc(var(--avatar) * .31); margin-left: 5px; }
+  #game .seat:is([data-seat="1"],[data-seat="3"]) .back-fan { top: calc(var(--avatar) * .82); }
+  #game .seat[data-seat="1"] .back-fan { left: calc(50% + var(--avatar) * .5 + 10px); margin: 0; }
+  #game .seat[data-seat="3"] .back-fan { right: calc(50% + var(--avatar) * .5 + 10px); margin: 0; }
+  #game .seat:is([data-seat="1"],[data-seat="3"]) .plaque strong { max-width: 26vw; }
+  #game .seat[data-seat="2"] .plaque strong { max-width: 31vw; }
+  #game .seat[data-seat="0"] .identity {
+    bottom: calc(2% + var(--hand-card) * 1.6 + 13px);
+    top: auto; transform: none; flex-direction: row;
+    left: clamp(10px,3.5vw,19px);
+    gap: 9px;
+  }
+  #game .seat[data-seat="0"] .plaque {
+    align-items: flex-start; margin: 0;
+    max-width: min(36vw, 94vw - var(--avatar) - 132px);
+  }
+  #game .seat[data-seat="0"] .plaque strong { max-width: 100%; }
+  #game .seat[data-seat="0"] .dealer-chip { left: calc(var(--avatar) - 10px); right: auto; }
+  #game .seat[data-seat="0"] .joker-call { left: calc(var(--avatar) + 7px); }
+  #game .table-tools { bottom: calc(2% + var(--hand-card) * 1.6 + 14px); right: 11px; flex-direction: row; }
+  #game [data-deck] { top: 32%; left: 54%; }
+  #game .table-tools #sheet-open { padding-inline: 6px; gap: 4px; }
+  #game #decision[data-panel] { top: 49%; }
+  #game #seats, #game .table-stamp { --trick-aim: 49cqh; }
+  @container card-table (max-height: 665px) {
+    #game #seats {
+      --avatar: min(21.4vw, 12 * var(--h));
+      --side-top: max(69px, 12.7 * var(--h));
+    }
+    #game .identity { --crown-room: calc(.30 * var(--avatar)); }
+    #game .seat[data-seat="2"] .identity { top: calc(var(--crown-room) + 5px); }
+    #game .seat[data-seat="0"] .identity { bottom: calc(2% + var(--hand-card)*1.6 + 9px); }
+    #game #decision[data-panel] { top: 48%; --rim: 9px; --step: clamp(31px,6.2cqh,40px); }
+    #game #decision[data-panel="bid"] .decision-head {
+      display: flex; align-items: center; justify-content: center; gap: 8px;
+    }
+    #game #decision[data-panel="bid"] #decision-title { width: 23%; flex: none; float: none; }
+    #game #decision[data-panel="bid"] #decision-title::before,
+    #game #decision[data-panel="bid"] #decision-title::after { display: none; }
+    #game .bid-script { width: 100%; height: 25px; max-width: 100%; }
+    #game #decision[data-panel="bid"] #decision-hint { margin: 0; padding: 0; min-height: 0; }
+    #game #decision[data-panel="bid"] #actions { margin-top: 3px; }
+  }
+  @container card-table (max-height: 565px) {
+    #game #seats {
+      --avatar: min(21.4vw, 11.6 * var(--h));
+      --side-inset: max(17%, 53px);
+      --side-top: 66px;
+    }
+    #game #seats, #game .table-tools, #game .hand, #game #decision[data-panel] {
+      --hand-card: min(var(--hand-width), 13 * var(--h, 1cqh));
+    }
+    #game .seat:is([data-seat="1"],[data-seat="3"]) .order-stats {
+      flex-direction: row; gap: 4px; font-size: .63rem;
+    }
+    #game .seat .plaque { margin-top: 3px; }
+    #game .seat .plaque small { margin-top: 1px; }
+    #game #trump { padding: 3px 5px; top: 6px; }
+    #game #trump-mark { height: 24px; width: 24px; }
+    #game #decision[data-panel] { top: 49%; --rim: 7px; --step: clamp(28px,6.25cqh,33px); }
+  }
+  @container card-table (max-width: 344px) {
+    #game .seat[data-seat="0"] .order-stats { align-items: flex-start; flex-direction: column; gap: 0; }
+    #game .seat[data-seat="0"] .identity { left: 9px; gap: 7px; }
+    #game .table-tools { right: 7px; }
+    #game .table-tools #sheet-open { padding-inline: 4px; }
+  }
+  @container card-table (max-height: 461px) {
+    #game #seats { --side-top: 54px; --avatar: min(20vw, 10.8 * var(--h)); }
+    #game .seat[data-seat="2"] .identity { top: 17px; }
+    #game .seat[data-seat="1"] .identity:has(.premium-crown:not([hidden])) { top: 59px; }
+    #game #decision[data-panel] { --rim: 6px; --step: 28px; top: 49.5%; }
+    #game .seat .plaque strong { font-size: .91rem; }
+    #game .seat .plaque small { line-height: 1.08; }
+    #game .seat:is([data-seat="1"],[data-seat="3"]) .back-fan { top: calc(var(--avatar) * .82); }
   }
 }
 
-/* In landscape the north seat is a row. Its portrait sits just left of
-   the trick so its crown clears the rim without pushing the hand down. */
+/* Horizontal phones and tablets. A dedicated lane on the left aligns
+   the first opponent over the local player. The trump sits beside Menu. */
 @media (orientation: landscape) and (min-aspect-ratio: 6/5) and (max-height: 900px) {
-  #game #seats { --avatar: min(clamp(40px, 8.7vw, 96px), 18.8 * var(--portrait-unit)); }
-  #game .seat[data-seat="0"] .identity { --avatar: inherit; }
+  #game #trump { top: 8px; left: auto; right: calc(var(--edge) + max(44px, var(--nav-target)) + 9px); }
+  #game .felt-body {
+    --hand-space: min(calc(var(--usable-width) * .668), 1020px);
+    --field-center: calc(48.5 * var(--u));
+    --face: min(var(--face-width), calc(17.9 * var(--u)));
+  }
+  #game #seats {
+    --avatar: min(clamp(43px, 11.7vw, 135px), 27.4 * var(--h));
+    --west: 8.35%;
+    --east: 90.1%;
+    --north: 32.8%;
+    --top-gap: max(10px, 2.8 * var(--h));
+  }
+  #game .identity { --crown-room: calc(.29 * var(--avatar)); }
+  #game .seat[data-seat="0"] .identity {
+    --avatar: inherit; left: var(--west); bottom: max(7px, 2.2%);
+  }
+  #game .seat[data-seat="1"] .identity,
+  #game .seat[data-seat="3"] .identity {
+    top: var(--top-gap); transform: translateX(-50%);
+  }
+  #game .seat[data-seat="1"] .identity { left: var(--west); }
+  #game .seat[data-seat="3"] .identity { left: var(--east); top: max(56px, 21%); }
   #game .seat[data-seat="2"] .identity {
-    --crown-room: calc(.31 * var(--avatar));
-    left: calc(50% - var(--avatar) - var(--face) * 1.12);
+    left: calc(var(--north) - var(--avatar) * .5);
+    top: var(--top-gap); transform: none;
+  }
+  #game .seat[data-seat="2"] .identity:has(.premium-crown:not([hidden])),
+  #game .seat[data-seat="1"] .identity:has(.premium-crown:not([hidden])) {
     top: calc(var(--crown-room) + 5px);
-    transform: none;
   }
-  #game .seat[data-seat="2"] .plaque { align-self: flex-start; }
-  /* Reclaim the crown space in hands one and two. The bidding paper
-     stays between the north portrait and the top edge of the hand. */
-  #game .seat[data-seat="2"] .identity:has(.premium-crown[hidden]) { top: max(7px, 2.3%); }
-  #game .seat[data-seat="2"] .identity:has(.premium-crown[hidden]) .plaque { align-self: center; }
-  #game #seats:has([data-seat="2"] .premium-crown:not([hidden])) ~ #decision[data-panel="bid"] { top: 46%; }
-  #game .seat[data-seat="1"], #game .seat[data-seat="3"] { --py: 42%; }
-  @container card-table (max-height: 350px) {
-    #game #seats { --avatar: min(8.7vw, 17.4 * var(--portrait-unit)); }
-    #game .identity { --crown-room: calc(.31 * var(--avatar)); }
+  #game .seat[data-seat="3"] .identity:has(.premium-crown:not([hidden])) {
+    top: max(calc(57px + var(--crown-room)), 21%);
   }
-  @container card-table (max-height: 255px) {
-    #game #seats { --avatar: min(8.7vw, 16 * var(--portrait-unit)); }
-    #game .plaque { margin-top: 2px; }
-    #game .plaque strong { font-size: .9rem; }
-    #game .plaque small { margin-top: 1px; }
+  #game .seat[data-seat="2"] .plaque { min-width: 0; max-width: min(16vw, 183px); }
+  #game .seat[data-seat="2"] .plaque strong { max-width: 100%; }
+  #game .seat[data-seat="2"] .dealer-chip { left: calc(.82 * var(--avatar)); top: 0; }
+  #game .seat[data-seat="2"] .back-fan { margin-left: 14px; top: 25%; }
+  #game [data-deck] { left: 65%; top: 16%; }
+  #game .seat[data-seat="1"] .back-fan { left: calc(50% + .56 * var(--avatar)); margin-left: 4px; }
+  #game .seat[data-seat="3"] .back-fan { right: calc(50% + .56 * var(--avatar)); margin-right: 4px; }
+  #game .seat:is([data-seat="1"],[data-seat="3"]) .back-fan { top: calc(.36 * var(--avatar)); }
+  #game .seat:is([data-seat="0"],[data-seat="1"]) .plaque strong { max-width: 14.7vw; }
+  #game #decision[data-panel] {
+    top: 51.5%; --step: clamp(28px,10.1cqh,54px);
+    max-height: 40cqh; width: min(52%,475px);
+  }
+  #game #seats:has([data-seat="2"] .premium-crown:not([hidden])) ~ #decision[data-panel] {
+    top: 54.7%; max-height: 35.8cqh; --step: clamp(28px,9.1cqh,50px); --rim: 6px;
+  }
+  #game #seats .seat[data-seat="0"] .joker-call { left: calc(50% + .63 * var(--avatar)); }
+  #game #seats .seat[data-seat="2"] .joker-call { max-width: 13vw; }
+  @container card-table (max-height: 351px) {
+    #game #seats { --avatar: min(11.7vw, 25.7 * var(--h)); }
+    #game .identity { --crown-room: calc(.28 * var(--avatar)); }
+    #game .seat .plaque { margin-top: 3px; }
+    #game .seat .plaque small { margin-top: 1px; }
+    #game #decision[data-panel="bid"] .bid-script { height: 23px; }
+    #game #decision[data-panel="bid"] { --rim: 6px; }
+  }
+  @container card-table (max-height: 295px) {
+    #game #seats { --avatar: min(11.7vw, 22 * var(--h)); }
+    #game .seat .plaque strong { font-size: .91rem; }
+    #game .seat .order-stats { font-size: .61rem; }
+    #game .seat[data-seat="3"] .identity { top: 47px; }
+    #game .seat[data-seat="3"] .identity:has(.premium-crown:not([hidden])) { top: calc(48px + var(--crown-room)); }
+    #game .seat[data-seat="0"] .order-stats { display: flex; flex-direction: row; font-size: .61rem; }
+    #game .seat[data-seat="2"] .back-fan { display: none; }
+    #game .table-tools { flex-direction: row; bottom: 4px; width: auto; gap: 3px; }
+    #game .table-tools #last-open { width: 33px; }
+    #game .table-tools #sheet-open { width: auto; }
+    #game .table-tools #last-open span { display: none; }
+    #game #decision[data-panel="bid"] .decision-head { min-height: 15px; }
+    #game #decision[data-panel="bid"] .bid-script { height: 18px; }
+    #game #decision[data-panel="bid"] #actions { margin-top: 2px; }
   }
 }

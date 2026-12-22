@@ -2,12 +2,12 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="application-version" content="0.7.6">
+<meta name="application-version" content="0.7.7">
 <script src="/iron-joker/pages-storage.js?v=0.7.0"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#101916">
-<script src="/iron-joker/club-shell.js?v=0.7.6"></script>
-<link rel="stylesheet" href="/iron-joker/transitions.css?v=0.7.6">
+<script src="/iron-joker/club-shell.js?v=0.7.7"></script>
+<link rel="stylesheet" href="/iron-joker/transitions.css?v=0.7.7">
 <link rel="preload" href="art/round-1.webp" as="image" type="image/webp" fetchpriority="high">
 <link rel="preload" href="audio/card-play.mp3" as="fetch" crossorigin>
 <link rel="preload" href="audio/joker-hit.mp3" as="fetch" crossorigin>
@@ -20,13 +20,13 @@
 <link rel="stylesheet" href="cards.css?v=0.7.0">
 <link rel="stylesheet" href="mode.css?v=0.7.0">
 <link rel="stylesheet" href="score-sheet.css?v=0.7.0">
-<link rel="stylesheet" href="motion.css?v=0.7.6">
+<link rel="stylesheet" href="motion.css?v=0.7.7">
 <link rel="stylesheet" href="rooms.css?v=0.7.0">
 <link rel="stylesheet" href="trump.css?v=0.7.0">
 <link rel="stylesheet" href="declarations.css?v=0.7.0">
 <link rel="stylesheet" href="table-options.css?v=0.7.0">
 <link rel="stylesheet" href="avatars.css?v=0.7.0">
-<link rel="stylesheet" href="reactions.css?v=0.7.6">
+<link rel="stylesheet" href="reactions.css?v=0.7.7">
 <link rel="stylesheet" href="responsive.css?v=0.7.0">
 <link rel="stylesheet" href="orders.css?v=0.7.0">
 <link rel="stylesheet" href="hold.css?v=0.7.0">
@@ -38,12 +38,12 @@
 <link rel="stylesheet" href="landscape-screens.css?v=0.7.0">
 <link rel="stylesheet" href="landscape-table.css?v=0.7.0">
 <link rel="stylesheet" href="quick-menu.css?v=0.7.0">
-<link rel="stylesheet" href="game-bridge.css">
-<script src="viewport.js?v=0.7.6"></script>
+<link rel="stylesheet" href="game-bridge.css?v=0.7.7">
+<script src="viewport.js?v=0.7.7"></script>
 <link rel="stylesheet" href="/iron-joker/music.css">
-<link rel="stylesheet" href="table-themes.css?v=0.7.6">
-<link rel="stylesheet" href="deal-lights.css?v=0.7.6">
-<link rel="stylesheet" href="portrait-fit.css?v=0.7.6">
+<link rel="stylesheet" href="table-themes.css?v=0.7.7">
+<link rel="stylesheet" href="deal-lights.css?v=0.7.7">
+<link rel="stylesheet" href="portrait-fit.css?v=0.7.7">
 </head>
 <body>
 <template id="turn-light">
@@ -101,7 +101,7 @@
   <div class="lobby-content">
     <div class="eyebrow"><span class="lit-dot"></span> Игра с ботами</div>
     <h1 id="setup-title">Ирон Джокер</h1>
-    <p class="lobby-format">Версия 0.7.6</p>
+    <p class="lobby-format">Версия 0.7.7</p>
     <div class="match-facts"><span><b>4</b> игрока</span><span><b>20</b> раздач</span><span>по <b>9</b> карт</span></div>
     <div class="room-field solo-name player-profile">
         <button type="button" class="avatar-choice" data-choose-avatar aria-label="Выбрать аватар" aria-haspopup="dialog" aria-controls="avatar-catalog">
@@ -368,6 +368,11 @@
   <p id="intro-number"></p><h2 id="intro-title"></h2><p id="intro-rule"></p>
   <button type="button" id="intro-continue" class="gold-button" data-close autofocus>К столу</button>
 </dialog>
+<dialog id="solo-leave-dialog" aria-labelledby="solo-leave-title" aria-describedby="solo-leave-info">
+  <div class="modal-head"><h2 id="solo-leave-title">Завершить партию с ботами?</h2></div>
+  <p id="solo-leave-info">Продолжить эту партию будет нельзя. Результаты сыгранных раздач сохранятся.</p>
+  <div class="dialog-actions"><button type="button" data-close autofocus>Остаться</button><button id="solo-leave-confirm" type="button" class="gold-button">Завершить и выйти в лобби</button></div>
+</dialog>
 <dialog id="restart-dialog" aria-labelledby="restart-title"><div class="modal-head"><h2 id="restart-title">Начать новую партию?</h2></div><p>Текущая партия и её счёт будут сброшены.</p><div class="dialog-actions"><button type="button" data-close>Отмена</button><button id="confirm" type="button" class="gold-button">Новая игра</button></div></dialog>
 <dialog id="avatar-catalog" aria-labelledby="avatar-title">
   <div class="modal-head">
@@ -408,27 +413,28 @@
 <script src="card-suits.js?v=0.7.0"></script>
 <script src="engine.js?v=0.7.0"></script>
 <script src="net-game.js?v=0.7.0"></script>
-<script data-relay="https://iron-joker.youngcarp32.chatgpt.site" data-invite="https://valdrmarr.github.io/iron-joker/game/" data-tables="https://iron-joker-playtest.vesternblack.workers.dev" src="rooms.js?v=0.7.6"></script>
-<script src="server-rooms.js?v=0.7.6"></script>
+<script src="/iron-joker/transport.js?v=0.7.7"></script>
+<script data-relay="https://iron-joker.youngcarp32.chatgpt.site" data-invite="https://valdrmarr.github.io/iron-joker/game/" data-tables="https://iron-joker-playtest.vesternblack.workers.dev" src="rooms.js?v=0.7.7"></script>
+<script src="server-rooms.js?v=0.7.7"></script>
 <script src="back-art.js?v=0.7.0"></script>
 <script src="cards.js?v=0.7.0"></script>
 <script src="foley.js?v=0.7.0"></script>
 <script src="/iron-joker/music.js"></script>
 <script src="feedback.js?v=club5"></script>
-<script src="motion.js?v=0.7.6"></script>
+<script src="motion.js?v=0.7.7"></script>
 <script src="mode.js?v=0.7.0"></script>
-<script src="deal-lights.js?v=0.7.6"></script>
+<script src="deal-lights.js?v=0.7.7"></script>
 <script src="score-sheet.js?v=0.7.0"></script>
 <script src="table-options.js?v=0.7.0"></script>
 <script src="avatars.js?v=0.7.0"></script>
-<script src="/iron-joker/progress.js?v=0.7.6"></script>
-<script src="/iron-joker/account.js?v=0.7.6"></script>
-<script src="game-bridge.js?v=0.7.6"></script>
-<script src="app.js?v=0.7.6"></script>
+<script src="/iron-joker/progress.js?v=0.7.7"></script>
+<script src="/iron-joker/account.js?v=0.7.7"></script>
+<script src="game-bridge.js?v=0.7.7"></script>
+<script src="app.js?v=0.7.7"></script>
 <script src="score-export.js?v=0.7.0"></script>
-<script src="watch.js?v=0.7.6"></script>
-<script src="rooms-ui.js?v=0.7.6"></script>
-<script src="reactions.js?v=0.7.6"></script>
+<script src="watch.js?v=0.7.7"></script>
+<script src="rooms-ui.js?v=0.7.7"></script>
+<script src="reactions.js?v=0.7.7"></script>
 <script src="orientation.js?v=0.7.0"></script>
 
 </body>
