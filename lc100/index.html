@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#e9ebec"><title>Land Cruiser 100 · AUTOATLAS</title>
+<meta name="description" content="Вращайте Toyota Land Cruiser 100 в 3D, загляните под капот и разберите машину на 49 деталей и узлов.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231a1b1e'/%3E%3Cpath fill='%23ff612c' d='M4 23 14 7h6L10 23zm9 0 8-13 8 13h-6l-2-4-2 4z'/%3E%3C/svg%3E">
+<link rel="preload" href="Manrope.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head><body data-mode="view">
+<svg xmlns="http://www.w3.org/2000/svg" class="lib" aria-hidden="true"><defs>
+<symbol id="cube" viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5m-9 5v10"/></symbol>
+<symbol id="layers" viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5"/></symbol>
+<symbol id="scan" viewBox="0 0 24 24"><path d="M3 8V5a2 2 0 0 1 2-2h3m8 0h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3M2 12h20M7 9h10M7 15h10"/></symbol>
+<symbol id="list" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.3"/><rect x="14" y="3" width="7" height="7" rx="1.3"/><rect x="3" y="14" width="7" height="7" rx="1.3"/><rect x="14" y="14" width="7" height="7" rx="1.3"/></symbol>
+<symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M9.3 9a2.75 2.75 0 0 1 5.4 1c-.2 1.8-2.7 2-2.7 4M12 17v.1"/></symbol>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+<symbol id="minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+<symbol id="reset" viewBox="0 0 24 24"><path d="M3 4v6h6M3.3 10a9 9 0 1 1 1.3 7"/></symbol>
+<symbol id="expand" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6"/></symbol>
+<symbol id="light" viewBox="0 0 24 24"><path d="M11 5c0-3 11 0 11 7s-11 10-11 7ZM2 9l5-2m-5 7 5-2m-5 7 5-2"/></symbol>
+<symbol id="pin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></symbol>
+<symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M6 4.5a1 1 0 0 1 1.5-1L21 11a1 1 0 0 1 0 2L7.5 20.5a1 1 0 0 1-1.5-1Z"/></symbol>
+<symbol id="pause" viewBox="0 0 24 24"><path stroke-width="4" d="M8 5v14m8-14v14"/></symbol>
+<symbol id="cross" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+<symbol id="back" viewBox="0 0 24 24"><path d="m10 5-7 7 7 7m-7-7h18"/></symbol>
+<symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M5 19 19 5M5 5h14v14"/></symbol>
+<symbol id="search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></symbol>
+<symbol id="hide" viewBox="0 0 24 24"><path d="M3 3l18 18M9.7 4.6Q16 3 22 12l-2.5 3.1M6.5 6.7 2 12q7 11 15 5M10 10q-2 4 4 4"/></symbol>
+<symbol id="camera" viewBox="0 0 24 24"><path d="M4 6h4l2-3h4l2 3h4q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V8q0-2 2-2z"/><circle cx="12" cy="13" r="4"/></symbol>
+</defs></svg>
+<main id="stage">
+<canvas id="car" tabindex="0" aria-label="Интерактивная модель Land Cruiser 100. Вращайте мышью, пальцем или стрелками. Масштаб меняйте колёсиком или кнопками плюс и минус."></canvas>
+<div id="marks"></div><div id="tip" hidden></div>
+<div id="wait"><div class="loader"></div><span>Готовим модель</span></div>
+<div id="fail" hidden><span>Не удалось открыть 3D. Проверьте подключение к интернету и поддержку WebGL в браузере.</span><button class="dark" id="retry">Обновить</button></div>
+</main>
+<header>
+<div class="brand"><svg viewBox="0 0 44 31" class="emblem"><path d="M14 29 28 5l15 24H32l-4-8-4.5 8Z" fill="currentColor"/><path d="M0 29 16 2h9L9 29Z" fill="#fc5523"/></svg><span>AUTO<span>ATLAS</span></span></div>
+<nav id="modes" aria-label="Режим просмотра">
+<button data-mode="view" aria-pressed="true"><svg><use href="#cube"/></svg>Обзор</button>
+<button data-mode="explode" aria-pressed="false"><svg><use href="#layers"/></svg>Разборка</button>
+<button data-mode="xray" aria-pressed="false"><svg><use href="#scan"/></svg>Рентген</button>
+</nav>
+<div class="topright"><button id="catalog" class="white"><svg><use href="#list"/></svg><span>Каталог<span class="long"> деталей</span></span> <b>49</b></button>
+<button id="assist" title="Управление и источники" aria-label="Управление и источники"><svg><use href="#help"/></svg></button></div>
+</header>
+<section class="heading" id="heading">
+<div class="make"><svg viewBox="0 0 40 27" aria-hidden="true"><ellipse cx="20" cy="13.5" rx="18.3" ry="11.7"/><ellipse cx="20" cy="13.5" rx="5.6" ry="11.5"/><ellipse cx="20" cy="7.5" rx="13.9" ry="5.7"/></svg>TOYOTA</div>
+<h1>Land Cruiser <span>100</span></h1>
+<p>UZJ100<i></i>4.7 V8<i></i>5-ст. АКПП<i></i>4×4</p>
+</section>
+<div id="tools">
+<div class="rail">
+<button id="zin" aria-label="Приблизить" title="Приблизить"><svg><use href="#plus"/></svg></button>
+<button id="zout" aria-label="Отдалить" title="Отдалить"><svg><use href="#minus"/></svg></button>
+<hr><button id="home" aria-label="Исходный ракурс" title="Исходный ракурс"><svg><use href="#reset"/></svg></button>
+</div>
+<div class="rail">
+<button id="points" title="Метки деталей" aria-pressed="true" aria-label="Метки деталей"><svg><use href="#pin"/></svg></button>
+<button id="lamps" title="Свет фар" aria-label="Свет фар" aria-pressed="false"><svg><use href="#light"/></svg></button>
+</div>
+<button id="full" class="rail" title="На весь экран" aria-label="На весь экран"><svg><use href="#expand"/></svg></button>
+</div>
+<div id="restore" hidden><button class="white" id="rebuild"><svg><use href="#reset"/></svg><span></span></button></div>
+<footer>
+<section id="palette"><div class="label" id="paintname">Цвет кузова</div><div id="paints"></div></section>
+<div id="bottom">
+<div id="rotate"><button id="orbit" aria-label="Автовращение 360°" title="Автовращение" aria-pressed="false">
+<svg viewBox="0 0 155 32"><path d="M47 6C-7 6-19 26 74 26m34-20c56 0 61 19-16 20M67 21l8 5-8 5"/></svg><span>360°</span></button>
+<div class="hint">Тяните, чтобы вращать</div></div>
+<div id="amount" class="white" hidden>
+<button id="animate" title="Анимация разборки" aria-label="Анимация разборки"><svg><use href="#play"/></svg></button><span>Разборка</span>
+<input type="range" min="0" max="100" step="1" value="80" id="slider" aria-label="Степень разборки"><output id="percent">80%</output></div>
+<div id="xfilter" class="white" hidden><button data-filter="all">Все узлы</button><button data-filter="Двигатель">Двигатель</button><button data-filter="Трансмиссия">Трансмиссия</button><button data-filter="Шасси">Шасси</button></div>
+</div>
+<div id="angles"><div id="presets" hidden></div><button id="angle" aria-expanded="false" class="white"><svg><use href="#camera"/></svg><span>Ракурсы</span><svg class="up"><use href="#down"/></svg></button></div>
+</footer>
+<aside id="panel" hidden aria-label="Каталог и информация о деталях">
+<section id="finder"><div class="paneltop"><h2>Каталог деталей</h2><button class="close" aria-label="Закрыть"><svg><use href="#cross"/></svg></button></div>
+<label id="searchbox"><svg><use href="#search"/></svg><input id="query" placeholder="Название или код узла" type="search" autocomplete="off"></label>
+<div id="filters"></div><div id="results"></div>
+</section>
+<section id="card" hidden>
+<div class="paneltop"><button id="tocatalog"><svg><use href="#back"/></svg>Каталог</button>
+<div id="pager"><button id="prev" title="Предыдущая деталь" aria-label="Предыдущая деталь"><svg style="transform:rotate(180deg)"><use href="#next"/></svg></button><span></span><button id="nextpart" title="Следующая деталь" aria-label="Следующая деталь"><svg><use href="#next"/></svg></button></div>
+<button class="close" aria-label="Закрыть"><svg><use href="#cross"/></svg></button></div>
+<div id="copy"></div>
+<div class="actions"><button id="inspect" class="dark"></button><button id="take" class="soft"></button></div>
+</section>
+</aside>
+<dialog id="about"><div class="paneltop"><h2>Как управлять моделью</h2><button class="close" aria-label="Закрыть"><svg><use href="#cross"/></svg></button></div>
+<div class="guide">
+<p><b>Вращайте</b> машину пальцем или мышью. Колёсико и жест двумя пальцами меняют масштаб. Правая кнопка мыши или два пальца перемещают модель. Кнопка 360° включает автовращение.</p>
+<p><b>Нажмите на деталь</b> или выберите её в каталоге. В карточке можно снять узел, вернуть на место или рассмотреть отдельно. Для доступа к двигателю выберите «Ракурсы» → «Под капотом».</p>
+<p><b>Разборка</b> раздвигает узлы. Двигайте ползунок или запустите анимацию. <b>Рентген</b> показывает агрегаты под кузовом и позволяет выбрать систему.</p>
+<p class="keys">Стрелки для поворота · + и − для масштаба · R для исходного ракурса · Esc для выхода из просмотра</p>
+<h3>О модели и источниках</h3>
+<p>Справочник охватывает 49 деталей и узлов. Ориентир для описаний — леворульный Toyota Land Cruiser VX 4.7 серии 100. Геометрия упрощена, передний бампер нестандартный, расположение и состав некоторых узлов условны. Анимация не задаёт порядок ремонта.</p>
+<p><a href="https://sketchfab.com/3d-models/toyota-land-cruiser-100-series-8c6e399714754b31b2bc5208c926204a" target="_blank" rel="noopener">Toyota Land Cruiser 100 series</a> от <a href="https://sketchfab.com/mavogen1" target="_blank" rel="noopener">mavogen1</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. <a href="https://github.com/mohannadhamad0004/MOTEXA/blob/eaa168997a6376caf1f19fb615afb077a7fbf1e8/backend/public/3d/toyota-land-cruiser-j100.glb" target="_blank" rel="noopener">Копия MOTEXA</a>. Изменены материалы, масштаб, освещение, оптика и бампер. Кузов разделён на элементы, добавлены механические узлы.</p>
+<p>Данные из <a href="https://media.toyota.co.uk/strong-new-arguments-for-toyota-land-cruiser-amazon-2/" target="_blank" rel="noopener">Toyota UK</a> и <a href="https://partsouq.com/catalogs/toyota/vehicle/vin/jteht05j202097570/c6sn5/body-s2i5i9/" target="_blank" rel="noopener">PartSouq</a>. Независимый проект.</p>
+<p>Лицензии <a href="LICENSE-THREE.txt">Three.js</a> и <a href="OFL.txt">Manrope</a></p>
+</div></dialog>
+<div id="status" role="status" hidden></div>
+<script src="three.js"></script><script src="parts.js"></script><script src="mechanics.js"></script><script src="studio.js"></script><script src="app.js"></script></body></html>
