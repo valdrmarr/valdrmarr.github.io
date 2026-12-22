@@ -38,7 +38,7 @@ jobs:
           previous="$RUNNER_TEMP/Iron-Joker-0.7.6-direct.apk"
           curl --retry 3 --connect-timeout 15 --max-time 120 -fsSL "https://github.com/valdrmarr/valdrmarr.github.io/releases/download/iron-joker-v0.7.6/Iron-Joker-0.7.6-direct.apk" -o "$previous"
           echo "4d6bda5dc263fcc35e0b5854c045c9d333319307bd9c8214eaaed559a413b285  $previous" | sha256sum --check
-          echo "db62b3ce75fbaf75d5d6a26871215f9b57c1049b1086c3e2ddb6d3f1a95ff8d5  $APK" | sha256sum --check
+          echo "05f536eb9448d960cfbe3ff7c57afa636406e675a7b37a545818a015fca06dd7  $APK" | sha256sum --check
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           cert=c912485ed06003bfc1e7006f5b9949495872dc889a42691d3e9c0a86e528df87
           for file in "$previous" "$APK"; do
@@ -458,6 +458,24 @@ jobs:
           healthy(pid)
           assert shell('settings','get','global','airplane_mode_on')=='1'
           print('PASS native Android avatar taps, targeted reply, deal details, portrait and landscape, table and hand retained',flush=True)
+          for choice in ('Остаться','Завершить и выйти в лобби'):
+              shell('input','keyevent','KEYCODE_BACK')
+              time.sleep(1)
+              release_button(require_action(wait_button('В лобби'),'В лобби'))
+              v=wait_button(choice)
+              require_action(v,'Остаться')
+              require_action(v,'Завершить и выйти в лобби')
+              snapshot('20-new-077-solo-exit')
+              release_button(require_action(v,choice))
+              if choice=='Остаться':
+                  view,cards=await_turn(8)
+                  assert Counter(map(label,cards))==Counter(map(label,remaining))
+          v=screen('21-new-077-solo-finished',('играть',))
+          assert not any('вернуться за стол' in t for t in app_labels(v))
+          release_button(require_action(v,'Играть'))
+          v=wait_button('С ботами')
+          assert not any('продолжить с ботами' in t for t in app_labels(v))
+          print('PASS native leave solo cancels safely and confirmed exit clears solo only',flush=True)
           PY
 
       - name: Upgrade offline on Android API ${{ matrix.api }}
