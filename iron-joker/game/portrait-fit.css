@@ -85,6 +85,10 @@
   }
   #game .seat[data-seat="2"] .dealer-chip { left: calc(50% + var(--avatar) * .3); right: auto; top: 0; }
   #game .seat[data-seat="2"] .back-fan { top: calc(var(--avatar) * .31); margin-left: 5px; }
+  /* Reserve the strip under the north player's name for the joker order.
+     Keep the fan geometry for the next card flight. */
+  #game #seats:has(.seat[data-seat="2"] .joker-call:not([hidden]))
+    .seat:is([data-seat="1"],[data-seat="3"]) .back-fan { visibility: hidden; }
   #game .seat:is([data-seat="1"],[data-seat="3"]) .back-fan { top: calc(var(--avatar) * .82); }
   #game .seat[data-seat="1"] .back-fan { left: calc(50% + var(--avatar) * .5 + 10px); margin: 0; }
   #game .seat[data-seat="3"] .back-fan { right: calc(50% + var(--avatar) * .5 + 10px); margin: 0; }
