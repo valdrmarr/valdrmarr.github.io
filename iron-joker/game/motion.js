@@ -17,6 +17,14 @@ const TableMotion = (() => {
 
   // Animation timings share a clock. Thinking time is in real milliseconds.
   const gameDuration = milliseconds => milliseconds * 1.5;
+  // Only the opening draw for the first ace runs 1.5× faster. Keep its
+  // shuffle, flip, resting face and winner cue on the same clock, including
+  // when motion is reduced. Normal deals and turn timers use their own pace.
+  const aceSpeed = 1.5;
+  const aceTiming = Object.freeze({
+    shuffle:400 / aceSpeed, flight:420 / aceSpeed,
+    hold:310 / aceSpeed, winner:240 / aceSpeed
+  });
   const cutSlide = 90;
   const returnTurn = 180;
   const revealPause = view => view.set === 1 && view.indicator && !reduced()
@@ -482,17 +490,18 @@ const TableMotion = (() => {
       easing = travel;
     } else {
       const distance = Math.hypot(to.x - from.x, to.y - from.y);
-      // Route the long throws around the exposed table card. The south
-      // throw travels down the right rail and finishes with a leftward sweep.
-      const south = drawSide === 0;
-      const lift = drawSide === 1 ? to.h * .82 : Math.min(46, Math.max(12, distance * .16));
+      // The pack is southeast of the table card. Curve the two long
+      // draws around it and keep the short draws close to a straight line.
+      const bendX = drawSide === 2 ? to.w * 1.08 : drawSide === 3 ? to.w * .17 : 0;
+      const bendY = drawSide === 1 ? to.w * 1.14 : drawSide === 0 ? to.w * .16 :
+        drawSide == null ? -Math.min(46, Math.max(12, distance * .16)) : 0;
       path = Array.from({length:13}, (_, i) => {
         const t = i / 12;
         const arc = 4 * t * (1 - t);
         const scale = 1 + .055 * arc;
         return {offset:t, transform:pose({
-          x:mix(from.x, to.x, t) + (south ? 1.35 * to.w * arc : 0),
-          y:south ? mix(from.y, to.y, 1 - (1-t)**2) : mix(from.y, to.y, t) - lift * arc,
+          x:mix(from.x, to.x, t) + bendX * arc,
+          y:mix(from.y, to.y, t) + bendY * arc,
           w:mix(from.w, to.w, t) * scale, h:mix(from.h, to.h, t) * scale, r:mix(from.r, to.r, t)
         })};
       });
@@ -646,11 +655,11 @@ const TableMotion = (() => {
     return first && first.state.players.reduce((count, p) => count + p.hand.length, 0) === 1;
   }
 
-  async function shuffle(layer, signal, still) {
+  async function shuffle(layer, signal, still, duration = 400) {
     TableFeedback.shuffle();
     const source = deck();
     const pos = footprint(source);
-    if (still || !pos) return wait(400, signal);
+    if (still || !pos) return wait(duration, signal);
     const reveal = temporaryHide(source);
     const packets = [-1,1].map(side => {
       const packet = window.TableCards.back();
@@ -664,7 +673,7 @@ const TableMotion = (() => {
         {transform:pose(0,0,0)}, {transform:pose(.64,-5,13), offset:.33},
         {transform:pose(.37,-7,7), offset:.54}, {transform:pose(.12,-2,3), offset:.8},
         {transform:pose(0,0,0)}
-      ], {duration:400, easing:"ease-in-out"}, signal).finally(() => packet.remove());
+      ], {duration, easing:"ease-in-out"}, signal).finally(() => packet.remove());
     });
     try { await Promise.all(packets); }
     finally { reveal(); }
@@ -853,7 +862,7 @@ const TableMotion = (() => {
     const mode = !lottery && event.card.suit === -1 ? event.state.trick.find(entry => entry.seat === event.seat)?.mode : null;
     const slam = mode === "high";
     const duration = released ? Math.min(210, 135 + .25 * Math.hypot(finish.x-start.x, finish.y-start.y))
-      : lottery ? 420 : slam ? 200 : 250;
+      : lottery ? aceTiming.flight : slam ? 200 : 250;
     const holdScale = landingHoldScale(event);
     if (lottery) TableFeedback.draw();
     else if (slam) TableFeedback.declare(mode);
@@ -876,7 +885,7 @@ const TableMotion = (() => {
             landing:() => footprint(face), departure:lottery ? () => footprint(deck()) : null}, signal)
       ]);
     } finally { show(); }
-    await Promise.all([shake, wait(lottery ? 310 : 150 * holdScale, signal)]);
+    await Promise.all([shake, wait(lottery ? aceTiming.hold : 150 * holdScale, signal)]);
   }
 
   async function collect(winner, layer, signal) {
@@ -953,7 +962,8 @@ const TableMotion = (() => {
       if (startsFreshDeck(frames)) {
         // Loading normally finishes during the shuffle. A stalled request
         // must never hold an online turn hostage. Rank and suit remain live.
-        await Promise.all([shuffle(layer, signal, still), Promise.race([TableCards.ready(), wait(1000, signal)])]);
+        const openingShuffle = first?.type === "lottery" ? aceTiming.shuffle : undefined;
+        await Promise.all([shuffle(layer, signal, still, openingShuffle), Promise.race([TableCards.ready(), wait(1000, signal)])]);
       }
       if (signal.aborted) return;
       if (still) {
@@ -967,7 +977,7 @@ const TableMotion = (() => {
           paint(event);
           if (event.type === "lottery") {
             TableFeedback.deal();
-            await wait(730, signal);
+            await wait(aceTiming.flight + aceTiming.hold, signal);
           } else if (event.type === "deal") {
             TableFeedback.deal();
             await wait(58, signal);
@@ -995,10 +1005,9 @@ const TableMotion = (() => {
         return;
       }
       if (frames[0]?.type === "lottery") {
-        // Keep even a mid-flight resize from covering the first card.
-        // Moving the flight plane after the shuffle leaves the deck anchored.
+        // Draw above every pile, even during a mid-flight rotation.
         layer.style.position = "absolute";
-        layer.style.zIndex = "40";
+        layer.style.zIndex = "42";
         document.getElementById("seats").append(layer);
       }
       if (Number.isInteger(collectSeat)) await collect(collectSeat, layer, signal);
@@ -1045,6 +1054,6 @@ const TableMotion = (() => {
     }
   }
 
-  return {run, cancel, landingAngle, gameDuration, revealPause, startsFreshDeck, releasePose,
+  return {run, cancel, landingAngle, gameDuration, lotteryPause:aceTiming.winner, revealPause, startsFreshDeck, releasePose,
     openLobbyFan, closeLobbyFan, animateArtwork};
 })();

@@ -31,7 +31,7 @@ jobs:
           import {randomBytes} from "node:crypto";
           import {appendFileSync} from "node:fs";
           const server="https://iron-joker.youngcarp32.chatgpt.site";
-          const version="0.7.7";
+          const version="0.7.8";
           const api="https://iron-joker-playtest.vesternblack.workers.dev";
           const main="https://valdrmarr.github.io/iron-joker/";
           const origin=new URL(main).origin;

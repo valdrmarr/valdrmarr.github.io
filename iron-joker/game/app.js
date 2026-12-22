@@ -260,7 +260,7 @@ function scheduleAdvance() {
   if (online) {
     if (online.room.server || !online.room.host || !onlineReady()) return;
   } else if (document.hidden || document.querySelector("dialog[open]")) return;
-  const delay = {lottery:240, reveal:TableMotion.revealPause(state), trick:490}[state.phase];
+  const delay = {lottery:TableMotion.lotteryPause, reveal:TableMotion.revealPause(state), trick:490}[state.phase];
   if (delay) advanceTimer = window.setTimeout(advance, TableMotion.gameDuration(delay));
 }
 function advance() {

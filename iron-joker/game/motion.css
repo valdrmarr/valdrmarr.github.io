@@ -12,9 +12,11 @@
   z-index: 41;
 }
 #lottery-table:empty { display: none; }
-#lottery-table,
-#seats .seat[data-seat] .slot.lottery-pile {
-  --face: min(var(--face-width), 10.3cqh);
+#game[data-phase="lottery"] [data-deck],
+#lottery-table, #seats .seat[data-seat] .slot.lottery-pile {
+  --face: min(var(--face-width), calc(10.3 * var(--felt-unit, 1cqh)));
+}
+#lottery-table, #seats .seat[data-seat] .slot.lottery-pile {
   display: block;
   width: 0;
   height: 0;
@@ -37,9 +39,27 @@
 }
 .seat[data-seat="3"] .lottery-pile { --pile-origin-x: 1.34; }
 @container card-table (max-height:700px) and (min-aspect-ratio:1.15) {
+  #game[data-phase="lottery"] [data-deck],
   #lottery-table, #seats .seat[data-seat] .slot.lottery-pile {
     --face: min(var(--face-width), 12.6cqh);
   }
+}
+@supports not (height: 1cqh) {
+  #game[data-phase="lottery"] .wide-felt [data-deck] {
+    --face: min(var(--face-width), calc(12.6 * var(--felt-unit)));
+  }
+}
+/* The five piles form a cross. The pack occupies its own lower-right
+   square, with space for the deepest possible fan and the shuffle. */
+#game[data-phase="lottery"] [data-deck] {
+  left: calc(50% + 1.56 * var(--face));
+  top: calc(50% + 1.78 * var(--face));
+  width: min(64px, var(--face) * .74);
+  transform: translate(-50%, -50%) rotate(9deg);
+}
+@media (orientation: portrait) and (max-width: 760px) {
+  #game[data-phase="lottery"] .table-tools,
+  #game[data-phase="lottery"] .seat[data-seat="0"] .identity { bottom: 5%; }
 }
 @media (max-width:600px) and (orientation:portrait) {
   /* The hand is still empty. Leave the south pile clear even on short phones. */

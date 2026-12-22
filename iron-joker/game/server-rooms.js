@@ -60,7 +60,7 @@ window.TableRooms = ((legacy) => {
     const link = new URL(script?.dataset.invite || "https://valdrmarr.github.io/iron-joker/game/");
     link.search = ""; link.hash = "";
     link.searchParams.set("room", code);
-    link.searchParams.set("v", "0.7.7");
+    link.searchParams.set("v", "0.7.8");
     return link.href;
   }
   function random(bytes) {
@@ -186,7 +186,10 @@ window.TableRooms = ((legacy) => {
       data.token = s.token;
       data.tab = s.tab;
       data.live = 1;
-      if (s.code[0]==="J") data.seq=++s.seq;
+      if (s.code[0]==="J") {
+        data.seq=++s.seq;
+        if (["create","join","resume","start","rematch"].includes(op)) data.fastAce=1;
+      }
     }
     if (latest.room && !full) {
       data.known = latest.room.revision;
