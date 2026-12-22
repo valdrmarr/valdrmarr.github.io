@@ -6,12 +6,12 @@ import sys
 
 from playwright.sync_api import sync_playwright
 
-from browser import context, finish, measure, new_page, save, settle
+from browser import context, finish, measure, new_page, save, settle, tap
 from local import HERE, start
 from matrix import EDGES, EDGE_SCENES
 
 
-def run_scene(page, base, scene, folder, browser, errors, reference):
+def run_scene(page, base, scene, folder, browser, errors, reference, sizes):
     page.goto(base + scene)
     settle(page)
     if scene == 'joker':
@@ -20,20 +20,16 @@ def run_scene(page, base, scene, folder, browser, errors, reference):
         settle(page)
 
     failed = 0
-    for w, h in EDGES:
+    for w, h in sizes:
         path = folder / f'{scene}-{w}x{h}.png'
         data = dict(scene=scene, width=w, height=h, fail=[], warn=[])
         try:
             page.set_viewport_size(dict(width=w, height=h))
             settle(page)
             if scene == 'own':
-                # Resize dismisses this menu. Open deterministically for the hit map.
-                # touch.py independently uses touchscreen taps in fresh contexts.
-                page.evaluate("""() => {
-                    if (!document.querySelector('#reactions-menu').hidden)
-                        document.querySelector('.rx-close').click();
-                    document.querySelector('[data-seat="0"] .portrait-action').click();
-                }""")
+                tap(page, '[data-seat="0"] .portrait-action')
+                page.wait_for_selector('#reactions-menu:not([hidden])')
+                page.wait_for_timeout(400)
                 settle(page)
             data = measure(page, scene, (w, h))
             save(page, path, data, reference / path.name if reference else None)
@@ -63,13 +59,18 @@ def main():
         with sync_playwright() as pw:
             browser = pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'))
             for scene in args.scenes:
-                ctx = context(pw, browser, base, EDGES[0], False)
-                errors = []
-                page = new_page(ctx, errors)
-                bad = run_scene(page, base, scene, folder, browser, errors, reference)
+                # Reusing a tab also reuses SVG animation clocks. Isolate emoji
+                # captures while still exercising a live resize before opening.
+                groups = [(size,) for size in EDGES] if scene == 'own' else [EDGES]
+                bad = 0
+                for sizes in groups:
+                    ctx = context(pw, browser, base, EDGES[0], False)
+                    errors = []
+                    page = new_page(ctx, errors)
+                    bad += run_scene(page, base, scene, folder, browser, errors, reference, sizes)
+                    ctx.close()
                 print(scene, len(EDGES), 'checked', bad, 'failed', flush=True)
                 failed += bad
-                ctx.close()
             browser.close()
     finally:
         server.shutdown()
