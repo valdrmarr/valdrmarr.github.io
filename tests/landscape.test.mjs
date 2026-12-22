@@ -268,3 +268,25 @@ test('WebKit prefixed entry and exit without an orientation lock',async t=>{
   await page.tap(full);
   await page.waitForFunction(()=>document.webkitFullscreenElement===null);
 });
+
+test('reaction buttons never resize the table mid-gesture',async t=>{
+  const page=await open(t,{size:landscape});
+  await page.goto(game);
+  await page.waitForSelector('body[data-screen=game]');
+  // Exercise the delegated listener, including buttons detached on click.
+  for(const name of ['portrait-action','rx-close','premium-crown']) {
+    await page.evaluate(className=>{
+      const button=document.createElement('button');
+      button.id='reaction-test';
+      button.className=className;
+      button.style.cssText='position:fixed;inset:30px auto auto 30px;z-index:100000;width:48px;height:48px;display:block';
+      button.addEventListener('click',()=>button.remove());
+      document.body.append(button);
+    },name);
+    await page.tap('#reaction-test');
+    assert.equal(await page.locator('#reaction-test').count(),0);
+    assert.equal(await isFull(page),false);
+  }
+  await page.tap('.felt-body',{position:{x:12,y:150}});
+  await waitFull(page);
+});
