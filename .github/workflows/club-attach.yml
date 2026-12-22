@@ -26,5 +26,5 @@ jobs:
           echo "05f536eb9448d960cfbe3ff7c57afa636406e675a7b37a545818a015fca06dd7  $apk" > "$apk.sha256"
           sha256sum --check "$apk.sha256"
           test "$(gh release view "$tag" -R "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')" = true
-          gh release upload "$tag" -R "$GITHUB_REPOSITORY" "$apk" "$apk.sha256"
+          gh release upload "$tag" -R "$GITHUB_REPOSITORY" "$apk" "$apk.sha256" --clobber
           gh release view "$tag" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[]|[.name,.size,.digest,.state]'
