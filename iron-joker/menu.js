@@ -297,6 +297,26 @@ function paint(){
  app.innerHTML='<div class="scene"></div><div class="page section v-'+view+'"><div class="panel"><div class="bar">'+ib('back','back','Назад','circle')+'<h1>'+title+'</h1>'+(view==='settings'?ib('home','go:home','На главную','circle'):ib('settings','go:settings','Настройки','circle'))+'</div><div class="scroll" id="scroll">'+content+'</div></div></div>'
 }
 
+// Settings change from one column to two. The old scroll offset can put
+// the newly selected row behind the header after the device turns.
+function revealScreenChoice(){
+ const panel=$('scroll');
+ const choice=panel?.querySelector('[data-a="orient:'+orientations.indexOf(state.orient)+'"]');
+ if(!choice||state.orient==='auto')return;
+ const query=matchMedia('(orientation: landscape)');
+ const target=state.orient==='landscape';
+ const reveal=()=>requestAnimationFrame(()=>{
+  if(!choice.isConnected||query.matches!==target)return;
+  const row=choice.getBoundingClientRect(),box=panel.getBoundingClientRect();
+  if(row.top<box.top||row.bottom>box.bottom)
+   panel.scrollTop+=row.top-box.top-(box.height-row.height)/2;
+ });
+ if(query.matches===target)reveal();
+ else{
+  query.addEventListener?.('change',reveal,{once:true});
+  setTimeout(()=>query.removeEventListener?.('change',reveal),8000);
+ }
+}
 function refresh(){let top=$('scroll')?.scrollTop||0;render();if($('scroll'))$('scroll').scrollTop=top}
 function dialog(title,content){
  clearTimeout(toastTimer);$('toast').className='';
@@ -653,7 +673,7 @@ function actions(a,k){
     state[k]=!state[k];save();refresh();if(k==='vibe'&&state.vibe)navigator.vibrate?.(25)
    }
    break;
-  case 'orient':state.orient=orientations[+k];window.ClubScreen?.choose(state.orient,false);save();refresh();break;
+  case 'orient':state.orient=orientations[+k];window.ClubScreen?.choose(state.orient,false);save();refresh();revealScreenChoice();break;
   case 'musicList':musicPicker();break;
   case 'track':pickTrack(k);break;
   case 'themes':themePicker();break;
