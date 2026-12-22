@@ -1,0 +1,5 @@
+io.github.valdrmarr.ironjoker.direct:color/emerald = 0x7f010000
+io.github.valdrmarr.ironjoker.direct:drawable/peak = 0x7f020000
+io.github.valdrmarr.ironjoker.direct:mipmap/ic_launcher = 0x7f030000
+io.github.valdrmarr.ironjoker.direct:string/app_name = 0x7f040000
+io.github.valdrmarr.ironjoker.direct:style/GameTheme = 0x7f050000
