@@ -1,4 +1,4 @@
-name: Iron Joker 0.7.10 · Parallel installation with original 0.7.9
+name: Iron Joker 0.7.10 · In-place 0.7.9 to 0.7.10 data migration (test signing only)
 on:
   push:
     branches: [qa/iron-joker-parallel-0710]
@@ -18,7 +18,7 @@ jobs:
       DISPLAY: ':99'
       LIBGL_ALWAYS_SOFTWARE: '1'
       GALLIUM_DRIVER: llvmpipe
-      PKG: io.github.valdrmarr.ironjoker.preview0710
+      PKG: io.github.valdrmarr.ironjoker.direct
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -39,8 +39,8 @@ jobs:
           if [[ ! -x "$BUILD_TOOLS/aapt2" || ! -f "$ANDROID_JAR" ]]; then
             sdkmanager "platforms;android-36" "build-tools;36.0.0"
           fi
-          python3 mobile/preview/build.py "$RUNNER_TEMP/preview"
-          test -s "$RUNNER_TEMP/preview/build/base.apk"
+          bash mobile/direct/tests/version.sh
+          bash mobile/direct/assemble.sh "$RUNNER_TEMP/direct"
           key="$RUNNER_TEMP/disposable.p12"
           trap 'rm -f -- "$key"' EXIT
           export PASS="$(openssl rand -hex 32)"
@@ -48,11 +48,30 @@ jobs:
           keytool -genkeypair -storetype PKCS12 -keystore "$key" -alias androiddebugkey \
             -storepass:env PASS -keypass:env PASS -keyalg RSA -keysize 2048 -validity 2 \
             -dname "CN=Offline Emulator Only"
+          # Both APKs are disposable test fixtures for a single Android package on an empty emulator.
+          # Only a copy is signed. The original pinned 0.7.9 stays unchanged.
+          "$BUILD_TOOLS/apksigner" sign --ks "$key" --ks-pass env:PASS --ks-key-alias androiddebugkey \
+            --out "$RUNNER_TEMP/test-7009.apk" "$RUNNER_TEMP/direct/base.apk"
+          "$BUILD_TOOLS/apksigner" verify --verbose "$RUNNER_TEMP/test-7009.apk"
           apk="$RUNNER_TEMP/offline-only.apk"
           "$BUILD_TOOLS/apksigner" sign --ks "$key" --ks-pass env:PASS --ks-key-alias androiddebugkey \
-            --out "$apk" "$RUNNER_TEMP/preview/build/unsigned.apk"
+            --out "$apk" "$RUNNER_TEMP/direct/unsigned.apk"
           "$BUILD_TOOLS/apksigner" verify --verbose "$apk"
           "$BUILD_TOOLS/zipalign" -c -P 16 4 "$apk"
+          for file in "$RUNNER_TEMP/test-7009.apk" "$apk"; do
+            "$BUILD_TOOLS/apksigner" verify --print-certs "$file" | grep -F 'certificate SHA-256 digest:' > "$file.certificate"
+          done
+          cmp "$RUNNER_TEMP/test-7009.apk.certificate" "$apk.certificate"
+          python3 - <<'PY'
+          import os,zipfile,pathlib
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])
+          for before,after in (('direct/base.apk','test-7009.apk'),('direct/unsigned.apk','offline-only.apk')):
+              with zipfile.ZipFile(root/before) as src, zipfile.ZipFile(root/after) as test:
+                  files=lambda z: {n for n in z.namelist() if not n.startswith('META-INF/')}
+                  assert files(src)==files(test)
+                  assert all(src.read(n)==test.read(n) for n in files(src))
+          print("PASS both emulator builds contain original DEX, manifests, assets and resources")
+          PY
           "$BUILD_TOOLS/aapt" dump badging "$apk" > "$RUNNER_TEMP/package.txt"
           grep -F "package: name='$PKG' versionCode='7010' versionName='0.7.10'" "$RUNNER_TEMP/package.txt"
           grep -F "targetSdkVersion:'36'" "$RUNNER_TEMP/package.txt"
@@ -207,14 +226,9 @@ jobs:
           adb('root')
           adb('wait-for-device')
           assert shell('id','-u')=='0'
-          original='io.github.valdrmarr.ironjoker.direct'
-          assert b'Success' in adb('install',temp/'preview'/'build'/'base.apk',timeout=150)
-          assert b'Success' in adb('install',temp/'offline-only.apk',timeout=150)
-          assert 'versionCode=7009 ' in shell('dumpsys','package',original)
-          direct_uid=re.search(r'uid:(\d+)',shell('pm','list','packages','-U',original))[1]
+          assert b'Success' in adb('install',temp/'test-7009.apk',timeout=150)
           uid=re.search(r'uid:(\d+)',shell('pm','list','packages','-U',pkg))[1]
-          assert int(uid) >= 10000 and uid!=direct_uid
-          print('PASS packages 7009 + 7010 installed with separate UIDs',flush=True)
+          assert int(uid) >= 10000
           deny=['-m','owner','--uid-owner',uid,'-j','REJECT']
           for tool in ('iptables','ip6tables'):
               shell(tool,'-w','-I','OUTPUT','1',*deny)
@@ -233,7 +247,7 @@ jobs:
           shell('wm','density','280')
           shell('settings','put','system','accelerometer_rotation','0')
           rotate(0)
-          assert re.search(r'\bversionCode=7010\b',shell('dumpsys','package',pkg))
+          assert re.search(r'\bversionCode=7009\b',shell('dumpsys','package',pkg))
           offline()
           shell('logcat','-c')
           assert 'Status: ok' in shell('am','start','-W','-n',activity)
@@ -246,16 +260,6 @@ jobs:
                   break
           lobby=screen('01-home',('играть',))
           assert not any('обновить до' in label(n) for n in lobby), 'False update prompt on a clean offline install'
-          tap('Настройки')
-          # Only check the presence of the offline link. Never open GitHub.
-          screen('01-settings-offline',('тестовая версия 0.7.10',))
-          tap('Горизонтально',scroll=True)
-          screen('02-settings-landscape',('настройки','экран'),True)
-          tap('Вертикально',scroll='top')
-          screen('03-settings-portrait',('настройки','экран'))
-          tap('Авто',scroll=True)
-          shell('input','keyevent','KEYCODE_BACK')
-          screen('04-home-back',('играть',))
           tap('Играть')
           screen('05-mode',('с ботами','полная партия'))
           tap('С ботами')
@@ -311,12 +315,36 @@ jobs:
           healthy()
           print('PASS offline start, manual and automatic orientation, immersive display, bid, play, bots and saved hand')
 
-          assert 'versionCode=7009 ' in shell('dumpsys','package',original)
-          assert shell('pm','path',original).startswith('package:')
-          print('PASS original direct version remains installed')
+          # This is the in-place upgrade. Preserve UID and all application data.
+          before=Counter(map(label,remaining))
+          shell('input','keyevent','KEYCODE_HOME')
+          time.sleep(3)
+          assert b'Success' in adb('install','-r',temp/'offline-only.apk',timeout=150)
+          assert uid==re.search(r'uid:(\d+)',shell('pm','list','packages','-U',pkg))[1]
+          assert re.search(r'\bversionCode=7010\b',shell('dumpsys','package',pkg))
+          offline()
+          assert 'Status: ok' in shell('am','start','-W','-n',activity)
+          pid=shell('pidof','-s',pkg)
+          assert pid.isdigit()
+          time.sleep(5)
+          view=screen('13-after-replace',('играть','ваш ход'))
+          if not any('ваш ход' in label(n) for n in view):
+              tap('Играть')
+              screen('14-resume-offer',('продолжить с ботами',))
+              tap('Продолжить с ботами',scroll=True)
+          assert before==Counter(map(label,hand(8))), 'Different cards after in-place update'
+          view=screen('15-same-player-and-hand',('ваш ход',))
+          assert any('alan0710' in label(n) for n in view), 'Guest name changed after update'
+          rotate(1)
+          screen('16-updated-landscape',('ваш ход',),True)
+          rotate(0)
+          screen('17-updated-portrait',('ваш ход',))
+          assert before==Counter(map(label,hand(8)))
+          healthy()
+          print('PASS Android 15 in-place -r upgrade 7009 -> 7010 preserved UID, guest, turn and eight specific cards through rotation. Same disposable test signer only.')
           PY
 
-      - name: Play a fresh offline game on Android 15
+      - name: Start on 0.7.9, upgrade without uninstall and resume on 0.7.10
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           api-level: 35
@@ -332,7 +360,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: iron-joker-parallel-0710-offline-api35
+          name: iron-joker-direct-0710-migration-api35
           path: ${{ runner.temp }}/screenshots/*.png
           retention-days: 3
           compression-level: 0
