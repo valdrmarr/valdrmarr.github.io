@@ -83,15 +83,10 @@ jobs:
               return adb('shell', *args).decode('utf-8', 'replace').strip()
           def offline():
               assert shell('settings','get','global','airplane_mode_on') == '1'
-              # AVD keeps stale routes for inactive networks in secondary
-              # routing tables. Check Android's active default network instead.
-              state=shell('dumpsys','connectivity')
-              active=[line.strip() for line in state.splitlines() if 'active default network:' in line.lower()]
-              if active:
-                  assert all(re.search(r':\s*(?:none|null|-1)\s*$',v,re.I) for v in active), active
-              else:
-                  assert not re.search(r'^default (?:via|dev) ',shell('ip','route','show'),re.M)
-              assert shell('settings','get','global','http_proxy')=='127.0.0.1:9'
+              # The emulator exposes a virtual Ethernet connection even
+              # in airplane mode. Assert that the test app has no egress.
+              for tool in ('iptables','ip6tables'):
+                  assert shell(tool,'-w','-C','OUTPUT',*deny)==''
           def capture(name):
               data = adb('exec-out','screencap','-p')
               assert data.startswith(b'\x89PNG\r\n\x1a\n') and len(data)>4000
@@ -186,7 +181,18 @@ jobs:
           assert '1' in (shell('getprop','ro.kernel.qemu'),shell('getprop','ro.boot.qemu'))
           assert not shell('pm','list','packages',pkg), 'Requires an empty disposable emulator'
           sys.excepthook=failure
-          shell('settings','put','global','http_proxy','127.0.0.1:9')
+          # Only the disposable API 35 AVD is touched. Install the exact test
+          # package, block its UID before launch, leave ADB and the runner alone.
+          adb('root')
+          adb('wait-for-device')
+          assert shell('id','-u')=='0'
+          assert b'Success' in adb('install',temp/'offline-only.apk',timeout=150)
+          uid=re.search(r'uid:(\d+)',shell('pm','list','packages','-U',pkg))[1]
+          assert int(uid) >= 10000
+          deny=['-m','owner','--uid-owner',uid,'-j','REJECT']
+          for tool in ('iptables','ip6tables'):
+              shell(tool,'-w','-I','OUTPUT','1',*deny)
+          print('Network disabled for the clean test installation',flush=True)
           shell('svc','wifi','disable')
           shell('svc','data','disable')
           shell('cmd','connectivity','airplane-mode','enable')
@@ -201,7 +207,6 @@ jobs:
           shell('wm','density','280')
           shell('settings','put','system','accelerometer_rotation','0')
           rotate(0)
-          assert b'Success' in adb('install',temp/'offline-only.apk',timeout=150)
           assert re.search(r'\bversionCode=7010\b',shell('dumpsys','package',pkg))
           offline()
           shell('logcat','-c')
