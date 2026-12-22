@@ -158,6 +158,16 @@ jobs:
                           if l-3<=px<=right+3 and t-3<=py<=bottom+3: return False
                       return True
                   free=[pt for pt in candidates if exposed(*pt)]
+                  # In 0.7.9 a single fan of cards is drawn left to right.
+                  # Overlap with an earlier card behind this card is expected.
+                  # Tap halfway across its visible strip at mid-height.
+                  if not free:
+                      rects=sorted(map(bounds,hand))
+                      assert max(v[1] for v in rects)-min(v[1] for v in rects)<40
+                      next_x=min([box[0] for box in rects if box[0]>x]+[r])
+                      edge=min(next_x,r)
+                      assert edge-x>=32, ('No visible strip',label(n),rects)
+                      free=[((x+edge)//2,(y+b)//2)]
                   assert free, ('No exposed point',label(n),[bounds(q) for q in hand])
                   px,py=free[0]
                   print('Play',label(n),bounds(n),'tap',px,py,flush=True)
