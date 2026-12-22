@@ -46,6 +46,13 @@ uniform float angle, stepAngle;
 uniform vec3 heroPos;
 uniform vec3 shades[6];
 out vec4 outColor;
+// Keep the shadow plane in the canvas compositor's alpha format. A fully
+// transparent sample must carry no light on a premultiplied WebGL surface.
+// The fan keeps its existing straight-alpha context and output.
+vec4 floorColor(vec3 rgb,float opacity){
+ float a=clamp(opacity,0.,1.);
+ return vec4(fan?rgb:rgb*a,a);
+}
 float grain(vec2 a){
  vec3 s=fract(a.xyx*vec3(.1031,.1030,.0973));
  s+=dot(s,s.yzx+33.33);
@@ -119,7 +126,7 @@ void main(){
      float spark=foil*(.22*exp(-abs(band)*.035)+.49*exp(-abs(band)*.208))*fade.x*fade.y;
      float a=dark+spark*(1.-dark);
      vec3 rgb=mix(vec3(.008,.010,.005),vec3(1.,.945,.707),spark*(1.-dark)/max(.0001,a));
-     outColor=vec4(rgb,a);
+     outColor=floorColor(rgb,a);
      return;
    }
    if(trick){
@@ -132,8 +139,8 @@ void main(){
      dark=(.18+.31*face)*exp(-dot(spot,spot));
      vec2 delta=(p.xy-heroPos.xy)/vec2(97.,121.);
      float light=(.049+.051*face)*exp(-dot(delta,delta));
-     float fade=1.-smoothstep(160.,191.,abs(p.y));
-     outColor=vec4(vec3(.98,.108,.024)*light/(light+dark+.0001),(dark+light)*fade);
+     vec2 fade=1.-smoothstep(vec2(176.,160.),vec2(211.,191.),abs(p.xy));
+     outColor=floorColor(vec3(.98,.108,.024)*light/(light+dark+.0001),(dark+light)*fade.x*fade.y);
      return;
    }
    if(fan){
@@ -155,7 +162,7 @@ void main(){
      dark+=.41*exp(-dot(foot,foot));
    }
    vec2 fade=1.-smoothstep(vec2(144.,135.),vec2(211.,190.),abs(p.xy));
-   outColor=vec4(fan?vec3(.055,.001,.012):vec3(.205,.092,.03),min(.96,dark)*fade.x*(1.-smoothstep(p.y<0.?165.:135.,191.,abs(p.y))));
+   outColor=floorColor(fan?vec3(.055,.001,.012):vec3(.205,.092,.03),min(.96,dark)*fade.x*(1.-smoothstep(p.y<0.?165.:135.,191.,abs(p.y))));
    return;
  }
  float sh=trick?0.:shade(ndl);
@@ -783,7 +790,7 @@ function mount(host,theme){
   const width=host.getBoundingClientRect().width*(window.devicePixelRatio||1);
   const scale=Math.min(2.5,Math.max(1.25,Math.round(width/212)*.5));
   canvas.width=424*scale;canvas.height=384*scale;
-  gl=canvas.getContext('webgl2',{alpha:true,antialias:true,depth:true,premultipliedAlpha:false,powerPreference:'low-power'});
+  gl=canvas.getContext('webgl2',{alpha:true,antialias:true,depth:true,premultipliedAlpha:theme!=='fan',powerPreference:'low-power'});
   if(!gl){standby();return}
   scene=await pipeline(gl,theme,Object.fromEntries(rows),scale/2,()=>closed);
   if(closed||!scene){if(!closed)standby();return}

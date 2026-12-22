@@ -74,8 +74,8 @@
   justify-self: end;
   font: 400 1.45rem/1 var(--ui);
   color: var(--gold-light);
-  width: 40px;
-  min-height: 37px;
+  width: 44px;
+  min-height: 44px;
 }
 #reactions-menu .rx-phrase {
   grid-column: span 3;
@@ -151,7 +151,8 @@
   html[data-motion="full"] .premium-crown:not([hidden]) { animation: rx-crown .36s ease-out; }
 }
 @keyframes rx-in {
-  from { opacity: 0; transform: translateY(4px) scale(.97); }
+  /* Keep the close button visible and stationary from the first frame. */
+  from { opacity: .76; }
 }
 @keyframes rx-pop {
   0% { opacity: 0; transform: scale(.72); }

@@ -33,6 +33,11 @@
     padding: 0;
     height: auto;
   }
+  /* The header is a sibling of the isolated felt. Its ellipsis must not
+     intercept the reaction close button in a short landscape viewport. */
+  @media (max-width: 800px) and (max-height: 480px) {
+    body[data-screen="game"] main:has(#reactions-menu:not([hidden])) > .top { visibility: hidden; }
+  }
   /* The intro is a single skip target above the entire felt. */
   body[data-screen="game"] main:has(#set-intro:not([hidden])) > .top { visibility: hidden; }
   body[data-screen="game"] .top .brand { display: none; }

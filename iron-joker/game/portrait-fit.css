@@ -52,8 +52,8 @@
   --portrait-base: min(clamp(60px, 9.2vw, 122px), 15 * var(--h));
 }
 #game .avatar { flex: none; }
-/* Keep touch targets usable even on short screens. */
-#game .avatar .portrait-action { inset: min(-2px, calc((var(--avatar) - 44px) * .5)); }
+/* Include the avatar border when extending the target to at least 44px. */
+#game .avatar .portrait-action { inset: min(-2px, calc((var(--avatar) - 48px) * .5)); }
 #game .identity { --crown-room: calc(.37 * var(--avatar)); }
 #game .seat[data-seat="2"] .identity {
   top: calc(var(--crown-room) + 6px);
@@ -90,7 +90,7 @@
     top: max(2.5%, var(--crown-room) + 5px);
   }
   #game .seat[data-seat="2"] .dealer-chip { left: calc(50% + var(--avatar) * .3); right: auto; top: 0; }
-  #game .seat[data-seat="2"] .back-fan { top: calc(var(--avatar) * .31); margin-left: 5px; }
+  #game .seat[data-seat="2"] .back-fan { top: calc(var(--avatar) * .31); margin-left: 9px; }
   /* Reserve the strip under the north player's name for the joker order.
      Keep the fan geometry for the next card flight. */
   #game #seats:has(.seat[data-seat="2"] .joker-call:not([hidden]))
@@ -118,6 +118,18 @@
   #game .table-tools #sheet-open { padding-inline: 6px; gap: 4px; }
   #game #decision[data-panel] { top: 49%; }
   #game #seats, #game .table-stamp { --trick-aim: 49cqh; }
+  /* The hand, local identity and tools need the same height limit even on
+     wider phones where a card sized from vw would reach the joker panel. */
+  #game #seats, #game .table-tools, #game .hand, #game #decision[data-panel] {
+    --hand-card: min(var(--hand-width), 13 * var(--h, 1cqh));
+  }
+  @container card-table (max-width: 370px) {
+    #game .seat[data-seat="2"] .order-stats {
+      flex-direction: column;
+      align-items: center;
+      gap: 0;
+    }
+  }
   @container card-table (max-height: 665px) {
     #game #seats {
       --portrait-base: min(21.4vw, 12 * var(--h));
@@ -142,9 +154,6 @@
       --side-inset: max(17%, 53px);
       --side-top: 66px;
     }
-    #game #seats, #game .table-tools, #game .hand, #game #decision[data-panel] {
-      --hand-card: min(var(--hand-width), 13 * var(--h, 1cqh));
-    }
     #game .seat:is([data-seat="1"],[data-seat="3"]) .order-stats {
       flex-direction: row; gap: 4px; font-size: .63rem;
     }
@@ -164,7 +173,13 @@
     #game #seats { --side-top: 54px; --portrait-base: min(20vw, 10.8 * var(--h)); }
     #game .seat[data-seat="2"] .identity { top: 10px; }
     #game .seat[data-seat="1"] .identity:has(.premium-crown:not([hidden])) { top: 59px; }
-    #game #decision[data-panel] { --rim: 6px; --step: 28px; top: 49.5%; }
+    /* Leave room under the new second line for a played card. The local
+       stats fit beside the avatar here, freeing space for the controls. */
+    #game #seats, #game .table-stamp { --trick-clearance: 14px; }
+    #game .seat[data-seat="0"] .order-stats { flex-direction: row; gap: 4px; }
+    #game #decision[data-panel] { --rim: 5px; --step: 28px; top: 47.5%; }
+    #game .seat[data-seat="2"] .identity:has(.premium-crown:not([hidden])) { top: calc(var(--crown-room) + 10px); }
+    #game .avatar .premium-crown::before { top: -11px; }
     #game .seat .plaque strong { font-size: .91rem; }
     #game .seat .plaque small { line-height: 1.08; }
   }
@@ -220,10 +235,11 @@
   #game .seat:is([data-seat="0"],[data-seat="1"]) .plaque strong { max-width: 14.7vw; }
   #game #decision[data-panel] {
     top: 51.5%; --step: clamp(28px,10.1cqh,54px);
-    max-height: 40cqh; width: min(52%,475px);
+    /* Keep both rows of bids inside the panel on very short tables. */
+    max-height: max(92px, 40cqh); width: min(52%,475px);
   }
   #game #seats:has([data-seat="2"] .premium-crown:not([hidden])) ~ #decision[data-panel] {
-    top: 54.7%; max-height: 35.8cqh; --step: clamp(28px,9.1cqh,50px); --rim: 6px;
+    top: 54.7%; max-height: max(92px, 35.8cqh); --step: clamp(28px,9.1cqh,50px); --rim: 6px;
   }
   #game #seats .seat[data-seat="0"] .joker-call { left: calc(50% + .63 * var(--avatar)); }
   #game #seats .seat[data-seat="2"] .joker-call { max-width: 13vw; }
@@ -239,7 +255,7 @@
     #game #seats { --portrait-base: min(11.7vw, 22 * var(--h)); }
     #game .seat .plaque strong { font-size: .91rem; }
     #game .seat .order-stats { font-size: .61rem; }
-    #game #seats { --flank-top: 51px; --trump-clearance: 48px; }
+    #game #seats { --flank-top: 58px; --trump-clearance: 56px; }
     #game .seat[data-seat="0"] .order-stats { display: flex; flex-direction: row; font-size: .61rem; }
     #game .seat[data-seat="2"] .back-fan { display: none; }
     #game .table-tools { flex-direction: row; bottom: 4px; width: auto; gap: 3px; }
@@ -249,5 +265,34 @@
     #game #decision[data-panel="bid"] .decision-head { min-height: 15px; }
     #game #decision[data-panel="bid"] .bid-script { height: 18px; }
     #game #decision[data-panel="bid"] #actions { margin-top: 2px; }
+  }
+}
+
+/* Keep the hand clear of the local seat and score controls on the full table.
+   The seat centre is 9% from the edge. Reserve the outer lanes for the controls. */
+@media (min-width: 761px) {
+  @media not all and (min-aspect-ratio: 6/5) and (max-height: 900px) {
+    #game .hand { --hand-space: min(calc(var(--usable-width) * .62), 840px); }
+    #game .seat[data-seat="0"] .plaque strong { max-width: min(13vw, 164px); }
+    #game #decision[data-panel] { max-width: 54%; }
+    /* Anchor fans to portraits so a longer name or an extra bid line
+       cannot push cards into the decision panel. Leave space for the dealer. */
+    #game .seat:is([data-seat="1"],[data-seat="3"]) .back-fan {
+      top: calc(.5 * var(--avatar) - .73 * var(--card-width));
+    }
+    #game .seat[data-seat="1"] .back-fan { left: calc(50% + .5 * var(--avatar) + 11px); }
+    #game .seat[data-seat="3"] .back-fan { right: calc(50% + .5 * var(--avatar) + 11px); }
+    #game .seat[data-seat="2"] .back-fan { margin-left: calc(.5 * var(--card-width) + 3px); }
+  }
+}
+
+/* Use full-height controls wherever the felt leaves space above the hand. */
+@container card-table (min-height: 630px) {
+  #game .table-tools button { min-width: 44px; min-height: 44px; }
+  #game #decision[data-panel="joker"] #actions .undo { min-height: 44px; }
+}
+@media (orientation: landscape) and (min-aspect-ratio: 6/5) and (max-height: 900px) {
+  @container card-table (min-height: 320px) {
+    #game .table-tools button { min-height: 44px; }
   }
 }

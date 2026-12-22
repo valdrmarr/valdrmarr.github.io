@@ -2,7 +2,7 @@
 body[data-screen="game"] #sound-toggle,
 body[data-screen="game"] #rules-open span { display: none; }
 body[data-screen="game"] #rules-open {
-  min-width: 42px; min-height: 40px; justify-content: center;
+  min-width: 44px; min-height: 44px; justify-content: center;
   color: #f0dfb8;
 }
 body[data-screen="game"] #rules-open svg { width: 24px; height: 24px; }
@@ -30,6 +30,7 @@ body[data-screen="game"] #rules-open svg { width: 24px; height: 24px; }
   border-bottom: 1px solid var(--line);
 }
 #rules-title { flex: 1; font-size: clamp(1.36rem, 6vw, 1.8rem); outline: none; }
+body[data-screen="game"] dialog .close { min-width: 44px; min-height: 44px; }
 #rules .close { width: 40px; height: 40px; background: transparent; }
 #menu-online {
   color: var(--gold-light); font-size: .79rem; line-height: 1.4; margin-bottom: 10px;
