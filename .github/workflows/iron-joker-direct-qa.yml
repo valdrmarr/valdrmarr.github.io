@@ -147,10 +147,16 @@ jobs:
           def tap(text, edit=False, scroll=False):
               for attempt in range(5):
                   choices=controls(app_nodes(),text,edit)
+                  if scroll and text in ('Авто','Горизонтально','Вертикально'):
+                      # WebView reports even 3px slivers clipped by the scroll
+                      # pane. Scroll past the header and bottom navigation first.
+                      bottom=603 if scroll=='top' else 1450
+                      choices=[n for n in choices if bounds(n)[1]>=105 and
+                               bounds(n)[3]<=bottom and bounds(n)[3]-bounds(n)[1]>=45]
                   if choices:
                       press(choices[0])
                       return
-                  if scroll=='top' and attempt:
+                  if scroll=='top':
                       shell('input','swipe',1190,205,1190,530,250)
                   elif scroll and attempt:
                       shell('input','swipe',385,1110,385,470,450)
