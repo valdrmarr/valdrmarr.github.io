@@ -48,9 +48,12 @@
    measured portrait. All percentages below are inside the safe area. */
 #game #seats {
   --h: var(--felt-unit, 1cqh);
-  --avatar: min(clamp(60px, 9.2vw, 122px), 15 * var(--h));
+  --avatar: calc(var(--portrait-base) * .75);
+  --portrait-base: min(clamp(60px, 9.2vw, 122px), 15 * var(--h));
 }
 #game .avatar { flex: none; }
+/* Keep touch targets usable even on short screens. */
+#game .avatar .portrait-action { inset: min(-2px, calc((var(--avatar) - 44px) * .5)); }
 #game .identity { --crown-room: calc(.37 * var(--avatar)); }
 #game .seat[data-seat="2"] .identity {
   top: calc(var(--crown-room) + 6px);
@@ -69,7 +72,7 @@
    additional line of stats doesn't move a face or a deal destination. */
 @media (orientation: portrait) and (max-width: 760px) {
   #game #seats {
-    --avatar: min(clamp(48px, 21.4vw, 113px), 13 * var(--h));
+    --portrait-base: min(clamp(48px, 21.4vw, 113px), 13 * var(--h));
     --side-top: max(82px, 13.2 * var(--h));
     --side-inset: max(15%, var(--avatar) * .5 + 11px);
   }
@@ -80,8 +83,11 @@
     transform: translateX(-50%);
   }
   #game .seat[data-seat="2"] .identity {
-    top: max(4.8%, var(--crown-room) + 5px);
+    top: max(11px, 2.5%);
     flex-direction: column;
+  }
+  #game .seat[data-seat="2"] .identity:has(.premium-crown:not([hidden])) {
+    top: max(2.5%, var(--crown-room) + 5px);
   }
   #game .seat[data-seat="2"] .dealer-chip { left: calc(50% + var(--avatar) * .3); right: auto; top: 0; }
   #game .seat[data-seat="2"] .back-fan { top: calc(var(--avatar) * .31); margin-left: 5px; }
@@ -89,7 +95,7 @@
      Keep the fan geometry for the next card flight. */
   #game #seats:has(.seat[data-seat="2"] .joker-call:not([hidden]))
     .seat:is([data-seat="1"],[data-seat="3"]) .back-fan { visibility: hidden; }
-  #game .seat:is([data-seat="1"],[data-seat="3"]) .back-fan { top: calc(var(--avatar) * .82); }
+  #game .seat:is([data-seat="1"],[data-seat="3"]) .back-fan { top: calc(var(--avatar) * .5 - var(--card-width) * .73); }
   #game .seat[data-seat="1"] .back-fan { left: calc(50% + var(--avatar) * .5 + 10px); margin: 0; }
   #game .seat[data-seat="3"] .back-fan { right: calc(50% + var(--avatar) * .5 + 10px); margin: 0; }
   #game .seat:is([data-seat="1"],[data-seat="3"]) .plaque strong { max-width: 26vw; }
@@ -114,11 +120,10 @@
   #game #seats, #game .table-stamp { --trick-aim: 49cqh; }
   @container card-table (max-height: 665px) {
     #game #seats {
-      --avatar: min(21.4vw, 12 * var(--h));
+      --portrait-base: min(21.4vw, 12 * var(--h));
       --side-top: max(69px, 12.7 * var(--h));
     }
     #game .identity { --crown-room: calc(.30 * var(--avatar)); }
-    #game .seat[data-seat="2"] .identity { top: calc(var(--crown-room) + 5px); }
     #game .seat[data-seat="0"] .identity { bottom: calc(2% + var(--hand-card)*1.6 + 9px); }
     #game #decision[data-panel] { top: 48%; --rim: 9px; --step: clamp(31px,6.2cqh,40px); }
     #game #decision[data-panel="bid"] .decision-head {
@@ -133,7 +138,7 @@
   }
   @container card-table (max-height: 565px) {
     #game #seats {
-      --avatar: min(21.4vw, 11.6 * var(--h));
+      --portrait-base: min(21.4vw, 11.6 * var(--h));
       --side-inset: max(17%, 53px);
       --side-top: 66px;
     }
@@ -156,13 +161,12 @@
     #game .table-tools #sheet-open { padding-inline: 4px; }
   }
   @container card-table (max-height: 461px) {
-    #game #seats { --side-top: 54px; --avatar: min(20vw, 10.8 * var(--h)); }
-    #game .seat[data-seat="2"] .identity { top: 17px; }
+    #game #seats { --side-top: 54px; --portrait-base: min(20vw, 10.8 * var(--h)); }
+    #game .seat[data-seat="2"] .identity { top: 10px; }
     #game .seat[data-seat="1"] .identity:has(.premium-crown:not([hidden])) { top: 59px; }
     #game #decision[data-panel] { --rim: 6px; --step: 28px; top: 49.5%; }
     #game .seat .plaque strong { font-size: .91rem; }
     #game .seat .plaque small { line-height: 1.08; }
-    #game .seat:is([data-seat="1"],[data-seat="3"]) .back-fan { top: calc(var(--avatar) * .82); }
   }
 }
 
@@ -176,11 +180,13 @@
     --face: min(var(--face-width), calc(17.9 * var(--u)));
   }
   #game #seats {
-    --avatar: min(clamp(43px, 11.7vw, 135px), 27.4 * var(--h));
-    --west: 8.35%;
-    --east: 90.1%;
-    --north: 32.8%;
-    --top-gap: max(10px, 2.8 * var(--h));
+    --portrait-base: min(clamp(43px, 11.7vw, 135px), 27.4 * var(--h));
+    --west: 8.6%;
+    --east: calc(100% - var(--west));
+    --north: 37.5%;
+    --top-gap: max(10px, 3 * var(--h));
+    --flank-top: max(61px, 17.5 * var(--h));
+    --trump-clearance: 58px;
   }
   #game .identity { --crown-room: calc(.29 * var(--avatar)); }
   #game .seat[data-seat="0"] .identity {
@@ -188,26 +194,26 @@
   }
   #game .seat[data-seat="1"] .identity,
   #game .seat[data-seat="3"] .identity {
-    top: var(--top-gap); transform: translateX(-50%);
+    top: var(--flank-top); transform: translateX(-50%);
   }
   #game .seat[data-seat="1"] .identity { left: var(--west); }
-  #game .seat[data-seat="3"] .identity { left: var(--east); top: max(56px, 21%); }
+  #game .seat[data-seat="3"] .identity { left: var(--east); }
   #game .seat[data-seat="2"] .identity {
     left: calc(var(--north) - var(--avatar) * .5);
     top: var(--top-gap); transform: none;
   }
-  #game .seat[data-seat="2"] .identity:has(.premium-crown:not([hidden])),
-  #game .seat[data-seat="1"] .identity:has(.premium-crown:not([hidden])) {
+  #game .seat[data-seat="2"] .identity:has(.premium-crown:not([hidden])) {
     top: calc(var(--crown-room) + 5px);
   }
-  #game .seat[data-seat="3"] .identity:has(.premium-crown:not([hidden])) {
-    top: max(calc(57px + var(--crown-room)), 21%);
+  /* Keep the same baseline on both sides when a crown needs space below trump. */
+  #game #seats:has(.seat[data-seat="3"] .premium-crown:not([hidden])) {
+    --flank-top: max(calc(var(--trump-clearance) + .29 * var(--avatar)), 17.5 * var(--h));
   }
   #game .seat[data-seat="2"] .plaque { min-width: 0; max-width: min(16vw, 183px); }
   #game .seat[data-seat="2"] .plaque strong { max-width: 100%; }
   #game .seat[data-seat="2"] .dealer-chip { left: calc(.82 * var(--avatar)); top: 0; }
-  #game .seat[data-seat="2"] .back-fan { margin-left: 14px; top: 25%; }
-  #game [data-deck] { left: 65%; top: 16%; }
+  #game .seat[data-seat="2"] .back-fan { margin-left: 9px; top: 25%; }
+  #game [data-deck] { left: 68%; top: 14%; }
   #game .seat[data-seat="1"] .back-fan { left: calc(50% + .56 * var(--avatar)); margin-left: 4px; }
   #game .seat[data-seat="3"] .back-fan { right: calc(50% + .56 * var(--avatar)); margin-right: 4px; }
   #game .seat:is([data-seat="1"],[data-seat="3"]) .back-fan { top: calc(.36 * var(--avatar)); }
@@ -222,7 +228,7 @@
   #game #seats .seat[data-seat="0"] .joker-call { left: calc(50% + .63 * var(--avatar)); }
   #game #seats .seat[data-seat="2"] .joker-call { max-width: 13vw; }
   @container card-table (max-height: 351px) {
-    #game #seats { --avatar: min(11.7vw, 25.7 * var(--h)); }
+    #game #seats { --portrait-base: min(11.7vw, 25.7 * var(--h)); }
     #game .identity { --crown-room: calc(.28 * var(--avatar)); }
     #game .seat .plaque { margin-top: 3px; }
     #game .seat .plaque small { margin-top: 1px; }
@@ -230,11 +236,10 @@
     #game #decision[data-panel="bid"] { --rim: 6px; }
   }
   @container card-table (max-height: 295px) {
-    #game #seats { --avatar: min(11.7vw, 22 * var(--h)); }
+    #game #seats { --portrait-base: min(11.7vw, 22 * var(--h)); }
     #game .seat .plaque strong { font-size: .91rem; }
     #game .seat .order-stats { font-size: .61rem; }
-    #game .seat[data-seat="3"] .identity { top: 47px; }
-    #game .seat[data-seat="3"] .identity:has(.premium-crown:not([hidden])) { top: calc(48px + var(--crown-room)); }
+    #game #seats { --flank-top: 51px; --trump-clearance: 48px; }
     #game .seat[data-seat="0"] .order-stats { display: flex; flex-direction: row; font-size: .61rem; }
     #game .seat[data-seat="2"] .back-fan { display: none; }
     #game .table-tools { flex-direction: row; bottom: 4px; width: auto; gap: 3px; }
