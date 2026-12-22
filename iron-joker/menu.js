@@ -211,7 +211,7 @@ function updateRail(){
  }
 }
 function toast(text){$('toast').textContent=text;$('toast').className='on';clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').className='',2600)}
-function setOrient(){game.className=state.orient==='auto'?'':state.orient}
+function setOrient(){game.className=window.ClubScreen?.followViewport||state.orient==='auto'?'':state.orient}
 function hideModal(){modal='';box.hidden=true;box.innerHTML='';app.inert=rail.inert=false}
 
 const peak='<img class="peak" alt="" src="/iron-joker/mountain.svg">';
@@ -450,6 +450,7 @@ function render(){
  audioParking.append(speaker,mixer);
  paint();
  $('soundSlot')?.replaceWith(speaker);
+ if(view==='settings')window.ClubScreen?.paint();
  if($('mixerSlot')){ $('mixerSlot').replaceWith(mixer);ClubMusic.tell(ClubMusic.message) }
  volumeStyle();
 }
@@ -577,7 +578,9 @@ function options(){
  '<h2>Карты</h2>'+deckButton()+
  toggle('hints','Подсвечивать доступные карты')+toggle('reduced','Сократить анимации')+
  '</section><section><h2>Экран</h2>'+segments('orient',['Авто','Горизонтально','Вертикально'],orientations.indexOf(state.orient))+
- info('«Авто» следует повороту устройства. За столом поворот экрана зависит от браузера.')+
+ info('«Авто» следует повороту устройства.')+
+ '<p class="hint orientation-note" role="status" hidden></p>'+
+ '<button type="button" class="plainbtn wide orientation-full" hidden>Открыть на весь экран</button>'+
  '<h2>Язык</h2>'+settingsLanguages()+info('Сейчас доступна русская версия.')+
  one('Настроить партию',settingsLine(),'settings','setup')+one('Об игре','Горный клуб','book','about')+'</section></div>']
 }
@@ -650,7 +653,7 @@ function actions(a,k){
     state[k]=!state[k];save();refresh();if(k==='vibe'&&state.vibe)navigator.vibrate?.(25)
    }
    break;
-  case 'orient':state.orient=orientations[+k];save();refresh();break;
+  case 'orient':state.orient=orientations[+k];window.ClubScreen?.choose(state.orient,false);save();refresh();break;
   case 'musicList':musicPicker();break;
   case 'track':pickTrack(k);break;
   case 'themes':themePicker();break;

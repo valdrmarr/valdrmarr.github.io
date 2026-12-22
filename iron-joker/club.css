@@ -664,3 +664,7 @@ body{font-weight:550}
 @container(max-aspect-ratio:1/1){.newMatch{top:73cqh;font-size:clamp(14px,4cqw,20px);min-height:44px}}
 @container(max-height:350px) and (min-aspect-ratio:1/1){.newMatch{top:70.4cqh;padding:.19em 1em}}
 @container(max-height:298px){.newMatch{display:none}}
+.settings [data-a^="orient:"],.settings .orientation-full{min-height:44px}
+
+:fullscreen #game.landscape{height:100dvh}
+:-webkit-full-screen #game.landscape{height:100dvh}
