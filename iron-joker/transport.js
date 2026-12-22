@@ -14,7 +14,7 @@ window.ClubTransport=(()=>{
     if(metrics.length===120)metrics.shift();
     metrics.push({op,ok,ms:Math.max(0,Date.now()-start),route});
   }
-  async function post(code,payload,{signal,timeout=5500,hedge=900,keepalive=false}={}){
+  async function post(code,payload,{signal,timeout=5500,hedge=900,keepalive=false,retryReaction}={}){
     const el=document.querySelector('script[data-tables][data-relay]');
     const direct=el?.dataset.tables;
     const relay=el?.dataset.relay==="same-origin"?location.origin:el?.dataset.relay;
@@ -62,14 +62,15 @@ window.ClubTransport=(()=>{
           if(!response.ok||data.error){
             const status=data.status||response.status;
             const err=Object.assign(new Error(data.error||"Стол временно недоступен."),{status,confirmed:!!data.error});
-            if(!retryable.has(status))return complete(null,err,index);
+            if(op==="react" || !retryable.has(status))return complete(null,err,index);
             throw err;
           }
           complete(data,null,index);
         }catch(error){
           if(done)return;
           lastError=error.status?error:failure();
-          if(++failed===2 || navigator.onLine===false)return complete(null,lastError,index);
+          if(++failed===2 || navigator.onLine===false || (op==="react" && !retryReaction?.()))
+            return complete(null,lastError,index);
           next();
         }
       }
@@ -78,9 +79,11 @@ window.ClubTransport=(()=>{
       // For a move, send a second request only after a failure, using its
       // original command ID and game revision.
       if(safeRace.has(op))backup=setTimeout(next,Math.min(hedge,timeout*.45));
-      else backup=setTimeout(()=>{
+      // A WS replay has only one HTTPS attempt. HTTP-only reactions get
+      // 1400 ms on the first route and the remaining 1500 ms on the other.
+      else if(op!=="react" || retryReaction) backup=setTimeout(()=>{
         if(!done&&!second)live[0].abort();
-      },Math.min(timeout*.5,1900));
+      },op==="react"?1400:Math.min(timeout*.5,1900));
       attempt(preferred);
     });
   }
