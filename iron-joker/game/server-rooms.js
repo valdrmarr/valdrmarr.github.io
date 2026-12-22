@@ -16,6 +16,9 @@ window.TableRooms = ((legacy) => {
   const ttl = 86400000;
   // Leave 800 ms for jitter before the server's 4 s replay window closes.
   const reactionSyncMs = 3200;
+  // An upgrade can take several seconds on a mobile link. The game keeps
+  // polling HTTPS every 880 ms during play, independently of this deadline.
+  const upgradeDeadline = 10000;
   const listeners = new Set(), reactions = new Set(), reactionErrors = new Set();
   const idle = {room:null, view:null, status:"idle", pending:false, error:"", previousSheet:null};
   let latest = idle, active = null, oldActive = false;
@@ -332,7 +335,11 @@ window.TableRooms = ((legacy) => {
   function detach(s) {
     const socket = s.ws;
     s.ws = null;
+    s.wsReady = false;
     clearTimeout(s.handshake);
+    clearTimeout(s.retryTimer);
+    s.retryTimer = null;
+    s.retryAt = 0;
     for (const waiter of s.waiters.values()) waiter.reject(networkError());
     s.waiters.clear();
     try { socket?.close(); } catch {}
@@ -364,31 +371,62 @@ window.TableRooms = ((legacy) => {
     const interval = s.ws?.readyState === 1 ? quiet : document.hidden ? 6000 : latest.room?.started ? 880 : 1400;
     s.timer = setTimeout(() => sync(s), delay ?? interval);
   }
+  // A slow or failed HTTPS poll must not gate a return to push delivery.
+  // Keep a single retry per session and spread simultaneous mobile retries.
+  function retrySocket(s, reason) {
+    if (active !== s || s.paused || s.ws || s.retryTimer != null) return;
+    s.wsStats.lastFailure = reason;
+    if (reason === "upgrade-timeout") ++s.wsStats.upgradeTimeouts;
+    if (reason === "reply-timeout") ++s.wsStats.replyTimeouts;
+    const ceiling = Math.min(30000, 1000 * 2 ** Math.min(5, s.wsFailures++));
+    const wait = reason === "constructor" ? 30000 : Math.round(ceiling * (.6 + .4 * Math.random()));
+    s.retryAt = Date.now() + wait;
+    s.retryTimer = setTimeout(() => {
+      s.retryTimer = null;
+      s.retryAt = 0;
+      connect(s);
+    }, wait);
+  }
+  // Local counters only. No URLs, room codes, player data or wire payloads.
+  function socketDiagnostics() {
+    const s = active;
+    if (!s || s.code[0] !== "J") return null;
+    const state = s.paused ? "paused" : s.wsReady ? "online" :
+      s.ws?.readyState === 1 ? "authenticating" : s.ws ? "connecting" :
+      s.retryTimer != null ? "retrying" : "polling";
+    return {...s.wsStats, state, retryInMs:Math.max(0, s.retryAt - Date.now())};
+  }
   function connect(s) {
-    if (s.code[0] !== "J" || active !== s || s.paused || s.ws || typeof WebSocket !== "function" || Date.now() < s.retryAt) return;
+    if (s.code[0] !== "J" || active !== s || s.paused || s.ws || s.retryTimer != null ||
+        typeof WebSocket !== "function" || navigator.onLine === false) return;
     const url = address(s.code);
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+    const started = Date.now();
+    ++s.wsStats.attempts;
     let socket;
     try { socket = new WebSocket(url.href); }
-    catch { s.retryAt = Date.now() + 30000; return; }
+    catch { retrySocket(s, "constructor"); return; }
     s.ws = socket;
     const alive = () => active === s && s.ws === socket;
-    function broken(event) {
+    function broken(event, reason) {
       if (!alive()) return;
       detach(s);
       if (event?.code === 4001) {
         finish(s, "Это место открыто в другой вкладке. Для возврата подключитесь снова.");
         return;
       }
-      s.retryAt = Date.now() + Math.min(60000, 3000 * 2 ** Math.min(5, s.wsFailures++));
+      retrySocket(s, reason || (event?.type === "error" ? "error" : "closed"));
       schedule(s, 100);
     }
-    s.handshake = setTimeout(broken, 5500);
+    s.handshake = setTimeout(() => {
+      if (socket.readyState !== 1) broken(null, "upgrade-timeout");
+    }, upgradeDeadline);
     socket.onclose = broken;
     socket.onerror = broken;
     socket.onopen = () => {
       if (!alive()) return;
       clearTimeout(s.handshake);
+      s.wsStats.lastUpgradeMs = Math.max(0, Date.now() - started);
       // The first message authenticates this socket. HTTP remains usable
       // while the upgrade is in progress.
       sync(s, true);
@@ -456,9 +494,13 @@ window.TableRooms = ((legacy) => {
       }
     }
     if (socket?.readyState === 1) {
+      let timedOut = false;
       try {
         return await new Promise((resolve,reject) => {
-          const timeout = setTimeout(() => settle(reject,networkError()), payload.op==="react" ? 1400 : 1900);
+          const timeout = setTimeout(() => {
+            timedOut = true;
+            settle(reject,networkError());
+          }, payload.op==="react" ? 1400 : 1900);
           function settle(callback, value) {
             clearTimeout(timeout);
             s.waiters.delete(payload.rid);
@@ -481,8 +523,9 @@ window.TableRooms = ((legacy) => {
         }
         if (s.ws === socket) {
           detach(s);
-          s.retryAt = Date.now() + 5000;
+          retrySocket(s, timedOut ? "reply-timeout" : "send");
         }
+        if (payload.op === "sync" && options.signal === s.probe?.signal) s.syncProbeHTTP = true;
       } finally {
         s.waiters.delete(payload.rid);
       }
@@ -506,6 +549,7 @@ window.TableRooms = ((legacy) => {
       s.tailProbe=s.probe;
     } else s.probe?.abort();
     s.syncProbeHTTP=fresh || s.ws?.readyState!==1;
+    const syncingSocket = s.syncProbeHTTP ? null : s.ws;
     const probe=s.probe=new AbortController();
     const full = s.needFull || fresh;
     s.needFull = false;
@@ -524,7 +568,13 @@ window.TableRooms = ((legacy) => {
       }
       receive(s, packet);
       s.failures = 0;
-      if (s.ws?.readyState === 1) s.wsFailures = 0;
+      // Only a valid sync on this socket confirms its subscription. An
+      // HTTPS response racing an upgrade must not clear the retry backoff.
+      if (syncingSocket && s.ws === syncingSocket && !s.syncProbeHTTP && !s.wsReady) {
+        s.wsReady = true;
+        s.wsFailures = 0;
+        ++s.wsStats.subscriptions;
+      }
       connect(s);
       schedule(s);
     } catch (error) {
@@ -536,6 +586,7 @@ window.TableRooms = ((legacy) => {
         // identity only. The seat, authentication and game do not change.
         s.tab=hex(16);detach(s);s.fresh=true;
       }
+      if (!s.fresh && retriable(error)) connect(s);
       emit({status:"reconnecting",error:"Повторяем подключение автоматически."});
       schedule(s, delay);
     } finally {
@@ -581,7 +632,8 @@ window.TableRooms = ((legacy) => {
     if (active || oldActive) throw new Error("Сначала выйдите из текущей комнаты.");
     address(code);
     const s = {code, token, tab:hex(16), pulseAt:Date.now()+5000, host:op === "create", savedAt:0, storageError:"", waiters:new Map(),
-      seq:0, epoch:0, syncRound:0, wsFailures:0, retryAt:0, failures:0, reactionAfter:0, reactionAt:[0,0,0,0]};
+      seq:0, epoch:0, syncRound:0, wsFailures:0, retryAt:0, failures:0, reactionAfter:0, reactionAt:[0,0,0,0],
+      wsStats:{attempts:0, subscriptions:0, upgradeTimeouts:0, replyTimeouts:0, lastUpgradeMs:null, lastFailure:null}};
     active = s;
     emit({...idle, status:"connecting", pending:true});
     const reserve = op === "create" || op === "join";
@@ -832,7 +884,7 @@ window.TableRooms = ((legacy) => {
       wake({type:"ij-network"});
   });
 
-  return Object.freeze({...legacy, on, onReaction, onReactionError, react, inspect, saved, create, join, watch, resume, leave,
+  return Object.freeze({...legacy, on, onReaction, onReactionError, react, inspect, socketDiagnostics, saved, create, join, watch, resume, leave,
     start:() => active ? command("start") : legacy.start(),
     setSeat:seat => active ? command("seat",{seat}) : legacy.setSeat(seat),
     releaseOffline:seat => active ? command("release",{seat}) : legacy.releaseOffline(seat),

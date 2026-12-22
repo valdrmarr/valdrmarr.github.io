@@ -1,3 +1,9 @@
+/* Repainting two blurred avatar glows during a flip competes with the
+   card on mobile GPUs. Switch the glow at once and pulse the ring as a
+   separate layer, keeping the live countdown and urgency colours. */
+@media (any-pointer: coarse) {
+  #game[data-phase="play"] .seat .avatar { transition: none; }
+}
 /* The ring is outside the portrait, under the dealer and premium badges.
    SVG keeps a smooth, round tip at every scale without changing layout. */
 .turn-ring {
@@ -11,7 +17,10 @@
   display: none;
   fill: none;
 }
-.seat.active {
+/* Only the ring, portrait and name consume these variables. Give every
+   seat the same defaults so that changing turn never invalidates the
+   inherited palette of five SVG backs and a played card per player. */
+.seat {
   --turn-light: #98ffe0;
   --turn-glow: #44edbd80;
 }
@@ -65,7 +74,7 @@
 .seat.active .plaque strong { color: var(--turn-light); }
 #game[data-format="pairs"] .seat.active .avatar::after { opacity: 0; }
 @media (prefers-reduced-motion: no-preference) {
-  html[data-motion="full"] .seat.active:not([data-urgency]) .turn-arc {
+  html[data-motion="full"] .seat.active:not([data-urgency]) .turn-ring {
     will-change: opacity; animation: turn-breath 2.4s ease-in-out infinite;
   }
 }

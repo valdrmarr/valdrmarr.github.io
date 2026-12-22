@@ -1,0 +1,77 @@
+/* Nine usable touch targets need at least 396px. Deal onto two staggered
+   rows only if the hand cannot fit. Keep the same buttons in deal order
+   while waiting, playing or holding a card, independent of legality. */
+@media (orientation: portrait) and (max-width: 485px) {
+  @container card-table (max-width: 460px) {
+    #hand:has(> :nth-child(9)) { --hand-columns: 5; --rows: var(--front) minmax(0, 1fr); --size: var(--small); --stagger: 2; }
+  }
+  @container card-table (max-width: 415px) {
+    #hand:has(> :nth-child(8):last-child) { --hand-columns: 4; --rows: var(--front) minmax(0, 1fr); --size: var(--small); }
+  }
+  @container card-table (max-width: 355px) {
+    #hand:has(> :nth-child(7):last-child) { --hand-columns: 4; --rows: var(--front) minmax(0, 1fr); --size: var(--small); --stagger: 2; }
+  }
+  #game:is([data-phase="play"],[data-phase="trick"]) .felt-body:has(#hand > :nth-child(7)):has(> #decision[hidden]) {
+    --extra-lane: clamp(0px, (100cqh - 450px) * .22, 16px);
+  }
+  #game:is([data-phase="play"],[data-phase="trick"]) .felt-body:has(#hand > :nth-child(7)):has(> #decision[hidden]) :is(.table-tools, .seat[data-seat="0"] .identity) {
+    bottom: max(97px, 2% + 1.6 * var(--hand-card) + 10px + var(--extra-lane));
+  }
+  #game:is([data-phase="play"],[data-phase="trick"]) #player-hand:not(:has(+ #decision[data-panel])) {
+    bottom: 0;
+    --lane: max(91px, 1.6 * var(--hand-card) + var(--hand-bottom) + var(--extra-lane, 0px));
+    height: var(--lane);
+  }
+  #game:is([data-phase="play"],[data-phase="trick"]) #player-hand:not(:has(+ #decision[data-panel])) #hand {
+    --across: var(--hand-columns, calc(var(--intervals) + 1));
+    --small: clamp(49px, (var(--lane) - 56px) / 1.46, var(--hand-card));
+    --front: max(45px, (var(--lane) - 10px) - 1.46 * var(--small));
+    --pitch: min(max(46px, var(--size, .78 * var(--hand-card))), (100cqw - var(--hand-card) - 13px) / max(1, var(--across) - 1));
+    display: grid;
+    grid-template-columns: repeat(calc(2 * var(--across)), minmax(0, 1fr));
+    grid-template-rows: var(--rows, auto);
+    place-items: start center;
+    align-content: center;
+    width: calc(var(--across) * var(--pitch));
+    height: var(--lane);
+    padding-bottom: 0;
+  }
+  #game:is([data-phase="play"],[data-phase="trick"]) #player-hand:not(:has(+ #decision[data-panel])) #hand .card {
+    width: var(--size, var(--hand-card));
+    grid-column: auto / span 2;
+    margin-left: 0;
+    margin-top: calc(-1 * var(--drop));
+  }
+  #game:is([data-phase="play"],[data-phase="trick"]) #player-hand:not(:has(+ #decision[data-panel])) #hand
+    .card:is(:nth-child(6):nth-last-child(4), :nth-child(5):nth-last-child(3)) {
+    grid-column-start: var(--stagger, auto);
+  }
+  #hand:has(> :only-child) { --hand-columns: 1; }
+}
+/* In landscape the navigation is beside the hand. Align a single row
+   just to the right of the local player's stats, including at 568 × 260. */
+@media (orientation: landscape) and (min-aspect-ratio: 6/5) and (max-width: 705px) {
+  @container card-table (min-width: 568px) {
+    #game #player-hand {
+      --hand-space: max(408px, 70cqw);
+      --hand-card: min(var(--hand-width), 27 * var(--u), var(--hand-space) - 360px);
+      --hand-bottom: max(calc(-14 * var(--u)), calc(-.6 * var(--hand-card)));
+      --hand-pad: 8px;
+    }
+    #game #hand .card + .card {
+      margin-left: calc(-1 * var(--hand-card) + min(max(45px, var(--hand-card) * .81), (var(--hand-space) - var(--hand-card)) / var(--intervals)));
+    }
+  }
+  @container card-table (min-width: 568px) and (max-height: 315px) {
+    #game #player-hand {
+      --hand-space: max(408px, min(440px, 80cqw - 46px));
+      left: calc(50% + clamp(0px, 337px - 50cqw, 17px));
+    }
+  }
+  @container card-table (min-width: 568px) and (max-height: 295px) {
+    #game #player-hand:has(+ #decision[data-panel]) {
+      --hand-pad: 5px;
+      --hand-card: min(var(--hand-width), 22 * var(--u), var(--hand-space) - 360px);
+    }
+  }
+}

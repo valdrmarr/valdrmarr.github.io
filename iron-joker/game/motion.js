@@ -69,15 +69,24 @@ const TableMotion = (() => {
   // for real intermediate motion once on touch screens before dealing.
   let verifiedClock = null;
   let checkClockAgain = false;
+  const touchTable = globalThis.navigator?.maxTouchPoints > 0 || globalThis.matchMedia?.("(any-pointer:coarse)")?.matches;
+  // Mobile GPUs gain little from a second blurred shadow. Also help
+  // low-spec desktops and machines under load without sniffing the UA.
+  const limited = touchTable || globalThis.navigator?.deviceMemory <= 4 || globalThis.navigator?.hardwareConcurrency <= 4;
+  let compactUntil = 0;
+  let retryAfter = Infinity;
+  let retried = false;
   async function checkAnimationClock(layer, signal) {
-    if (verifiedClock && !checkClockAgain) return;
+    if (verifiedClock && !checkClockAgain && performance.now() < retryAfter) return;
+    if (checkClockAgain) retried = false;
+    retryAfter = Infinity;
     checkClockAgain = false;
     if (!Element.prototype.animate || !window.Animation || !("finished" in Animation.prototype) ||
         typeof window.KeyframeEffect?.prototype.setKeyframes !== "function") {
       verifiedClock = "frames";
       return;
     }
-    if (!navigator.maxTouchPoints && !matchMedia("(any-pointer:coarse)").matches) {
+    if (!touchTable) {
       verifiedClock = "native";
       return;
     }
@@ -86,8 +95,10 @@ const TableMotion = (() => {
     layer.append(probe);
     let effect, frame, timeout;
     try {
+      // The invisible track outlasts the sample deadline. A busy renderer
+      // may deliver its first callback late, even with working animations.
       effect = probe.animate([{transform:"translateX(0px)"}, {transform:"translateX(100px)"}],
-        {duration:300, fill:"both", easing:"linear"});
+        {duration:1200, fill:"both", easing:"linear"});
       effect.finished.catch(() => {});
       await new Promise(resolve => {
         function settle(clock) {
@@ -98,16 +109,30 @@ const TableMotion = (() => {
           resolve();
         }
         function stop() { settle(null); }
-        function sample() {
-          const value = getComputedStyle(probe).transform;
-          const x = value === "none" ? 0 : new DOMMatrix(value).m41;
-          if (x > .1 && x < 99.9) settle("native");
-          else if (effect.playState === "finished") settle("frames");
-          else frame = requestAnimationFrame(sample);
+        let samples = 0;
+        function sample(deadline = false) {
+          if (signal.aborted) return stop();
+          try {
+            const value = getComputedStyle(probe).transform;
+            const x = value === "none" ? 0 : new DOMMatrix(value).m41;
+            if (x > .1 && x < 99.9) return settle("native");
+            // A real snap, even on the first frame, is conclusive.
+            if (x >= 99.9 || effect.playState === "finished") return settle("frames");
+            if (deadline) {
+              // No running frame yet. Don't pin a busy device to the JS
+              // clock for all three replies after a slow human preview.
+              if (!retried) retryAfter = performance.now() +
+                (samples < 2 || effect.pending || !(effect.currentTime > 0) ? 0 : 3000);
+              retried = true;
+              return settle("frames");
+            }
+            samples++;
+            frame = requestAnimationFrame(() => sample());
+          } catch { settle("frames"); }
         }
         signal.addEventListener("abort", stop, {once:true});
-        timeout = setTimeout(() => settle("frames"), 160);
-        frame = requestAnimationFrame(sample);
+        timeout = setTimeout(() => sample(true), 160);
+        frame = requestAnimationFrame(() => sample());
       });
     } catch { verifiedClock = "frames"; }
     finally { effect?.cancel(); probe.remove(); }
@@ -196,17 +221,23 @@ const TableMotion = (() => {
       });
     }
     setKeyframes(keys);
-    const started = startTime ?? performance.now();
+    // A group of flight tracks shares its first paint timestamp, even
+    // if preparing SVG faces took a frame. Standalone effects keep the
+    // time at which they were requested so a late callback can finish.
+    let started = startTime == null ? performance.now() : undefined;
     function draw(now) {
-      const progress = Math.max(0,Math.min(1,(now-started)/options.duration));
+      started ??= Math.max(startTime ?? now, now);
+      render(Math.max(0,Math.min(1,(now-started)/options.duration)));
+    }
+    function render(progress) {
       const t = ease(progress);
       for (const track of tracks) track(t);
       if (progress === 1) { frameEffects.delete(draw); resolve(); }
     }
-    draw(started);
+    render(0);
     frameEffects.add(draw);
     if (!frameRequest) frameRequest = requestAnimationFrame(drawEffects);
-    return {finished, effect:{setKeyframes, getComputedTiming:()=>({endTime:options.duration})}, finish:() => draw(started+options.duration+1), cancel() {
+    return {finished, effect:{setKeyframes, getComputedTiming:()=>({endTime:options.duration})}, finish:() => render(1), cancel() {
       frameEffects.delete(draw); Object.assign(element.style,resting); resolve();
     }};
   }
@@ -219,7 +250,7 @@ const TableMotion = (() => {
     return frameAnimation(element,keys,options,startTime);
   }
 
-  async function finishTogether(effects, signal, onLand, duration) {
+  async function finishTogether(effects, signal, onLand, duration, grace = 600) {
     // A stalled compositor or suspended rAF must not block the next room
     // revision. Only release this visual group. Never reissue a game action.
     let timeout, release;
@@ -235,7 +266,7 @@ const TableMotion = (() => {
         const time = animation.effect?.getComputedTiming?.().endTime;
         return Number.isFinite(time) ? time : 2500;
       }));
-      timeout = setTimeout(() => release(true), Math.ceil(end) + 600);
+      timeout = setTimeout(() => release(true), Math.ceil(end) + grace);
       const timedOut = await Promise.race([completed.then(() => false), interrupted]);
       if (signal.aborted) return;
       if (timedOut) {
@@ -517,7 +548,7 @@ const TableMotion = (() => {
     return {path, easing};
   }
 
-  function flightBody(face, flip, flipAxis) {
+  function flightBody(face, flip, flipAxis, compact) {
     const object = document.createElement("div");
     object.className = "card-flight";
     const planes = document.createElement("div");
@@ -532,19 +563,29 @@ const TableMotion = (() => {
       if (front) back.style.transform = (flipAxis === "x" ? "rotateX(180deg)" : "rotateY(180deg)") + " translateZ(.5px)";
       planes.append(back);
     }
-    const shadow = document.createElement("div");
-    shadow.className = "card-flight-shadow";
-    object.append(shadow, planes);
+    let shadow;
+    if (compact) object.classList.add("compact-flight");
+    else {
+      shadow = document.createElement("div");
+      shadow.className = "card-flight-shadow";
+      object.append(shadow);
+    }
+    object.append(planes);
     return {object, planes, shadow};
   }
 
-  async function fly(layer, from, to, {face, size, origin, flip, flipAxis = "y", via, duration, slam = false, insert = false, onLand, landing, departure, drawSide, drop = false, backs}, signal) {
+  async function fly(layer, from, to, {face, size, origin, flip, flipAxis = "y", via, duration, slam = false, insert = false, onLand, landing, departure, drawSide, drop = false, backs, preview = false}, signal) {
     if (!from || !to || signal.aborted) return;
     const width = Math.max(1, (size?.width ?? face?.offsetWidth) || Math.max(from.w,to.w));
     const height = Math.max(1, (size?.height ?? face?.offsetHeight) || Math.max(from.h,to.h));
     // At most five staggered flights overlap at normal speed. Reuse plain
     // backs within this packet only, never interactive cards or printed faces.
-    const body = backs?.pop() || flightBody(face,flip,flipAxis);
+    const opponent = flip === "play" || flip === "show-then-turn-down";
+    // A cold preview may have to run in JS. Don't delay all replies behind
+    // a separate blurred shadow while the native clock is still unavailable.
+    const compact = (preview && verifiedClock !== "native") ||
+      (opponent && (limited || verifiedClock === "frames" || performance.now() < compactUntil));
+    const body = backs?.pop() || flightBody(face,flip,flipAxis,compact);
     const {object, planes, shadow} = body;
     object.style.width = width + "px";
     object.style.height = height + "px";
@@ -553,7 +594,7 @@ const TableMotion = (() => {
     const pose = p => "translate3d(" + (p.x - origin.left - width / 2) + "px," + (p.y - origin.top - height / 2) + "px,0)" +
       " rotate(" + p.r + "deg) scale(" + p.w / width + "," + p.h / height + ")";
     const trajectory = {pose, via, slam, insert, drawSide, drop, fade:flip === "hide" || !face,
-      opponent:flip === "play" || flip === "show-then-turn-down"};
+      opponent};
     const {path, easing} = travelPath(from, to, trajectory);
     const turn = face && turnPath(flip);
     const horizontalEdge = flipAxis === "x";
@@ -563,7 +604,7 @@ const TableMotion = (() => {
         : "rotateY(" + angle + "deg) rotateX(" + tilt + "deg)")
     }));
     const shadowPath = turn || [[0,0],[slam ? .4 : .5,0],[1,0]];
-    const shade = shadowPath.map(([offset,angle,,easing="linear"]) => {
+    const shade = shadow && shadowPath.map(([offset,angle,,easing="linear"]) => {
       const lift = drop ? 1 - offset : insert ? 0 : 4 * offset * (1-offset);
       const projection = Math.max(.12, Math.abs(Math.cos(angle*Math.PI/180)));
       const scale = horizontalEdge ? ".98," + projection : projection + ",.98";
@@ -573,7 +614,8 @@ const TableMotion = (() => {
     const timing = {duration:gameDuration(duration), easing:"linear", fill:"both"};
     const started = performance.now();
     const moving = startAnimation(object,path, {...timing,easing}, started);
-    const effects = [moving, startAnimation(shadow,shade,timing,started)];
+    const effects = [moving];
+    if (shadow) effects.push(startAnimation(shadow,shade,timing,started));
     if (rotation) effects.push(startAnimation(planes,rotation,timing,started));
     function reframe() {
       const bounds = layer.getBoundingClientRect();
@@ -590,7 +632,9 @@ const TableMotion = (() => {
     }
     window.addEventListener("resize", reframe);
     try {
-      await finishTogether(effects, signal, onLand, timing.duration);
+      // A missed native completion must not add another entire move
+      // between bot replies. Do not shorten the flight or the hold itself.
+      await finishTogether(effects, signal, onLand, timing.duration, compact ? 260 : 600);
     }
     finally {
       window.removeEventListener("resize", reframe);
@@ -844,6 +888,7 @@ const TableMotion = (() => {
   }
 
   async function play(event, paint, layer, signal, released) {
+    const preparing = performance.now();
     const lottery = event.type === "lottery";
     const previous = !lottery && event.seat === 0 ? handLayout() : null;
     const previousSeat = !lottery && !released && !previous?.get(event.card.id) && footprint(playerAnchor(seatFor(event.seat)));
@@ -856,6 +901,9 @@ const TableMotion = (() => {
     const own = released || previous?.get(event.card.id);
     const anchor = lottery ? footprint(deck()) : own || previousSeat || footprint(playerAnchor(seat));
     if (!finish || !anchor) return;
+    // If even preparing one move exceeds a 60 Hz frame, shed decorative
+    // work for this trick. Never replace the renderer during a flight.
+    if (!limited && !lottery && performance.now() - preparing > 1000 / 60) compactUntil = performance.now() + 5000;
     const width = Math.min(finish.w * .78, Math.max(28, anchor.w * .9));
     const position = tableDraw ? 0 : Number(seat.dataset.seat);
     const start = own || (lottery ? anchor : at(anchor, width, width * finish.h / finish.w, (position - 2) * 11));
@@ -880,7 +928,7 @@ const TableMotion = (() => {
         previous && settleHand(previous, signal),
         mode === "low" ? tuck(layer, position, start, finish, face, event.card, own, contact, signal)
           : fly(layer, start, finish, {face, origin, size:finish, flip:own ? null : lottery ? "show" : "play", flipAxis:position%2===0 ? "x" : "y",
-            duration, slam, drop:!!released, onLand:contact,
+            duration, slam, drop:!!released, preview:!!own, onLand:contact,
             drawSide:lottery && !tableDraw ? position : null,
             landing:() => footprint(face), departure:lottery ? () => footprint(deck()) : null}, signal)
       ]);

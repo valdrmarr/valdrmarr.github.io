@@ -210,7 +210,7 @@
   border-color: var(--ij-rim);
   box-shadow: 0 0 0 2px var(--shell), 0 3px 8px var(--shade);
 }
-:root[data-theme]:not([data-theme=club]) .seat.active:not([data-urgency=soon]):not([data-urgency=urgent]) {
+:root[data-theme]:not([data-theme=club]) .seat:not([data-urgency=soon]):not([data-urgency=urgent]) {
   --turn-light: var(--turn);
   --turn-glow: var(--shine);
 }

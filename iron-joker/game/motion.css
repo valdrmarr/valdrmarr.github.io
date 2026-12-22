@@ -133,6 +133,9 @@
   -webkit-backface-visibility: hidden;
   backface-visibility: hidden;
 }
+/* Phone opponents keep both printed sides, their natural drop shadows
+   and the full 3D turn. Skip the moving blur and subpixel paper grain. */
+.card-flight.compact-flight .card::after { content: none; }
 .card-flight-shadow {
   position: absolute;
   inset: 1%;

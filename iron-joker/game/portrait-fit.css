@@ -238,9 +238,6 @@
     /* Keep both rows of bids inside the panel on very short tables. */
     max-height: max(92px, 40cqh); width: min(52%,475px);
   }
-  #game #seats:has([data-seat="2"] .premium-crown:not([hidden])) ~ #decision[data-panel] {
-    top: 54.7%; max-height: max(92px, 35.8cqh); --step: clamp(28px,9.1cqh,50px); --rim: 6px;
-  }
   #game #seats .seat[data-seat="0"] .joker-call { left: calc(50% + .63 * var(--avatar)); }
   #game #seats .seat[data-seat="2"] .joker-call { max-width: 13vw; }
   @container card-table (max-height: 351px) {
