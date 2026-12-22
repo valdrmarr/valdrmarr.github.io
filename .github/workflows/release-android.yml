@@ -1,0 +1,240 @@
+name: Iron Joker 0.7.10 · Publish verified Android direct APK
+'on':
+  push:
+    branches: [release/iron-joker-apk-0710]
+
+# Share the lock with main's regular android-latest synchronizer.
+concurrency:
+  group: iron-joker-android-download
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    if: github.repository == 'valdrmarr/valdrmarr.github.io' && github.ref == 'refs/heads/release/iron-joker-apk-0710'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GH_REPO: valdrmarr/valdrmarr.github.io
+      QA_SHA: 'f8476f0d4d239b69ce107b6fed7135168e48b012'
+      QA_BRANCH: qa/iron-joker-signed-0710
+      SIGNED_SHA: '71c999582f533cfde3a340acbf0b03cdc8b3b29fb9a5b78b628e4a8addc32566'
+      APK: mobile/club-android/Iron-Joker-0.7.10-direct.apk
+      TAG: iron-joker-v0.7.10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Require a successful signed Android QA run on the precise source commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GH_REPO"
+          test "$(gh api "$repo/compare/$QA_SHA...$GITHUB_SHA" --jq .status)" = ahead
+          gh api "$repo/actions/runs?head_sha=$QA_SHA&event=push&per_page=100" > "$RUNNER_TEMP/qa.json"
+          jq -er --arg sha "$QA_SHA" --arg branch "$QA_BRANCH" --arg repo "$GH_REPO" '
+            [.workflow_runs[] | select(.head_sha == $sha and .head_branch == $branch
+              and .head_repository.full_name == $repo and .event == "push"
+              and .path == ".github/workflows/verified-android.yml")]
+            | if length == 1 and .[0].status == "completed" and .[0].conclusion == "success"
+              then .[0].id else error("Signed Android QA is missing or not green") end
+          ' "$RUNNER_TEMP/qa.json" > "$RUNNER_TEMP/qa-id"
+          qa_run="$(cat "$RUNNER_TEMP/qa-id")"
+          echo "https://github.com/$GH_REPO/actions/runs/$qa_run" | tee "$RUNNER_TEMP/qa-urls"
+          gh api "$repo/actions/runs/$qa_run/jobs?filter=latest&per_page=100" | jq -e '
+            [.jobs[] | select(.conclusion == "success" and .status == "completed") | .name]
+            | (index("Android 15 / upgrade") != null and index("Android 15 / fresh") != null)'
+          gh api "$repo/contents/.github/workflows/verified-android.yml?ref=$QA_SHA" --jq .content \
+            | base64 --decode > "$RUNNER_TEMP/verified-android.yml"
+          grep -Ex " +SIGNED_SHA: '$SIGNED_SHA'" "$RUNNER_TEMP/verified-android.yml"
+          # Pin the previously reviewed android-latest code from main, with no executable release-branch input.
+          gh api "$repo/contents/.github/scripts/iron_joker_apk.py?ref=1e1c436d4271c6d5d1d218aec5e540101df025b9" --jq .content \
+            | base64 --decode > "$RUNNER_TEMP/iron_joker_apk.py"
+          echo "c3abdfcbbf3a708c4a0003fd92439a0180b88b87ef6053bfd096f2d37fa7ce85  $RUNNER_TEMP/iron_joker_apk.py" | sha256sum -c -
+
+      # BEGIN APK INPUT. Replace only this block to retrieve the same signed QA bytes from an artifact.
+      - name: Read the APK from the exact QA commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.QA_SHA }}
+          sparse-checkout: mobile/club-android
+          persist-credentials: false
+      - name: Reconstruct exact signed release and verify both SHA-256 digests
+        shell: bash
+        run: |
+          set -euo pipefail
+          prev="$RUNNER_TEMP/release-7009.apk"
+          curl -fsSL --proto '=https' --proto-redir '=https' --retry 4 --connect-timeout 15 --max-time 180 'https://github.com/valdrmarr/valdrmarr.github.io/releases/download/iron-joker-v0.7.9/Iron-Joker-0.7.9-direct.apk' -o "$prev"
+          echo "88b7880dd8ac836551546b5b8e36b4815527d3e032c5d5bc1e2084260587af0a  $prev" | sha256sum -c -
+          echo "81011b4ed0fec812191f6e5c9f3de8d545559455f30ac8650efbd1294248d789  mobile/club-android/Iron-Joker-0.7.10-direct.apk.zst" | sha256sum -c -
+          zstd -d --patch-from="$prev" -o 'mobile/club-android/Iron-Joker-0.7.10-direct.apk' 'mobile/club-android/Iron-Joker-0.7.10-direct.apk.zst'
+          echo "$SIGNED_SHA  mobile/club-android/Iron-Joker-0.7.10-direct.apk" | sha256sum -c -
+
+      # END APK INPUT
+
+      - name: Check digest, package, version, alignment and original direct signer
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          if [[ ! -x "$tools/apksigner" || ! -x "$tools/zipalign" || ! -x "$tools/aapt" ]]; then
+            sdkmanager "build-tools;36.0.0"
+          fi
+          export PATH="$tools:$PATH"
+          echo "$tools" >> "$GITHUB_PATH"
+          test -f "$APK" && test ! -L "$APK"
+          echo "$SIGNED_SHA  $APK" | sha256sum -c -
+          base=Iron-Joker-0.7.10-direct.apk
+          out="$RUNNER_TEMP/publish"
+          mkdir "$out"
+          cp "$APK" "$out/$base"
+          if [[ -e "$APK.sha256" ]]; then
+            test ! -L "$APK.sha256"
+            test "$(awk '{print $1}' "$APK.sha256")" = "$SIGNED_SHA"
+          fi
+          cd "$out"
+          printf '%s  %s\n' "$SIGNED_SHA" "$base" > "$base.sha256"
+          sha256sum --check "$base.sha256"
+          apksigner verify --verbose --print-certs "$base" > cert.txt
+          grep -Fx 'Number of signers: 1' cert.txt
+          grep -Fx 'Verified using v2 scheme (APK Signature Scheme v2): true' cert.txt
+          grep -Fx 'Verified using v3 scheme (APK Signature Scheme v3): true' cert.txt
+          cert="$(sed -n 's/^.*certificate SHA-256 digest: //p' cert.txt | sort -u)"
+          test "$cert" = c912485ed06003bfc1e7006f5b9949495872dc889a42691d3e9c0a86e528df87
+          zipalign -c -P 16 4 "$base"
+          aapt dump badging "$base" > pkg.txt
+          grep -F "package: name='io.github.valdrmarr.ironjoker.direct' versionCode='7010' versionName='0.7.10'" pkg.txt
+          grep -F "targetSdkVersion:'36'" pkg.txt
+          if grep -q '^application-debuggable' pkg.txt; then exit 1; fi
+
+      - name: Create and verify a draft, publish, verify public APK, then update android-latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/publish"
+          python3 -I - <<'PY_RELEASE'
+          import hashlib, json, os, re, subprocess, sys, time
+          from pathlib import Path
+
+          env = os.environ
+          repo, tag, sha, expected = (env[k] for k in ('GH_REPO','TAG','QA_SHA','SIGNED_SHA'))
+          tmp = Path(env['RUNNER_TEMP'])
+          base = 'Iron-Joker-0.7.10-direct.apk'
+          previous = '88b7880dd8ac836551546b5b8e36b4815527d3e032c5d5bc1e2084260587af0a'
+          root = 'https://github.com/' + repo + '/releases/download/'
+          def require(ok, message):
+              if not ok:
+                  raise RuntimeError(message)
+
+          def gh(*args):
+              return subprocess.check_output(['gh', *args], text=True)
+
+          def api(path, *args):
+              return json.loads(gh('api','repos/' + repo + '/' + path,*args))
+
+          def inventory(path):
+              for page in range(1, 101):
+                  batch = api(f'{path}?per_page=100&page={page}')
+                  yield from batch
+                  if len(batch) < 100:
+                      return
+              raise RuntimeError('Inventory exceeds pagination guard')
+
+          def digest(path):
+              with open(path,'rb') as f:
+                  return hashlib.file_digest(f, 'sha256').hexdigest()
+
+          def alias_matches(sha256, label):
+              r = api('releases/tags/android-latest')
+              return (not r['draft'] and not r['prerelease'] and any(
+                  a['name']=='Iron-Joker.apk' and a.get('label')==label and a['state']=='uploaded'
+                  and a.get('digest')=='sha256:'+sha256 and a['size']>0
+                  and a['browser_download_url']==root+'android-latest/Iron-Joker.apk'
+                  for a in r['assets']))
+
+          def wait_for(test, message):
+              for delay in (0,2,4,8,15,25):
+                  time.sleep(delay)
+                  result = test()
+                  if result:
+                      return result
+              raise RuntimeError(message)
+
+          def check_public(url, sha256, name):
+              # Make anonymous downloads, independently of the GitHub API token.
+              curl_env = {k:v for k,v in env.items() if k not in ('GH_TOKEN','GITHUB_TOKEN')}
+              for delay in (0,3,8,20,35):
+                  time.sleep(delay)
+                  p = subprocess.run(['curl','-fsSL','--proto','=https','--proto-redir','=https',
+                                      '--connect-timeout','10','--max-time','90','-o',name,url],env=curl_env)
+                  if p.returncode == 0 and digest(name)==sha256:
+                      return
+              raise RuntimeError('Public download did not match: '+url)
+
+          def no_newer_release(releases):
+              for r in releases:
+                  m = re.fullmatch(r'iron-joker-v(\d+)\.(\d+)\.(\d+)',r['tag_name'])
+                  if m and not r['draft'] and not r['prerelease']:
+                      require(tuple(map(int,m.groups())) <= (0,7,10), 'Newer stable version already exists')
+
+          files = {base:expected,base+'.sha256':digest(base+'.sha256')}
+          require(digest(base)==expected, 'APK changed after validation')
+          releases = list(inventory('releases'))
+          no_newer_release(releases)
+          require(not any(r['tag_name']==tag for r in releases), 'Version already exists (including drafts). No overwrite.')
+          require(not any(t['name']==tag for t in inventory('tags')), 'Existing version tag. No overwrite.')
+          old_label = 'Iron Joker 0.7.9 · Android (7009)'
+          require(alias_matches(previous,old_label), 'Unexpected prior android-latest. No changes made.')
+          notes = f"""В лобби и настройках появится кнопка «Обновить», когда выйдет следующая версия для Android. Она откроет проверенную ссылку на GitHub. Установку нужно подтвердить на телефоне. Во время партии уведомление скрыто.
+
+          После поворота экрана выбранный режим остаётся видимым. В этой версии также обновлены раскладка карт и восстановление сетевого соединения.
+
+          **Как установить**
+
+          Скачайте `{base}` и откройте его на Android 7 или новее. Для обновления прямой сборки 0.7.9 выберите «Обновить». Удалять игру не нужно. Это прямая сборка с прежней тестовой подписью.
+
+          SHA-256 `{expected}`
+          """
+          Path('notes.md').write_text(notes,encoding='utf-8')
+          print(gh('release','create',tag,*files,'--repo',repo,'--draft','--target',sha,
+                   '--title','Ирон Джокер 0.7.10 · Android','--notes-file','notes.md'),flush=True)
+
+          def exact(r, draft):
+              return (r['tag_name']==tag and r['target_commitish']==sha and r['draft']==draft
+                      and not r['prerelease'] and len(r['assets'])==len(files)
+                      and {a['name']:a.get('digest') for a in r['assets'] if a['state']=='uploaded'}
+                      == {name:'sha256:'+d for name,d in files.items()})
+
+          def own_draft():
+              entries = [r for r in inventory('releases') if r['tag_name']==tag]
+              require(len(entries)<=1,'Ambiguous draft')
+              return entries[0] if entries and exact(entries[0],True) else None
+
+          draft = wait_for(own_draft, 'Draft assets not verified. Not publishing.')
+          require(not any(t['name']==tag for t in inventory('tags')), 'Version tag appeared while drafting')
+          require(alias_matches(previous,old_label), 'Release state changed before publication')
+          no_newer_release(list(inventory('releases')))
+          release_id = draft['id']
+          require(exact(api(f'releases/{release_id}'),True), 'Draft changed before publication')
+          published = api(f'releases/{release_id}','-X','PATCH','-F','draft=false','-f','make_latest=true')
+          require(published['id']==release_id and exact(published,False), 'Unexpected published release')
+          require(api('git/ref/tags/'+tag)['object']['sha']==sha, 'Release tag does not point to signed QA')
+          for name,d in files.items():
+              check_public(root+tag+'/'+name,d,'public-'+name)
+          print('Verified versioned APK and checksum. Updating android-latest.',flush=True)
+          no_newer_release(list(inventory('releases')))
+          require(alias_matches(previous,old_label), 'Unexpected change in android-latest')
+          # A release created using github.token need not trigger the ordinary release workflow.
+          subprocess.run([sys.executable,'-I',str(tmp/'iron_joker_apk.py')],check=True)
+          wait_for(lambda: alias_matches(expected,'Iron Joker 0.7.10 · Android (7010)'),
+                   'android-latest has unexpected digest or metadata')
+          check_public(root+'android-latest/Iron-Joker.apk',expected,'public-android-latest.apk')
+          with open(env['GITHUB_STEP_SUMMARY'],'a',encoding='utf-8') as report:
+              print('### Android 0.7.10\n',file=report)
+              print('Verified APK and android-latest. SHA-256',expected,file=report)
+              print('\n',published['html_url'],'\n\n',(tmp/'qa-urls').read_text(),file=report)
+          PY_RELEASE
