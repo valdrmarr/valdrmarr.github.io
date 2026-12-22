@@ -299,6 +299,35 @@ jobs:
           assert Counter(map(label,hand(8)))==Counter(map(label,remaining))
           healthy()
           print('PASS offline start, manual and automatic orientation, immersive display, bid, play, bots and saved hand')
+
+          # Recreate a successful cache read on this disposable AVD only. Nothing
+          # in the APK changes, and no "future release" is published to GitHub.
+          assert shell('getprop','ro.kernel.qemu') == '1' or shell('getprop','ro.boot.qemu') == '1'
+          assert shell('id','-u') == '0' and pkg=='io.github.valdrmarr.ironjoker.direct'
+          offline()
+          shell('am','force-stop',pkg)
+          directory='/data/user/0/'+pkg+'/shared_prefs'
+          fixture=directory+'/direct-update.xml'
+          assert shell('stat','-c','%u','/data/user/0/'+pkg)==uid
+          assert shell('test','!','-e',fixture)==''
+          shell('mkdir','-p',directory)
+          now=int(shell('date','+%s'))*1000
+          cache=temp/'cached-test-metadata.xml'
+          cache.write_text('<map><long name="checked" value="'+str(now)+'"/>'
+                           '<string name="message">ij-direct:7010:7011:0.7.11</string></map>')
+          adb('push',cache,fixture)
+          shell('chown',uid+':'+uid,directory,fixture)
+          shell('chmod','600',fixture)
+          shell('restorecon',directory,fixture)
+          assert 'Status: ok' in shell('am','start','-W','-n',activity)
+          pid=shell('pidof','-s',pkg)
+          assert pid.isdigit()
+          view=screen('13-simulated-release',('обновить',))
+          assert any('настройки' in label(n) for n in view)
+          tap('Настройки')
+          view=screen('14-simulated-release-settings',('обновить до 0.7.11',))
+          assert any('github' in label(n) and '0.7.11' in label(n) for n in view)
+          print('PASS simulated 0.7.11 release through native cache, WebMessage, lobby and settings on Android 15')
           PY
 
       - name: Play a fresh offline game on Android 15
