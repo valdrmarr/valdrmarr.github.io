@@ -165,6 +165,7 @@
     if (!event.isTrusted || !event.detail || event.defaultPrevented ||
         navigator.userActivation?.isActive === false || document.hidden ||
         target.closest('a, input, select, textarea, label, [contenteditable], dialog, [role=dialog], #overlay, ' +
+          '.portrait-action, .premium-crown, .rx-close, [data-reaction], #reactions-menu, ' +
           '#room-copy-code, #room-copy-link, #sheet-share, [aria-haspopup="dialog"], ' +
           '[data-a^="orient:"], [data-a^="launch:"], [data-a="resume"], [data-a^="account:"]') ||
         document.querySelector('dialog[open], #overlay:not([hidden]), [role=dialog]:not(dialog):not([hidden])')) return;
