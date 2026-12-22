@@ -305,6 +305,9 @@
   }
   window.TableReactions = Object.freeze({observe, solo, reset:resetMatch});
   rooms.onReaction(reaction => show(reaction));
+  rooms.onReactionError?.(text => {
+    if (match && match!=="solo" && !game.hidden && intro.hidden && !document.hidden) note(text);
+  });
   rooms.on(({room,status,view:state}) => {
     if (match === "solo" && !room?.started) return;
     const key = room?.started && room.reactions && status === "ready" && state?.online &&
