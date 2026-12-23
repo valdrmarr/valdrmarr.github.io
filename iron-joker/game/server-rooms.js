@@ -20,7 +20,7 @@ window.TableRooms = ((legacy) => {
   // polling HTTPS every 880 ms during play, independently of this deadline.
   const upgradeDeadline = 10000;
   const listeners = new Set(), reactions = new Set(), reactionErrors = new Set();
-  const idle = {room:null, view:null, status:"idle", pending:false, error:"", previousSheet:null};
+  const idle = {room:null, view:null, status:"idle", pending:false, pausedService:false, error:"", previousSheet:null};
   let latest = idle, active = null, oldActive = false;
 
   function notify(set, value) {
@@ -142,7 +142,9 @@ window.TableRooms = ((legacy) => {
     return Object.assign(new Error("Сервер стола не ответил. Попробуйте подключиться ещё раз."), {network:true});
   }
   function serverError(packet, status) {
-    return Object.assign(new Error(packet?.error || "Сервер игры временно недоступен."), {status, confirmed:!!packet?.error});
+    const pausedService=status===503 && packet?.pausedService===true;
+    return Object.assign(new Error(packet?.error || "Сервер игры временно недоступен."),
+      {status, confirmed:!!packet?.error, pausedService, retryAfterMs:packet?.retryAfterMs});
   }
   // Cross-origin tables can accept a UTF-8 JSON string without preflight.
   // Keep the negotiated transport separate from earlier protocol versions.
@@ -178,7 +180,7 @@ window.TableRooms = ((legacy) => {
     try {
       return await exchange(code, payload, first, payload.op==="inspect" ? 3800 : 7500);
     } catch (error) {
-      if (!safe || navigator.onLine === false || (!error.network && ![415,502,503,504].includes(error.status))) throw error;
+      if (!safe || error.pausedService || navigator.onLine === false || (!error.network && ![415,502,503,504].includes(error.status))) throw error;
       const alternate = code[0] === "J" || (code[0] === "S" && endpoint !== location.origin);
       const next = alternate ? (first===simpleType ? jsonType : simpleType) : first;
       const result = await exchange(code,payload,next,payload.op==="inspect" ? 4000 : 7500);
@@ -449,7 +451,7 @@ window.TableRooms = ((legacy) => {
       if (s.code[0]==="J") s.reactionAfter=0;
       if (s.code[0]==="J" && room.reactions) s.pulseAt=Math.min(s.pulseAt,Date.now()+reactionSyncMs);
     }
-    emit({room, view, previousSheet, status:"ready", error:s.storageError}, events);
+    emit({room, view, previousSheet, status:"ready", pausedService:false, error:s.storageError}, events);
     receiveReactions(s,packet);
   }
 
@@ -473,6 +475,8 @@ window.TableRooms = ((legacy) => {
     s.probe?.abort();
     s.tailProbe?.abort();
     s.command?.abort();
+    s.held?.resolve();
+    s.held=null;
     s.releaseWait?.();
     clearTimeout(s.timer);
     detach(s);
@@ -484,7 +488,24 @@ window.TableRooms = ((legacy) => {
     return true;
   }
   function retryIn(s) {
-    return s.code[0]==="J" ? window.ClubTransport?.retryIn?.(s.code)||0 : 0;
+    return Math.max(recoveryWait(s),s.code[0]==="J" ? window.ClubTransport?.retryIn?.(s.code)||0 : 0);
+  }
+  function recoveryWait(s) {
+    return Math.max(0,(s.recovery?.until||0)-Date.now());
+  }
+  // Keep the last confirmed hand and seat. Reconnecting already cancels
+  // previews, locks input and hides the clock in the existing table UI.
+  // A mobile lifecycle pause (s.paused) is independent of a server pause.
+  function beginRecovery(s,error) {
+    const ms=Number.isSafeInteger(error.retryAfterMs) && error.retryAfterMs>0 ? error.retryAfterMs : 1000;
+    const pausedService=error.pausedService===true || latest.pausedService===true;
+    s.recovery={until:Date.now()+Math.max(recoveryWait(s),Math.min(ms,86400000))};
+    s.needFull=true;
+    const room=latest.room && {...latest.room,turnClock:null,nextDealAt:null};
+    const message=!pausedService?"Проверяем, принят ли ход.":
+      s.held?"Игра на паузе. Ход отправим автоматически.":"Игра на паузе. Ждём сервер.";
+    emit({room,pausedService,status:"reconnecting",error:message});
+    if(room)schedule(s,0);
   }
   function spread(delay,floor) {
     // A common Retry-After date should not synchronize thousands of phones.
@@ -497,7 +518,7 @@ window.TableRooms = ((legacy) => {
     // Spectators don't keep the game alive.
     const quiet = s.token ? Math.max(100, s.pulseAt - Date.now()) : latest.room?.started ? 20000 : 8000;
     const interval = s.ws?.readyState === 1 ? quiet : document.hidden ? 6000 : latest.room?.started ? 880 : 1400;
-    const floor=s.ws?.readyState===1 && !s.fresh ? 0 : retryIn(s);
+    const floor=s.ws?.readyState===1 && !s.fresh ? recoveryWait(s) : retryIn(s);
     s.timer = setTimeout(() => sync(s), spread(delay ?? interval,floor));
   }
   // A slow or failed HTTPS poll must not gate a return to push delivery.
@@ -577,9 +598,12 @@ window.TableRooms = ((legacy) => {
       if (Object.hasOwn(packet,"rid")) return;
       if (packet.error) {
         const error = serverError(packet, packet.status);
+        if (error.pausedService) {beginRecovery(s,error);return;}
         if (!expired(s,error)) broken();
         return;
       }
+      // A push queued before the outage cannot resume a stopped clock.
+      if(s.recovery)return;
       if (packet.reaction) {
         const prev=packet.previousReaction, next=packet.reaction;
         if (prev?.eventId && next.eventId && prev.seat===next.seat && prev.match===next.match &&
@@ -665,7 +689,9 @@ window.TableRooms = ((legacy) => {
   }
   async function sync(s, handshake = false) {
     if (active !== s || s.paused || !latest.room) return;
-    if (s.syncing && !handshake) { s.resync = true; return; }
+    if (recoveryWait(s)) {schedule(s,0);return;}
+    const recovery=s.recovery;
+    if (s.syncing && (!handshake || recovery)) { s.resync = true; return; }
     const fresh=!!s.fresh;
     s.fresh=false;
     const epoch=s.epoch, tab=s.tab, scope=s.reactionAt;
@@ -680,15 +706,32 @@ window.TableRooms = ((legacy) => {
     s.syncProbeHTTP=fresh || s.ws?.readyState!==1;
     const syncingSocket = s.syncProbeHTTP ? null : s.ws;
     const probe=s.probe=new AbortController();
-    const full = s.needFull || fresh;
+    const full = s.needFull || fresh || !!recovery;
+    let replaying=false;
     s.needFull = false;
     try {
       const data=request(s,"sync",fresh ? {fresh:1} : null,full);
-      const packet = await send(s,data,{http:fresh,signal:probe.signal,timeout:4100,hedge:650});
+      let packet = await send(s,data,{http:fresh,signal:probe.signal,timeout:4100,hedge:650});
       if (active !== s || s.paused || epoch!==s.epoch || tab!==s.tab) return;
+      if (recovery!==s.recovery)return;
       if (s.syncRound!==round) {
         if (scope===s.reactionAt) receiveLateReactions(s,packet);
         return;
+      }
+      if (recovery) {
+        // A missing ACK may hide an already committed command. Ask for a
+        // fresh private snapshot first. Presence/clock updates can change
+        // room.revision without changing the underlying decision.
+        const room=packet.room, held=s.held;
+        if (!room || room.code!==s.code || room.revision<latest.room.revision || packet.unchanged)
+          throw networkError();
+        if (held && room.seat===held.seat && room.matchNumber===held.data.match &&
+            room.gameRevision===held.data.revision && !room.spectator && packet.view) {
+          replaying=true;
+          const move=held.data.tab===tab ? held.data : {...held.data,tab,seq:++s.seq};
+          packet=await send(s,move,{signal:probe.signal});
+          if (active!==s || s.paused || epoch!==s.epoch || tab!==s.tab || s.syncRound!==round || recovery!==s.recovery)return;
+        }
       }
       if (packet.unchanged && data.known!==latest.room.revision) {
         if (scope===s.reactionAt) receiveLateReactions(s,packet);
@@ -696,6 +739,15 @@ window.TableRooms = ((legacy) => {
         return;
       }
       receive(s, packet);
+      if (recovery) {
+        if (latest.status!=="ready")throw networkError();
+        s.recovery=null;
+        if (s.held) {
+          s.held.resolve();
+          s.held=null;
+          emit({pending:false});
+        }
+      }
       s.failures = 0;
       // Only a valid sync on this socket confirms its subscription. An
       // HTTPS response racing an upgrade must not clear the retry backoff.
@@ -707,7 +759,18 @@ window.TableRooms = ((legacy) => {
       connect(s);
       schedule(s);
     } catch (error) {
-      if (active !== s || s.paused || s.syncRound !== round || expired(s,error)) return;
+      if (active !== s || s.paused || s.syncRound !== round || recovery!==s.recovery) return;
+      if (error.pausedService) {beginRecovery(s,error);return;}
+      if (!replaying && expired(s,error))return;
+      if (replaying && error.confirmed && !retriable(error)) {
+        // A definitive move rejection is not an expired seat. Reconcile
+        // with a full sync instead of retrying an invalid command forever.
+        s.held.reject(error);
+        s.held=null;
+        emit({pending:false});
+        schedule(s,0);
+        return;
+      }
       s.needFull = s.needFull || !!error.full || full;
       const delay=error.full && !full ? 0 : Math.round(Math.min(5500,350 * 2 ** Math.min(4,s.failures++)) * (.85+.3*Math.random()));
       if(error.status===409 && s.token) {
@@ -716,7 +779,7 @@ window.TableRooms = ((legacy) => {
         s.tab=hex(16);detach(s);s.fresh=true;
       }
       if (!s.fresh && retriable(error)) connect(s);
-      emit({status:"reconnecting",error:"Повторяем подключение автоматически."});
+      if(!s.recovery)emit({status:"reconnecting",error:"Повторяем подключение автоматически."});
       schedule(s, delay);
     } finally {
       if (s.tailProbe===probe) s.tailProbe=null;
@@ -745,7 +808,8 @@ window.TableRooms = ((legacy) => {
       } catch(error) {
         if(active!==s || !retriable(error))throw error;
         if(error.cancelled && !s.paused)continue;
-        if(!s.paused && navigator.onLine!==false && ++attempts>=4)
+        if(error.pausedService)beginRecovery(s,error);
+        if(!error.pausedService && !s.paused && navigator.onLine!==false && ++attempts>=4)
           throw Object.assign(new Error("Нет связи со столом. Место сохранено для повторной попытки."),{network:true});
         await new Promise(resolve=>{
           let timer;
@@ -785,6 +849,7 @@ window.TableRooms = ((legacy) => {
       }
       const result = await admit(s, data);
       if (active !== s) throw new Error("Подключение отменено.");
+      s.recovery=null;
       try { receive(s, result); }
       catch (error) {
         if (!error.full || s.code[0]!=="J") throw error;
@@ -862,9 +927,12 @@ window.TableRooms = ((legacy) => {
     if (extra?.revision != null && extra.revision !== latest.room.gameRevision)
       throw new Error("Стол обновился. Выберите ход ещё раз.");
     const controller=s.command=new AbortController();
+    const data=request(s,op,extra);
+    if(op==="act")data.action={...data.action};
+    const seat=latest.room.seat;
     emit({pending:true, error:s.storageError});
     try {
-      const packet = await send(s, request(s,op,extra),{signal:controller.signal});
+      const packet = await send(s,data,{signal:controller.signal});
       if (active !== s || s.command!==controller) return;
       if (op === "leave") {
         // A friend may have started the game while this lobby command was in
@@ -872,10 +940,24 @@ window.TableRooms = ((legacy) => {
         finish(s, "", !packet.keepSeat && !latest.room?.started);
         return;
       }
-      receive(s,packet);
+      if(!s.recovery)receive(s,packet);
       schedule(s);
     } catch (error) {
       if (active !== s || s.command!==controller)return;
+      // If the process vanished before the response, neither a socket
+      // close nor a failed HTTP fallback proves that the write failed.
+      const unknown=!error.cancelled && !error.confirmed && navigator.onLine!==false &&
+        (error.network || [502,503,504].includes(error.status));
+      if((error.pausedService || unknown) && op==="act" && s.code[0]==="J") {
+        // Transfer the one unresolved command to the normal sync loop.
+        // It survives radio changes but never crosses an explicit room exit.
+        s.command=null;
+        return new Promise((resolve,reject)=>{
+          s.held={data,seat,resolve,reject};
+          beginRecovery(s,error);
+        });
+      }
+      if(error.pausedService){beginRecovery(s,error);throw error;}
       if (active === s) {
         // A 403 for a command may describe its permissions, not the seat.
         // A sync response is authoritative about whether the seat is lost.
@@ -934,6 +1016,7 @@ window.TableRooms = ((legacy) => {
       if (reply.ok===true && [undefined,"accepted","duplicate"].includes(reply.reactionStatus)) return;
       refused=reply.ok===false;
     } catch (error) {
+      if (error.pausedService && current()) {beginRecovery(s,error);return;}
       refused=error.confirmed && error.status<500;
     }
     if (current()) notify(reactionErrors,refused ? "Реплика не отправлена" : "Стол не подтвердил реплику");
@@ -973,7 +1056,7 @@ window.TableRooms = ((legacy) => {
     s.fresh=true;
     s.needFull=true;
     s.lastWake=Date.now();
-    emit({status:"reconnecting",pending:false,error:"Возвращаемся за стол…"});
+    emit({status:"reconnecting",pending:!!s.held,error:s.recovery ? latest.error : "Возвращаемся за стол…"});
   }
   function pause(event) {
     const s=active;
@@ -982,7 +1065,8 @@ window.TableRooms = ((legacy) => {
     // bounded lease covers a short interruption without extending the turn.
     s.paused=true;
     interrupt(s);
-    if (latest.room)emit({status:"reconnecting",pending:false,error:event.type==="offline"?"Ждём появления сети.":"Возвращаемся за стол…"});
+    if (latest.room)emit({status:"reconnecting",pending:!!s.held,error:s.recovery ? latest.error :
+      event.type==="offline"?"Ждём появления сети.":"Возвращаемся за стол…"});
   }
   function wake(event) {
     const s=active;

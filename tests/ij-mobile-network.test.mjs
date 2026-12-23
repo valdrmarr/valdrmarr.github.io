@@ -67,6 +67,26 @@ async function tableFixture(t) {
     time.cancel(alarm);
     alarm=time.after(Math.max(1,at-Date.now()),()=>table.alarm());
   }}});
+  // Model the service's commit gate, including a failed write before the
+  // underlying table is touched. Recovery moves the deadline, not the turn.
+  const service={
+    cutTcp(){table.unreachable=true;for(const b of clients)b.socket.fail()},
+    listen(){table.unreachable=false},
+    pause(){table.unavailableSince=Date.now();time.cancel(alarm)},
+    async restore(){
+      const elapsed=Date.now()-table.unavailableSince;
+      table.unavailableSince=0;
+      const state=store.kv.get('match');
+      state.due+=elapsed;
+      for(const member of state.members){
+        for(const [tab,expiry] of Object.entries(table.visits(member)))
+          table.mark(member,tab,expiry+elapsed,Date.now());
+      }
+      await table.persist(state,Date.now());
+      return elapsed;
+    },
+    commit:p=>table.execute(store.match.code,p)
+  };
   const clients=names.map((_,i)=>phone(i,time,table,peers));
   for(const [i,b] of clients.entries()){
     const p=i===0?b.api.create({name:names[i]}):b.api.join({name:names[i],code:store.match.code});
@@ -91,7 +111,7 @@ async function tableFixture(t) {
       assert.ok(view.players.slice(1).every(p=>p.hand.every(c=>c===null)));
     }
   }
-  return {time,store,clients,check};
+  return {time,store,clients,check,service};
 }
 
 function phone(index,time,table,peers,storage=new Map()) {
@@ -113,16 +133,23 @@ function phone(index,time,table,peers,storage=new Map()) {
     b.requests.push({transport,p,at:Date.now()});
     return p;
   }
+  function rejection(p) {
+    if(!table.unavailableSince && !(b.rejectNextMove && p.op==='act'))return null;
+    b.rejectNextMove=false;
+    return {rid:p.rid,status:503,error:'Пауза сервера',retryAfterMs:1000,pausedService:true};
+  }
   function fetch(url,options) {
     const {body,signal}=options;
     const route=url.origin===dataset.tables?'direct':'relay';
-    record(route,body);
+    const p=record(route,body);
     return new Promise((resolve,reject)=>{
       const lost=()=>reject(Error('unreachable'));
       signal.addEventListener('abort',lost,{once:true});
       time.after(lag(),async()=>{
-        if(signal.aborted || !navigator.onLine || (route==='direct' && b.directDown))return lost();
-        const r=await table.fetch(new Request(url,{method:'POST',body,headers:options.headers}));
+        if(signal.aborted || !navigator.onLine || table.unreachable || (route==='direct' && b.directDown))return lost();
+        const refusal=rejection(p);
+        const r=refusal ? Response.json(refusal,{status:503,headers:{'Retry-After':'1'}})
+          : await table.fetch(new Request(url,{method:'POST',body,headers:options.headers}));
         time.after(lag(),()=>{if(navigator.onLine)resolve(r);else lost()});
       });
     });
@@ -157,7 +184,7 @@ function phone(index,time,table,peers,storage=new Map()) {
       };
       time.after(2*lag(),()=>{
         if(this.readyState!==0)return;
-        if(b.wsDown || !navigator.onLine)return this.fail();
+        if(b.wsDown || table.unreachable || !navigator.onLine)return this.fail();
         peers.push(this.peer);
         this.peer.readyState=this.readyState=1;
         this.onopen();
@@ -171,7 +198,7 @@ function phone(index,time,table,peers,storage=new Map()) {
       b.closeDelay=null;
       time.after(delay,async()=>{
         if(b.socket!==this)b.staleCloses++;
-        await table.webSocketClose(this.peer);
+        if(!table.unavailableSince && !table.unreachable)await table.webSocketClose(this.peer);
       });
     }
     fail(){this.close();this.onclose({code:1006});}
@@ -181,7 +208,10 @@ function phone(index,time,table,peers,storage=new Map()) {
       const delay=lag();
       this.arrival=Math.max(this.arrival||0,Date.now()+delay);
       time.after(this.arrival-Date.now(),async()=>{
-        if(this.readyState===1 && navigator.onLine)await table.webSocketMessage(this.peer,raw);
+        if(this.readyState!==1 || !navigator.onLine)return;
+        const refusal=rejection(p);
+        if(refusal)this.peer.send(JSON.stringify(refusal));
+        else await table.webSocketMessage(this.peer,raw);
       });
     }
   }
@@ -426,4 +456,171 @@ test('cold WebView restart after missing the score and the next deal restores pr
   assert.equal(fresh.state.view.roundTricks.length,0);
   assert.equal(fresh.state.view.players[0].hand.length,9);
   assert.deepEqual(fresh.errors,[]);
+});
+
+function assertPaused(b,rev){
+  assert.equal(b.state.status,'reconnecting');
+  assert.equal(b.state.pausedService,true);
+  assert.match(b.state.error,/паузе/);
+  assert.equal(b.state.room.gameRevision,rev);
+  assert.equal(b.state.room.turnClock,null);
+  assert.equal(b.state.room.nextDealAt,null);
+  assert.equal(b.api.saved().code,b.state.room.code);
+  assert.equal(b.automatic,0);
+}
+
+test('503 during sync freezes all four clocks until a snapshot with a later deadline',{skip},async t=>{
+  const f=await tableFixture(t);
+  await firstTurn(f);
+  const {time,store,clients,service,check}=f;
+  const {gameRevision,due}=store.match;
+  const original=clients.map(b=>b.state.room.turnClock.until);
+  const rev=clients.map(b=>b.state.room.revision);
+  service.pause();
+  await time.until(()=>clients.every(b=>b.state.pausedService),'four explicit service pauses',4000);
+  await time.wait(19000);
+  assert.ok(Date.now()>due);
+  for(const b of clients)assertPaused(b,gameRevision);
+  const elapsed=await service.restore();
+  await check();
+  assert.equal(store.match.gameRevision,gameRevision);
+  for(const b of clients){
+    assert.equal(b.state.pausedService,false);
+    assert.ok(b.state.room.revision>rev[b.index]);
+    assert.equal(b.state.room.turnClock.revision,gameRevision);
+    assert.ok(Math.abs(b.state.room.turnClock.until-original[b.index]-elapsed)<150);
+    assert.ok(b.state.room.turnClock.until>Date.now());
+    const sync=b.requests.at(-1).p;
+    assert.equal(sync.op,'sync');
+    assert.equal(sync.full,1);
+    assert.ok(!('known' in sync));
+    assert.equal(b.automatic,0);
+  }
+});
+
+for(const initial of ['ws','direct'])test('paused '+initial+' move survives outage without changing its ID',{skip},async t=>{
+  const f=await tableFixture(t);
+  const actor=await firstTurn(f);
+  const {time,store,clients,service,check}=f;
+  if(initial==='direct'){
+    actor.wsDown=true;
+    actor.socket.fail();
+  }
+  const {gameRevision}=store.match;
+  const attempts=()=>actor.requests.filter(x=>x.p.op==='act' && x.p.revision===gameRevision);
+  service.pause();
+  const move=actor.move();
+  await time.until(()=>actor.state.pausedService,'503 for first card');
+  assert.equal(attempts()[0].transport,initial);
+  assert.match(actor.state.error,/Ход/);
+  assert.equal(actor.state.pending,true);
+  await assert.rejects(actor.move(),/Дождитесь/);
+  await time.wait(4600);
+  if(initial==='ws'){
+    actor.online(false);
+    actor.change('cellular');
+    await time.wait(1800);
+    actor.online(true);
+  }
+  await time.wait(16000);
+  for(const b of clients)assertPaused(b,gameRevision);
+  assert.equal(actor.state.pending,true);
+  assert.equal(attempts().length,1);
+  assert.equal(store.match.game.trick.length,0);
+  assert.equal(actor.state.view.players[0].hand.length,9);
+  const probes=actor.requests.filter(x=>x.p.op==='sync' && x.at>attempts()[0].at);
+  assert.ok(probes.length>=5 && probes.length<25);
+  for(let i=1;i<probes.length;i++)assert.ok(probes[i].at-probes[i-1].at>=1000);
+  await service.restore();
+  // A read succeeded, but the first write can still fail.
+  actor.rejectNextMove=true;
+  await time.run(move,'held card after two failures');
+  await check();
+  assert.equal(attempts().length,3);
+  for(const {p} of attempts())assert.deepEqual(p,attempts()[0].p);
+  assert.equal(store.match.gameRevision,gameRevision+1);
+  assert.equal(store.match.game.trick.length,1);
+  assert.equal(store.match.game.trick[0].card.id,attempts()[0].p.action.cardId);
+  assert.equal(actor.state.view.players[0].hand.length,8);
+  assert.equal(actor.state.pending,false);
+  for(const b of clients){
+    assert.equal(b.state.pausedService,false);
+    assert.equal(b.automatic,0);
+    assert.deepEqual(b.errors,[]);
+  }
+});
+
+test('a committed move hidden by an outage is not replayed into the next turn',{skip},async t=>{
+  const f=await tableFixture(t);
+  const actor=await firstTurn(f);
+  const {time,store,service,check}=f;
+  const {gameRevision}=store.match;
+  service.pause();
+  const move=actor.move();
+  await time.until(()=>actor.state.pausedService,'ambiguous commit');
+  const attempts=()=>actor.requests.filter(x=>x.p.op==='act' && x.p.revision===gameRevision);
+  await service.restore();
+  await service.commit(attempts()[0].p);
+  await time.run(move,'resolve with fresh snapshot');
+  await check();
+  assert.equal(attempts().length,1);
+  assert.equal(store.match.gameRevision,gameRevision+1);
+  assert.equal(actor.state.view.players[0].hand.length,8);
+  assert.equal(actor.state.pending,false);
+});
+
+test('leaving explicitly during a service pause cancels the held move',{skip},async t=>{
+  const f=await tableFixture(t);
+  const actor=await firstTurn(f);
+  const {time,store,service}=f;
+  const {gameRevision}=store.match;
+  service.pause();
+  const move=actor.move();
+  await time.until(()=>actor.state.pausedService,'park card');
+  await actor.api.leave();
+  await time.run(move,'cancel on explicit exit');
+  // Let the best-effort away request reach the same closed write gate.
+  // A successful voluntary away would legitimately ask the server for a bot.
+  await time.wait(200);
+  await service.restore();
+  await time.wait(4500);
+  assert.equal(actor.state.room,null);
+  assert.equal(store.match.gameRevision,gameRevision);
+  assert.equal(actor.requests.filter(x=>x.p.op==='act' && x.p.revision===gameRevision).length,1);
+});
+
+for(const committed of [false,true])test('TCP loss without 503 '+(committed?'after':'before')+' commit',{skip},async t=>{
+  const f=await tableFixture(t);
+  const actor=await firstTurn(f);
+  const {store,clients,time,service,check}=f;
+  const {gameRevision,due}=store.match;
+  const attempts=()=>actor.requests.filter(x=>x.p.op==='act' && x.p.revision===gameRevision);
+  if(committed)actor.loseAck='act';
+  const move=actor.move();
+  if(committed)await time.until(()=>actor.dropped.length>0,'commit before process exit');
+  service.cutTcp();
+  // TCP is gone on both routes. The browser and OS still report online.
+  await time.wait(2500);
+  assert.equal(store.match.gameRevision,gameRevision+Number(committed));
+  assert.equal(actor.state.pending,true);
+  assert.equal(actor.state.status,'reconnecting');
+  assert.equal(actor.state.pausedService,false);
+  assert.match(actor.state.error,/Проверяем/);
+  assert.ok(Date.now()<due);
+  const restart=Date.now();
+  service.listen();
+  await time.run(move,'automatic delivery to the restarted service');
+  await check();
+  await time.until(()=>clients.every(b=>b.connected()),'restore all four sockets');
+  assert.equal(store.match.gameRevision,gameRevision+1);
+  assert.equal(store.match.game.trick.length,1);
+  assert.equal(actor.state.view.players[0].hand.length,8);
+  assert.equal(actor.state.pending,false);
+  // Only an uncommitted card needs a replay after availability returns.
+  assert.equal(attempts().filter(x=>x.at>=restart).length,committed?0:1);
+  for(const {p} of attempts())assert.deepEqual(p,attempts()[0].p);
+  for(const b of clients){
+    assert.equal(b.automatic,0);
+    assert.deepEqual(b.errors,[]);
+  }
 });

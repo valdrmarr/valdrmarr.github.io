@@ -25,17 +25,17 @@ window.ClubTransport=(()=>{
     const at=Date.parse(value);
     return Number.isFinite(at)?Math.max(0,at-Date.now()):null;
   }
-  function busy(status,retryAfterMs) {
-    return Object.assign(new Error("Стол временно занят. Повторите попытку позже."),{status,retryAfterMs});
+  function busy({status,pausedService},retryAfterMs) {
+    return Object.assign(new Error("Стол временно занят. Повторите попытку позже."),{status,retryAfterMs,pausedService});
   }
-  function limited(code,status,delay) {
+  function limited(code,status,delay,pausedService=false) {
     // A table itself expires after a day. Never overflow the browser timer.
     const retryAfterMs=Math.max(retryIn(code),Math.min(86400000,delay??1000));
     if(retryAfterMs){
       if(!limits.has(code) && limits.size>=32)limits.delete(limits.keys().next().value);
-      limits.set(code,{status,until:Date.now()+retryAfterMs});
+      limits.set(code,{status,until:Date.now()+retryAfterMs,pausedService});
     }
-    return busy(status,retryAfterMs);
+    return busy({status,pausedService},retryAfterMs);
   }
   // Timings stay on this device. No room codes, names, tokens or bodies.
   const metrics=[];
@@ -51,7 +51,7 @@ window.ClubTransport=(()=>{
     const path="/api/table/"+code, body=JSON.stringify(payload), op=payload.op;
     if(signal?.aborted)throw stopped();
     const remaining=retryIn(code);
-    if(remaining)throw busy(limits.get(code).status,remaining);
+    if(remaining)throw busy(limits.get(code),remaining);
     const routes=[new URL(path,direct),new URL(path,relay)];
     const alternate=routes[0].href!==routes[1].href;
     const since=Date.now(), preferred=alternate && since<preferRelayUntil?1:0;
@@ -74,7 +74,7 @@ window.ClubTransport=(()=>{
       function next(){
         if(done||second||!alternate)return;
         const wait=retryIn(code);
-        if(wait)return complete(null,busy(limits.get(code).status,wait),preferred);
+        if(wait)return complete(null,busy(limits.get(code),wait),preferred);
         second=true;
         attempt(1-preferred);
       }
@@ -90,16 +90,20 @@ window.ClubTransport=(()=>{
           if(done)return;
           // An edge may return HTML or no body, even for a valid Retry-After.
           const header=retryHeader(response);
-          if(response.status===429||response.status===503 && header!==null){
-            clearTimeout(backup);
-            if(header!==null)return complete(null,limited(code,response.status,header),index);
-          }
+          if(response.status===429||response.status===503 && header!==null)clearTimeout(backup);
           let data;
           try { data=await response.json(); } catch {}
           if(done)return;
           const hint=data && data.rid===payload.rid && Number.isSafeInteger(data.retryAfterMs) && data.retryAfterMs>=0
             ? data.retryAfterMs : null;
-          if(response.status===429)return complete(null,limited(code,429,hint),index);
+          // A proxy's generic 503 can limit retries but cannot queue a move.
+          // Only a matching service response can promise a paused game clock.
+          const paused=response.status===503 && data?.status===503 && data.pausedService===true &&
+            data.rid===payload.rid && !!payload.rid;
+          if(paused || response.status===429 || response.status===503 && header!==null){
+            const delay=header===null?hint:Math.max(header,hint??0);
+            return complete(null,limited(code,response.status,delay,paused),index);
+          }
           // Captive portals, ingress errors and unrelated replies can never
           // invalidate a seat. Only a matching authoritative answer can.
           if(!data || typeof data!=="object" || data.rid!==payload.rid)throw failure();
