@@ -1,0 +1,84 @@
+name: Ирон Джокер · Объявления для Android
+
+'on':
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: 'Действие. Публикация видна всем, у кого есть ссылка на файл'
+        type: choice
+        options:
+          - Опубликовать
+          - Снять с публикации
+          - Удалить истёкшие
+        default: Опубликовать
+        required: true
+      id:
+        description: 'Уникальный ID до 48 знаков, например v0711-welcome. Для очистки оставьте пустым'
+        type: string
+        required: false
+      type:
+        description: 'Вид объявления'
+        type: choice
+        options: [Новость, Обновление, Технические работы, Турнир]
+        default: Новость
+        required: true
+      title:
+        description: 'Заголовок до 80 знаков'
+        type: string
+        required: false
+      body:
+        description: 'Текст до 440 знаков, одной строкой, без разметки, ссылок и личных данных'
+        type: string
+        required: false
+      versions:
+        description: 'Код сборки или диапазон включительно, например 7011 или 7011-7015'
+        type: string
+        default: '7011'
+        required: false
+      start:
+        description: 'Начало по Москве, ГГГГ-ММ-ДД ЧЧ:ММ. Пусто — сразу'
+        type: string
+        required: false
+      end:
+        description: 'Окончание по Москве, ГГГГ-ММ-ДД ЧЧ:ММ. Пусто — через 7 суток после начала'
+        type: string
+        required: false
+      label:
+        description: 'Необязательная подпись кнопки до 32 знаков, например Скачать APK'
+        type: string
+        required: false
+      url:
+        description: 'HTTPS-ссылка кнопки на страницу игры или на выпуск APK в GitHub, до 320 знаков'
+        type: string
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: iron-joker-android-notices
+  cancel-in-progress: false
+
+jobs:
+  manage:
+    name: Проверить и обновить объявления
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'valdrmarr/valdrmarr.github.io' &&
+      github.ref == 'refs/heads/main' &&
+      github.workflow_ref == 'valdrmarr/valdrmarr.github.io/.github/workflows/iron-joker-notices.yml@refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Получить проверенный скрипт из main
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/scripts/iron_joker_notices.py
+      - name: Проверить права, данные и запись в ветке объявлений
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I .github/scripts/iron_joker_notices.py

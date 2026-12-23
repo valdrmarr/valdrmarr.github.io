@@ -1,6 +1,6 @@
-> **Ирон Джокер 0.7.10** · [Страница игры и скриншоты](https://valdrmarr.github.io/iron-joker/download/) · [Скачать APK для Android](https://github.com/valdrmarr/valdrmarr.github.io/releases/download/iron-joker-v0.7.10/Iron-Joker-0.7.10-direct.apk) · [Играть в браузере](https://valdrmarr.github.io/iron-joker/?v=0.7.9)
+> **Ирон Джокер 0.7.11** · [Страница игры и скриншоты](https://valdrmarr.github.io/iron-joker/download/) · [Скачать APK для Android](https://github.com/valdrmarr/valdrmarr.github.io/releases/download/iron-joker-v0.7.11/Iron-Joker-0.7.11-direct.apk) · [Играть в браузере](https://valdrmarr.github.io/iron-joker/?v=0.7.11)
 >
-> Версия 0.7.10 (7010) обновляет прямую сборку 0.7.9 без удаления. [Проверка на Android 15](https://github.com/valdrmarr/valdrmarr.github.io/actions/runs/51196630190). Она устанавливается отдельно от бета-версии 0.6.0. Сохранения этой бета-версии остаются в старом приложении. Ниже приведена документация к 0.6.0.
+> Версия 0.7.11 (7011) обновляет прямую сборку 0.7.10 без удаления. [Проверка на Android 15](https://github.com/valdrmarr/valdrmarr.github.io/actions/runs/51205678266). Она устанавливается отдельно от бета-версии 0.6.0. Сохранения этой бета-версии остаются в старом приложении. [Управление объявлениями](../docs/iron-joker-notices.md). Ниже приведена документация к 0.6.0.
 
 # Ирон Джокер для Android • 0.6.0 beta
 
