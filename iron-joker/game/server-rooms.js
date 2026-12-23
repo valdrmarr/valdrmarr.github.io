@@ -187,10 +187,15 @@ window.TableRooms = ((legacy) => {
     }
   }
   async function inspect(value) {
-    return post(codeFrom(value), {op:"inspect", rid:hex(16)});
+    const code=codeFrom(value);
+    return post(code, {op:"inspect", rid:hex(16), ...(code[0]==="J"?{wire:2}:{})});
   }
   function request(s, op, extra, full = false) {
     const data = {...extra, op, rid:hex(16)};
+    if (s.code[0]==="J") {
+      data.wire=2;
+      if (full && op==="sync") data.full=1;
+    }
     if (s.token) {
       data.token = s.token;
       data.tab = s.tab;
@@ -264,9 +269,125 @@ window.TableRooms = ((legacy) => {
         packet.room.matchNumber!==room.matchNumber || packet.room.spectator)) return;
     receiveReactions(s,packet);
   }
+  // Wire 2 is scoped to a single, already private packet. Animation rows start
+  // from this packet's final view, never a previous response or another seat.
+  // Validate all rows before publishing anything, including history cursors.
+  function unpackTableEvents(packet) {
+    const valid = ok => {
+      if (!ok) throw Object.assign(new Error("Восстанавливаем состояние стола."),{full:true});
+    };
+    const record = x => x!==null && typeof x==="object" && !Array.isArray(x);
+    const bounded = (n,max) => Number.isInteger(n) && n>=0 && n<=max;
+    const field = k => typeof k==="string" && /^[a-zA-Z][a-zA-Z0-9_]{0,39}$/.test(k) &&
+      k!=="constructor" && k!=="prototype";
+    const list = (x,n) => Array.isArray(x) && x.length<=n;
+    const objectKeys = x => {
+      valid(record(x));
+      const keys=Object.keys(x);
+      valid(keys.length<=64);
+      return keys;
+    };
+    // Bound both patch work and fully materialized frames. Copying each state
+    // also preserves the original client's per-animation object ownership.
+    let budget=65536;
+    function copy(x,depth=0) {
+      valid(--budget>=0 && depth<=10);
+      if (x===null || typeof x==="boolean" || Number.isSafeInteger(x)) return x;
+      if (typeof x==="string") { valid(x.length<=256); return x; }
+      if (Array.isArray(x)) {
+        valid(x.length<=64);
+        return x.map(v=>copy(v,depth+1));
+      }
+      const out={};
+      for (const k of objectKeys(x)) {
+        valid(field(k));
+        out[k]=copy(x[k],depth+1);
+      }
+      return out;
+    }
+    function patch(base,d,depth=0) {
+      valid(--budget>=0 && depth<=10);
+      if (d===null) return base;
+      valid(Array.isArray(d) && (d.length===2 || d.length===3));
+      if (d[0]===0) {
+        valid(d.length===2);
+        return d[1]; // Checked by copy() before becoming the next base.
+      }
+      const array=Array.isArray(base);
+      valid(d[0]===1 && (array || record(base)));
+      const keys=objectKeys(d[1]);
+      const out=array?base.slice():{...base};
+      if (d.length===3) {
+        if (array) {
+          valid(bounded(d[2],64));
+          out.length=d[2];
+        } else {
+          valid(list(d[2],64));
+          for (const k of d[2]) {
+            valid(field(k) && Object.hasOwn(out,k) && !Object.hasOwn(d[1],k));
+            delete out[k];
+          }
+        }
+      }
+      for (const k of keys) {
+        if (array) valid(/^(0|[1-9][0-9]?)$/.test(k) && +k<out.length);
+        else valid(field(k));
+        const edit=d[1][k];
+        valid(Object.hasOwn(base,k) || (Array.isArray(edit) && edit[0]===0));
+        out[k]=patch(Object.hasOwn(base,k)?base[k]:undefined,edit,depth+1);
+      }
+      if (array) for (let i=0;i<out.length;i++) valid(Object.hasOwn(out,i));
+      return out;
+    }
+    const card = c => record(c) && typeof c.id==="string" && /^[0-3]-(?:[6-9]|1[0-4])$/.test(c.id) &&
+      Number.isInteger(c.suit) && c.suit>=-1 && c.suit<=3 && bounded(c.rank,15) && c.rank>=6;
+    const phases=["lottery","dealing","reveal","trump","bid","play","trick","round","end"];
+    function checkFrame(x) {
+      valid(record(x) && !Object.hasOwn(x,"history") && !Object.hasOwn(x,"roundTricks") &&
+        x.online===true && phases.includes(x.phase) && bounded(x.round,19) && list(x.players,4) &&
+        x.players.length===4 && list(x.remaining,36) && x.remaining.every(c=>c===null) &&
+        list(x.trick,4) && x.trick.every(t=>record(t) && bounded(t.seat,3) && card(t.card)) &&
+        list(x.lottery,36) && x.lottery.every(t=>record(t) && (t.seat===null || bounded(t.seat,3)) && card(t.card)));
+      for (const [i,p] of x.players.entries()) {
+        valid(record(p) && typeof p.name==="string" && list(p.hand,9) &&
+          p.hand.every(c=>i===0?card(c):c===null));
+      }
+    }
+    valid(packet.wire===2 && record(packet.view) && list(packet.view.history,20) &&
+      list(packet.view.roundTricks,9) && bounded(packet.historyFrom,20) &&
+      packet.historyFrom+packet.view.history.length<=20 && list(packet.events,64) && packet.events.length>0);
+    const {history,roundTricks,...view}=packet.view;
+    let base=copy(view);
+    checkFrame(base);
+    const fields=["type","seat","suit","card","bid","automatic","historyLength","trickCount"];
+    const types=["lottery","deal","trump","bid","play","trick","sweep","score"];
+    return packet.events.map(row=>{
+      valid(Array.isArray(row) && row.length===2);
+      const meta=copy(row[0]);
+      valid(objectKeys(meta).every(k=>fields.includes(k)) && types.includes(meta.type) &&
+        bounded(meta.historyLength,packet.historyFrom+history.length) && bounded(meta.trickCount,9) &&
+        (meta.seat==null || bounded(meta.seat,3)) && (meta.suit==null || bounded(meta.suit,3)) &&
+        (meta.bid===undefined || bounded(meta.bid,9)) && (meta.automatic===undefined || meta.automatic===true) &&
+        (meta.card==null || card(meta.card)));
+      if (["deal","bid","play","trick","sweep"].includes(meta.type)) valid(bounded(meta.seat,3));
+      if (meta.type==="deal") valid(meta.seat===0?card(meta.card):meta.card===null);
+      if (meta.type==="play" || meta.type==="lottery") valid(card(meta.card));
+      if (meta.type==="bid") valid(bounded(meta.bid,9));
+      if (meta.type==="trump") valid(meta.suit===null || bounded(meta.suit,3));
+      const state=copy(patch(base,row[1]));
+      checkFrame(state);
+      base=state;
+      return {...meta,state};
+    });
+  }
   function receive(s, packet) {
     if (active !== s) return;
     const previous = latest.room;
+    if (s.code[0]==="J" && (Object.hasOwn(packet,"wire") || Array.isArray(packet.events?.[0]))) {
+      if (!s.token || packet.room?.code!==s.code || packet.room?.spectator || packet.unchanged)
+        throw Object.assign(networkError(),{full:true});
+      packet={...packet,events:unpackTableEvents(packet)};
+    }
     if (packet.unchanged) {
       if (!previous) throw networkError();
       remember(s, previous);
@@ -362,6 +483,13 @@ window.TableRooms = ((legacy) => {
     finish(s, error.message, true);
     return true;
   }
+  function retryIn(s) {
+    return s.code[0]==="J" ? window.ClubTransport?.retryIn?.(s.code)||0 : 0;
+  }
+  function spread(delay,floor) {
+    // A common Retry-After date should not synchronize thousands of phones.
+    return floor>0 ? Math.max(delay,floor+Math.round(250*Math.random())) : delay;
+  }
   function schedule(s, delay) {
     if (active !== s || s.paused) return;
     clearTimeout(s.timer);
@@ -369,7 +497,8 @@ window.TableRooms = ((legacy) => {
     // Spectators don't keep the game alive.
     const quiet = s.token ? Math.max(100, s.pulseAt - Date.now()) : latest.room?.started ? 20000 : 8000;
     const interval = s.ws?.readyState === 1 ? quiet : document.hidden ? 6000 : latest.room?.started ? 880 : 1400;
-    s.timer = setTimeout(() => sync(s), delay ?? interval);
+    const floor=s.ws?.readyState===1 && !s.fresh ? 0 : retryIn(s);
+    s.timer = setTimeout(() => sync(s), spread(delay ?? interval,floor));
   }
   // A slow or failed HTTPS poll must not gate a return to push delivery.
   // Keep a single retry per session and spread simultaneous mobile retries.
@@ -398,7 +527,7 @@ window.TableRooms = ((legacy) => {
   }
   function connect(s) {
     if (s.code[0] !== "J" || active !== s || s.paused || s.ws || s.retryTimer != null ||
-        typeof WebSocket !== "function" || navigator.onLine === false) return;
+        typeof WebSocket !== "function" || navigator.onLine === false || retryIn(s)) return;
     const url = address(s.code);
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     const started = Date.now();
@@ -416,7 +545,7 @@ window.TableRooms = ((legacy) => {
         return;
       }
       retrySocket(s, reason || (event?.type === "error" ? "error" : "closed"));
-      schedule(s, 100);
+      schedule(s, 100+Math.round(250*Math.random()));
     }
     s.handshake = setTimeout(() => {
       if (socket.readyState !== 1) broken(null, "upgrade-timeout");
@@ -435,8 +564,8 @@ window.TableRooms = ((legacy) => {
       if (!alive()) return;
       let packet;
       try { packet = JSON.parse(event.data); }
-      catch { broken(); return; }
-      if (!packet || typeof packet !== "object") { broken(); return; }
+      catch { s.needFull=true; broken(); return; }
+      if (!packet || typeof packet !== "object") { s.needFull=true; broken(); return; }
       const waiter = s.waiters.get(packet.rid);
       if (waiter) {
         if (packet.error) waiter.reject(serverError(packet, packet.status || 500));
@@ -579,7 +708,7 @@ window.TableRooms = ((legacy) => {
       schedule(s);
     } catch (error) {
       if (active !== s || s.paused || s.syncRound !== round || expired(s,error)) return;
-      s.needFull = !!error.full || full;
+      s.needFull = s.needFull || !!error.full || full;
       const delay=error.full && !full ? 0 : Math.round(Math.min(5500,350 * 2 ** Math.min(4,s.failures++)) * (.85+.3*Math.random()));
       if(error.status===409 && s.token) {
         // A late close may have retired this tab. Renew the connection
@@ -622,7 +751,10 @@ window.TableRooms = ((legacy) => {
           let timer;
           const release=()=>{clearTimeout(timer);s.releaseWait=null;resolve();};
           s.releaseWait=release;
-          if(!s.paused)timer=setTimeout(release,navigator.onLine===false?5000:Math.round((250+Math.random()*200)*2**attempts));
+          if(!s.paused){
+            const delay=navigator.onLine===false?5000:Math.round((250+Math.random()*200)*2**attempts);
+            timer=setTimeout(release,spread(delay,retryIn(s)));
+          }
         });
       } finally {if(s.opening===controller)s.opening=null;}
     }
@@ -653,7 +785,13 @@ window.TableRooms = ((legacy) => {
       }
       const result = await admit(s, data);
       if (active !== s) throw new Error("Подключение отменено.");
-      receive(s, result);
+      try { receive(s, result); }
+      catch (error) {
+        if (!error.full || s.code[0]!=="J") throw error;
+        const snapshot=await admit(s,request(s,"sync",null,true));
+        if (active!==s) throw new Error("Подключение отменено.");
+        receive(s,snapshot);
+      }
       if (pendingJoin?.token === token) pendingJoin = null;
       s.reservation=null;
       emit({pending:false});
@@ -741,7 +879,7 @@ window.TableRooms = ((legacy) => {
       if (active === s) {
         // A 403 for a command may describe its permissions, not the seat.
         // A sync response is authoritative about whether the seat is lost.
-        s.needFull = !!error.full;
+        s.needFull = s.needFull || !!error.full;
         emit({error:error.message});
         schedule(s, 0);
       }
