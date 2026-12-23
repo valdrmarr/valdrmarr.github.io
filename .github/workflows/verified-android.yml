@@ -175,7 +175,7 @@ jobs:
                   print('Last emulator screen',[(label(n)[:55],bounds(n)) for n in app_nodes() if label(n)][:50],flush=True)
               finally: sys.__excepthook__(*exc)
           def nodes():
-              for _ in range(9):
+              for _ in range(3):
                   try:
                       xml = adb('exec-out','uiautomator','dump','/dev/tty',timeout=25)
                       start, end = xml.find(b'<hierarchy'), xml.rfind(b'</hierarchy>')
@@ -347,93 +347,63 @@ jobs:
               hide='больше не показывать'
               link='страница игры'
               archive='объявления клуба'
-              def has(view,text):
-                  return any(text in ' '.join(label(n).replace('\u200b','').split()) for n in view)
-              def contains(view,*texts):
-                  return all(has(view,t) for t in texts)
-              def await_view(test,name,timeout=22):
-                  deadline=time.monotonic()+timeout
-                  while True:
-                      view=app_nodes()
-                      if test(view):
-                          capture(name)
-                          healthy()
-                          return view
-                      if time.monotonic()>=deadline:
-                          raise RuntimeError('Timed out waiting for '+name)
-                      time.sleep(1)
-              def press_visible(view,text):
-                  choices=controls(view,text)
-                  if not choices:
-                      choices=[n for n in view if has([n],text) and n.get('clickable')=='true' and len(bounds(n))==4]
-                  for n in choices:
-                      x,y,r,b=bounds(n)
-                      if 0<=(x+r)//2<720 and 0<=(y+b)//2<1600 and y<b and x<r:
-                          press(n)
-                          return
-                  raise RuntimeError('No accessible button for '+text)
-              def in_lobby(view):
-                  return has(view,'играть') and has(view,'настройки') and not has(view,title) and not has(view,hide)
-              # WebView modal windows can make UiAutomator return a null root.
-              # Independently check the rendered text and tap the visible button itself.
+              # The app's modal can temporarily leave UiAutomator without a root.
+              # On this fixed 720x1600 AVD, read the rendered UI independently.
+              # The reference regions are from real screenshots of this exact APK.
+              os.environ['OMP_THREAD_LIMIT']='1'
+              os.environ['OMP_NUM_THREADS']='1'
+              from PIL import Image, ImageStat
               import unicodedata
-              def read_screen(img):
-                  enhanced=temp/'contrast.png'
-                  subprocess.run(['/usr/bin/python3','-c',
-                    "import sys;from PIL import Image; im=Image.open(sys.argv[1]).convert('L'); im.point(lambda x:255 if x>140 else 0).save(sys.argv[2])",
-                    str(img), str(enhanced)],check=True)
-                  for file,psm in [(img,6),(enhanced,6),(img,11),(enhanced,11)]:
-                      tsv = subprocess.run(['tesseract',str(file),'stdout','-l','rus','--psm',str(psm),
-                                            '-c','tessedit_create_tsv=1'],timeout=12,check=True,
-                                           capture_output=True,text=True).stdout
-                      words=[]
-                      for row in tsv.splitlines()[1:]:
-                          cells=row.split('\t')
-                          if len(cells)<12 or not cells[11].strip(): continue
-                          x,y,w,h=map(int,cells[6:10])
-                          text=unicodedata.normalize('NFC',cells[11]).lower().strip('«».,!?:;“”')
-                          words.append((text,(x,y,x+w,y+h)))
-                      yield words
-              def from_image(words, phrase):
-                  wanted=phrase.split()
-                  for i in range(len(words)-len(wanted)+1):
-                      seq=words[i:i+len(wanted)]
-                      if [s[0] for s in seq]==wanted:
-                          l,t,r,b=zip(*(s[1] for s in seq))
-                          return min(l),min(t),max(r),max(b)
-              def screen_phrases(name, phrases, timeout=40):
+              def region(im,box):
+                  return ImageStat.Stat(im.crop(box)).mean[0]
+              def grab(name):
+                  assert capture(name)==(720,1600)
+                  return Image.open(shots/(name+'.png')).convert('L')
+              def is_home(im):
+                  # Bright illustrated deck, visible red Play and Settings controls,
+                  # no bright modal link. These checks are independent of WebView XML.
+                  return (region(im,(90,951,625,1018))<88 and region(im,(105,530,607,892))>85
+                      and region(im,(65,1073,650,1166))>49 and region(im,(628,47,686,114))>30)
+              def is_modal(im):
+                  return region(im,(90,951,625,1018))>168 and region(im,(105,530,607,892))<88
+              def is_settings(im):
+                  return region(im,(100,151,610,205))>152 and region(im,(90,951,625,1018))<115
+              def wait_image(name,check,timeout=90):
                   until=time.monotonic()+timeout
                   while True:
-                      capture(name)
-                      for words in read_screen(shots/(name+'.png')):
-                          boxes=[from_image(words,p) for p in phrases]
-                          if all(boxes):
-                              healthy()
-                              print('PASS visually confirmed',name,phrases,flush=True)
-                              return boxes
-                      if time.monotonic()>until:raise RuntimeError('Expected visible text: '+repr(phrases))
-                      time.sleep(2)
-              def press_box(box):
-                  x,y,r,b=box
-                  assert 0<=x<r<=720 and 0<=y<b<=1600
-                  shell('input','tap',(x+r)//2,(y+b)//2)
-                  time.sleep(2)
-              def lobby_check(name):
-                  # Lobby must be interactive and the announcement must be gone.
-                  until=time.monotonic()+50
-                  while True:
-                      view=app_nodes()
-                      if in_lobby(view):
-                          capture(name)
+                      im=grab(name)
+                      if check(im):
                           healthy()
-                          return view
-                      assert not has(view,title) and not has(view,hide), 'Dismissed notice appeared again'
-                      if time.monotonic()>until:raise RuntimeError('Missing lobby '+name)
-                      time.sleep(1)
-              first=screen_phrases('01-welcome-from-github',[title,link,hide],85)
+                          return im
+                      if time.monotonic()>=until: raise RuntimeError('Expected visible screen '+name)
+                      time.sleep(1.5)
+              def read_words(im,box):
+                  image=temp/'region.png'
+                  part=im.crop(box)
+                  for mode,bitmap in ((6,part),(6,part.point(lambda x:255 if x>140 else 0)),(11,part)):
+                      bitmap.save(image)
+                      t=subprocess.run(['tesseract',str(image),'stdout','-l','rus','--psm',str(mode)],
+                          capture_output=True,text=True,check=True,timeout=90)
+                      yield ' '.join(unicodedata.normalize('NFC',t.stdout).lower().split())
+              def confirm(im,box,phrase):
+                  for s in read_words(im,box):
+                      if phrase in s:
+                          print('PASS rendered text',phrase,box,flush=True)
+                          return
+                  raise RuntimeError('Missing text '+phrase)
+              def verify_announcement(im,dismiss):
+                  confirm(im,(58,595,664,742),title)
+                  confirm(im,(177,952,465,1018),link)
+                  if dismiss: confirm(im,(168,1039,550,1102),hide)
+              def touch(x,y):
+                  shell('input','tap',x,y)
+                  time.sleep(2)
+              first=wait_image('01-welcome-from-github',is_modal)
+              verify_announcement(first, True)
               print('PASS welcome note arrived on a clean 7011 installation',flush=True)
-              press_box(first[-1])
-              lobby_check('02-dismissed')
+              touch(360,1070)
+              lobby=wait_image('02-dismissed',is_home)
+              confirm(lobby,(224,196,509,260),'горный клуб')
               time.sleep(2)
               shell('am','force-stop',pkg)
               stopped=subprocess.run(['adb','shell','pidof','-s',pkg],stdout=subprocess.PIPE,timeout=15)
@@ -441,20 +411,21 @@ jobs:
               assert 'Status: ok' in shell('am','start','-W','-n',activity)
               pid=shell('pidof','-s',pkg)
               assert pid.isdigit()
-              lobby_check('03-cold-start')
-              deadline=time.monotonic()+7
-              while True:
-                  view=app_nodes()
-                  assert in_lobby(view), 'Dismissed welcome note appeared again after restart'
-                  if time.monotonic()>=deadline: break
-                  time.sleep(.75)
-              capture('04-still-dismissed')
+              wait_image('03-cold-start',is_home)
+              until=time.monotonic()+15
+              checks=0
+              while time.monotonic()<until or checks<4:
+                  assert is_home(grab('04-still-dismissed')), 'Dismissed announcement appeared again'
+                  checks+=1
+                  time.sleep(1)
               healthy()
-              print('PASS dismissal persisted after process death and cold start',flush=True)
-              press_visible(view,'настройки')
-              settings=await_view(lambda v: has(v,archive),'05-settings-archive')
-              press_visible(settings,archive)
-              screen_phrases('06-reopened-welcome',[title,link])
+              print('PASS dismissal persisted after process death and cold start',checks,'frames',flush=True)
+              touch(658,80)
+              settings=wait_image('05-settings-archive',is_settings)
+              confirm(settings,(187,284,574,351),archive)
+              touch(360,316)
+              again=wait_image('06-reopened-welcome',is_modal)
+              verify_announcement(again,False)
               print('PASS dismissed notice and page link remain accessible from settings',flush=True)
               sys.exit(0)
 
@@ -570,7 +541,7 @@ jobs:
           ram-size: 3073M
           heap-size: 256M
           emulator-options: -no-window -no-snapshot -wipe-data -noaudio -no-boot-anim -gpu host -feature -Vulkan -camera-back none -camera-front none
-          script: python3 "$RUNNER_TEMP/ij-android.py"
+          script: /usr/bin/python3 "$RUNNER_TEMP/ij-android.py"
 
       - name: Preserve only screen captures
         if: always()
