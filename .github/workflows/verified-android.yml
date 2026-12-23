@@ -96,6 +96,14 @@ jobs:
           print('PASS all 214 payload entries match the reviewed direct release')
           PY
 
+      - name: Read visible modal text from Android screenshots
+        if: matrix.mode == 'notices'
+        run: |
+          set -euo pipefail
+          sudo apt-get -o Acquire::Retries=3 update -qq
+          sudo apt-get -o Acquire::Retries=3 install -y -qq tesseract-ocr tesseract-ocr-rus python3-pil
+          tesseract --list-langs | grep -Fx 'rus'
+
       - name: Verify that the public welcome feed is available
         if: matrix.mode == 'notices'
         shell: bash
@@ -167,7 +175,7 @@ jobs:
                   print('Last emulator screen',[(label(n)[:55],bounds(n)) for n in app_nodes() if label(n)][:50],flush=True)
               finally: sys.__excepthook__(*exc)
           def nodes():
-              for _ in range(3):
+              for _ in range(9):
                   try:
                       xml = adb('exec-out','uiautomator','dump','/dev/tty',timeout=25)
                       start, end = xml.find(b'<hierarchy'), xml.rfind(b'</hierarchy>')
@@ -328,7 +336,7 @@ jobs:
           pid=shell('pidof','-s',pkg)
           assert pid.isdigit()
           time.sleep(5)
-          for n in nodes():
+          for n in (nodes() if mode!='notices' else []):
               if n.get('package')=='com.android.systemui' and label(n) in ('got it','понятно'):
                   press(n)
                   break
@@ -366,10 +374,66 @@ jobs:
                   raise RuntimeError('No accessible button for '+text)
               def in_lobby(view):
                   return has(view,'играть') and has(view,'настройки') and not has(view,title) and not has(view,hide)
-              first=await_view(lambda v: contains(v,title,hide),'01-welcome-from-github',75)
+              # WebView modal windows can make UiAutomator return a null root.
+              # Independently check the rendered text and tap the visible button itself.
+              import unicodedata
+              def read_screen(img):
+                  enhanced=temp/'contrast.png'
+                  subprocess.run(['/usr/bin/python3','-c',
+                    "import sys;from PIL import Image; im=Image.open(sys.argv[1]).convert('L'); im.point(lambda x:255 if x>140 else 0).save(sys.argv[2])",
+                    str(img), str(enhanced)],check=True)
+                  for file,psm in [(img,6),(enhanced,6),(img,11),(enhanced,11)]:
+                      tsv = subprocess.run(['tesseract',str(file),'stdout','-l','rus','--psm',str(psm),
+                                            '-c','tessedit_create_tsv=1'],timeout=12,check=True,
+                                           capture_output=True,text=True).stdout
+                      words=[]
+                      for row in tsv.splitlines()[1:]:
+                          cells=row.split('\t')
+                          if len(cells)<12 or not cells[11].strip(): continue
+                          x,y,w,h=map(int,cells[6:10])
+                          text=unicodedata.normalize('NFC',cells[11]).lower().strip('«».,!?:;“”')
+                          words.append((text,(x,y,x+w,y+h)))
+                      yield words
+              def from_image(words, phrase):
+                  wanted=phrase.split()
+                  for i in range(len(words)-len(wanted)+1):
+                      seq=words[i:i+len(wanted)]
+                      if [s[0] for s in seq]==wanted:
+                          l,t,r,b=zip(*(s[1] for s in seq))
+                          return min(l),min(t),max(r),max(b)
+              def screen_phrases(name, phrases, timeout=40):
+                  until=time.monotonic()+timeout
+                  while True:
+                      capture(name)
+                      for words in read_screen(shots/(name+'.png')):
+                          boxes=[from_image(words,p) for p in phrases]
+                          if all(boxes):
+                              healthy()
+                              print('PASS visually confirmed',name,phrases,flush=True)
+                              return boxes
+                      if time.monotonic()>until:raise RuntimeError('Expected visible text: '+repr(phrases))
+                      time.sleep(2)
+              def press_box(box):
+                  x,y,r,b=box
+                  assert 0<=x<r<=720 and 0<=y<b<=1600
+                  shell('input','tap',(x+r)//2,(y+b)//2)
+                  time.sleep(2)
+              def lobby_check(name):
+                  # Lobby must be interactive and the announcement must be gone.
+                  until=time.monotonic()+50
+                  while True:
+                      view=app_nodes()
+                      if in_lobby(view):
+                          capture(name)
+                          healthy()
+                          return view
+                      assert not has(view,title) and not has(view,hide), 'Dismissed notice appeared again'
+                      if time.monotonic()>until:raise RuntimeError('Missing lobby '+name)
+                      time.sleep(1)
+              first=screen_phrases('01-welcome-from-github',[title,link,hide],85)
               print('PASS welcome note arrived on a clean 7011 installation',flush=True)
-              press_visible(first,hide)
-              await_view(in_lobby,'02-dismissed')
+              press_box(first[-1])
+              lobby_check('02-dismissed')
               time.sleep(2)
               shell('am','force-stop',pkg)
               stopped=subprocess.run(['adb','shell','pidof','-s',pkg],stdout=subprocess.PIPE,timeout=15)
@@ -377,8 +441,7 @@ jobs:
               assert 'Status: ok' in shell('am','start','-W','-n',activity)
               pid=shell('pidof','-s',pkg)
               assert pid.isdigit()
-              first_home=await_view(lambda v: in_lobby(v) or has(v,title),'03-cold-start')
-              assert in_lobby(first_home), 'Dismissed welcome note appeared again at launch'
+              lobby_check('03-cold-start')
               deadline=time.monotonic()+7
               while True:
                   view=app_nodes()
@@ -391,7 +454,7 @@ jobs:
               press_visible(view,'настройки')
               settings=await_view(lambda v: has(v,archive),'05-settings-archive')
               press_visible(settings,archive)
-              await_view(lambda v: contains(v,title,link),'06-reopened-welcome')
+              screen_phrases('06-reopened-welcome',[title,link])
               print('PASS dismissed notice and page link remain accessible from settings',flush=True)
               sys.exit(0)
 
