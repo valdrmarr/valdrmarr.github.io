@@ -20,7 +20,7 @@ window.TableRooms = ((legacy) => {
   // polling HTTPS every 880 ms during play, independently of this deadline.
   const upgradeDeadline = 10000;
   const listeners = new Set(), reactions = new Set(), reactionErrors = new Set();
-  const idle = {room:null, view:null, status:"idle", pending:false, error:"", previousSheet:null};
+  const idle = {room:null, view:null, status:"idle", pending:false, pausedService:false, error:"", previousSheet:null};
   let latest = idle, active = null, oldActive = false;
 
   function notify(set, value) {
@@ -142,7 +142,9 @@ window.TableRooms = ((legacy) => {
     return Object.assign(new Error("Сервер стола не ответил. Попробуйте подключиться ещё раз."), {network:true});
   }
   function serverError(packet, status) {
-    return Object.assign(new Error(packet?.error || "Сервер игры временно недоступен."), {status, confirmed:!!packet?.error});
+    const pausedService=status===503 && packet?.pausedService===true;
+    return Object.assign(new Error(packet?.error || "Сервер игры временно недоступен."),
+      {status, confirmed:!!packet?.error, pausedService, retryAfterMs:packet?.retryAfterMs});
   }
   // Cross-origin tables can accept a UTF-8 JSON string without preflight.
   // Keep the negotiated transport separate from earlier protocol versions.
@@ -178,7 +180,7 @@ window.TableRooms = ((legacy) => {
     try {
       return await exchange(code, payload, first, payload.op==="inspect" ? 3800 : 7500);
     } catch (error) {
-      if (!safe || navigator.onLine === false || (!error.network && ![415,502,503,504].includes(error.status))) throw error;
+      if (!safe || error.pausedService || navigator.onLine === false || (!error.network && ![415,502,503,504].includes(error.status))) throw error;
       const alternate = code[0] === "J" || (code[0] === "S" && endpoint !== location.origin);
       const next = alternate ? (first===simpleType ? jsonType : simpleType) : first;
       const result = await exchange(code,payload,next,payload.op==="inspect" ? 4000 : 7500);
@@ -187,10 +189,15 @@ window.TableRooms = ((legacy) => {
     }
   }
   async function inspect(value) {
-    return post(codeFrom(value), {op:"inspect", rid:hex(16)});
+    const code=codeFrom(value);
+    return post(code, {op:"inspect", rid:hex(16), ...(code[0]==="J"?{wire:2}:{})});
   }
   function request(s, op, extra, full = false) {
     const data = {...extra, op, rid:hex(16)};
+    if (s.code[0]==="J") {
+      data.wire=2;
+      if (full && op==="sync") data.full=1;
+    }
     if (s.token) {
       data.token = s.token;
       data.tab = s.tab;
@@ -264,9 +271,125 @@ window.TableRooms = ((legacy) => {
         packet.room.matchNumber!==room.matchNumber || packet.room.spectator)) return;
     receiveReactions(s,packet);
   }
+  // Wire 2 is scoped to a single, already private packet. Animation rows start
+  // from this packet's final view, never a previous response or another seat.
+  // Validate all rows before publishing anything, including history cursors.
+  function unpackTableEvents(packet) {
+    const valid = ok => {
+      if (!ok) throw Object.assign(new Error("Восстанавливаем состояние стола."),{full:true});
+    };
+    const record = x => x!==null && typeof x==="object" && !Array.isArray(x);
+    const bounded = (n,max) => Number.isInteger(n) && n>=0 && n<=max;
+    const field = k => typeof k==="string" && /^[a-zA-Z][a-zA-Z0-9_]{0,39}$/.test(k) &&
+      k!=="constructor" && k!=="prototype";
+    const list = (x,n) => Array.isArray(x) && x.length<=n;
+    const objectKeys = x => {
+      valid(record(x));
+      const keys=Object.keys(x);
+      valid(keys.length<=64);
+      return keys;
+    };
+    // Bound both patch work and fully materialized frames. Copying each state
+    // also preserves the original client's per-animation object ownership.
+    let budget=65536;
+    function copy(x,depth=0) {
+      valid(--budget>=0 && depth<=10);
+      if (x===null || typeof x==="boolean" || Number.isSafeInteger(x)) return x;
+      if (typeof x==="string") { valid(x.length<=256); return x; }
+      if (Array.isArray(x)) {
+        valid(x.length<=64);
+        return x.map(v=>copy(v,depth+1));
+      }
+      const out={};
+      for (const k of objectKeys(x)) {
+        valid(field(k));
+        out[k]=copy(x[k],depth+1);
+      }
+      return out;
+    }
+    function patch(base,d,depth=0) {
+      valid(--budget>=0 && depth<=10);
+      if (d===null) return base;
+      valid(Array.isArray(d) && (d.length===2 || d.length===3));
+      if (d[0]===0) {
+        valid(d.length===2);
+        return d[1]; // Checked by copy() before becoming the next base.
+      }
+      const array=Array.isArray(base);
+      valid(d[0]===1 && (array || record(base)));
+      const keys=objectKeys(d[1]);
+      const out=array?base.slice():{...base};
+      if (d.length===3) {
+        if (array) {
+          valid(bounded(d[2],64));
+          out.length=d[2];
+        } else {
+          valid(list(d[2],64));
+          for (const k of d[2]) {
+            valid(field(k) && Object.hasOwn(out,k) && !Object.hasOwn(d[1],k));
+            delete out[k];
+          }
+        }
+      }
+      for (const k of keys) {
+        if (array) valid(/^(0|[1-9][0-9]?)$/.test(k) && +k<out.length);
+        else valid(field(k));
+        const edit=d[1][k];
+        valid(Object.hasOwn(base,k) || (Array.isArray(edit) && edit[0]===0));
+        out[k]=patch(Object.hasOwn(base,k)?base[k]:undefined,edit,depth+1);
+      }
+      if (array) for (let i=0;i<out.length;i++) valid(Object.hasOwn(out,i));
+      return out;
+    }
+    const card = c => record(c) && typeof c.id==="string" && /^[0-3]-(?:[6-9]|1[0-4])$/.test(c.id) &&
+      Number.isInteger(c.suit) && c.suit>=-1 && c.suit<=3 && bounded(c.rank,15) && c.rank>=6;
+    const phases=["lottery","dealing","reveal","trump","bid","play","trick","round","end"];
+    function checkFrame(x) {
+      valid(record(x) && !Object.hasOwn(x,"history") && !Object.hasOwn(x,"roundTricks") &&
+        x.online===true && phases.includes(x.phase) && bounded(x.round,19) && list(x.players,4) &&
+        x.players.length===4 && list(x.remaining,36) && x.remaining.every(c=>c===null) &&
+        list(x.trick,4) && x.trick.every(t=>record(t) && bounded(t.seat,3) && card(t.card)) &&
+        list(x.lottery,36) && x.lottery.every(t=>record(t) && (t.seat===null || bounded(t.seat,3)) && card(t.card)));
+      for (const [i,p] of x.players.entries()) {
+        valid(record(p) && typeof p.name==="string" && list(p.hand,9) &&
+          p.hand.every(c=>i===0?card(c):c===null));
+      }
+    }
+    valid(packet.wire===2 && record(packet.view) && list(packet.view.history,20) &&
+      list(packet.view.roundTricks,9) && bounded(packet.historyFrom,20) &&
+      packet.historyFrom+packet.view.history.length<=20 && list(packet.events,64) && packet.events.length>0);
+    const {history,roundTricks,...view}=packet.view;
+    let base=copy(view);
+    checkFrame(base);
+    const fields=["type","seat","suit","card","bid","automatic","historyLength","trickCount"];
+    const types=["lottery","deal","trump","bid","play","trick","sweep","score"];
+    return packet.events.map(row=>{
+      valid(Array.isArray(row) && row.length===2);
+      const meta=copy(row[0]);
+      valid(objectKeys(meta).every(k=>fields.includes(k)) && types.includes(meta.type) &&
+        bounded(meta.historyLength,packet.historyFrom+history.length) && bounded(meta.trickCount,9) &&
+        (meta.seat==null || bounded(meta.seat,3)) && (meta.suit==null || bounded(meta.suit,3)) &&
+        (meta.bid===undefined || bounded(meta.bid,9)) && (meta.automatic===undefined || meta.automatic===true) &&
+        (meta.card==null || card(meta.card)));
+      if (["deal","bid","play","trick","sweep"].includes(meta.type)) valid(bounded(meta.seat,3));
+      if (meta.type==="deal") valid(meta.seat===0?card(meta.card):meta.card===null);
+      if (meta.type==="play" || meta.type==="lottery") valid(card(meta.card));
+      if (meta.type==="bid") valid(bounded(meta.bid,9));
+      if (meta.type==="trump") valid(meta.suit===null || bounded(meta.suit,3));
+      const state=copy(patch(base,row[1]));
+      checkFrame(state);
+      base=state;
+      return {...meta,state};
+    });
+  }
   function receive(s, packet) {
     if (active !== s) return;
     const previous = latest.room;
+    if (s.code[0]==="J" && (Object.hasOwn(packet,"wire") || Array.isArray(packet.events?.[0]))) {
+      if (!s.token || packet.room?.code!==s.code || packet.room?.spectator || packet.unchanged)
+        throw Object.assign(networkError(),{full:true});
+      packet={...packet,events:unpackTableEvents(packet)};
+    }
     if (packet.unchanged) {
       if (!previous) throw networkError();
       remember(s, previous);
@@ -328,7 +451,7 @@ window.TableRooms = ((legacy) => {
       if (s.code[0]==="J") s.reactionAfter=0;
       if (s.code[0]==="J" && room.reactions) s.pulseAt=Math.min(s.pulseAt,Date.now()+reactionSyncMs);
     }
-    emit({room, view, previousSheet, status:"ready", error:s.storageError}, events);
+    emit({room, view, previousSheet, status:"ready", pausedService:false, error:s.storageError}, events);
     receiveReactions(s,packet);
   }
 
@@ -346,12 +469,15 @@ window.TableRooms = ((legacy) => {
   }
   function finish(s, message = "", expired = false) {
     if (active !== s) return;
+    hideQueue(s);
     if (expired) forget(s);
     active = null;
     s.opening?.abort();
     s.probe?.abort();
     s.tailProbe?.abort();
     s.command?.abort();
+    s.held?.resolve();
+    s.held=null;
     s.releaseWait?.();
     clearTimeout(s.timer);
     detach(s);
@@ -362,6 +488,32 @@ window.TableRooms = ((legacy) => {
     finish(s, error.message, true);
     return true;
   }
+  function retryIn(s) {
+    return Math.max(recoveryWait(s),s.code[0]==="J" ? window.ClubTransport?.retryIn?.(s.code)||0 : 0);
+  }
+  function recoveryWait(s) {
+    return Math.max(0,(s.recovery?.until||0)-Date.now());
+  }
+  // Keep the last confirmed hand and seat. Reconnecting already cancels
+  // previews, locks input and hides the clock in the existing table UI.
+  // A mobile lifecycle pause (s.paused) is independent of a server pause.
+  function beginRecovery(s,error) {
+    const ms=Number.isSafeInteger(error.retryAfterMs) && error.retryAfterMs>0 ? error.retryAfterMs : 1000;
+    const pausedService=error.pausedService===true || latest.pausedService===true;
+    s.recovery={until:Date.now()+Math.max(recoveryWait(s),Math.min(ms,86400000))};
+    s.needFull=true;
+    const room=latest.room && {...latest.room,turnClock:null,nextDealAt:null};
+    const message=s.held?.data.op==="start" ?
+      (pausedService?"Сервер на паузе. Дождёмся связи и проверим запуск партии.":"Проверяем, началась ли партия.") :
+      !pausedService?"Проверяем, принят ли ход.":
+      s.held?"Игра на паузе. Ход отправим автоматически.":"Игра на паузе. Ждём сервер.";
+    emit({room,pausedService,status:"reconnecting",error:message});
+    if(room)schedule(s,0);
+  }
+  function spread(delay,floor) {
+    // A common Retry-After date should not synchronize thousands of phones.
+    return floor>0 ? Math.max(delay,floor+Math.round(250*Math.random())) : delay;
+  }
   function schedule(s, delay) {
     if (active !== s || s.paused) return;
     clearTimeout(s.timer);
@@ -369,7 +521,8 @@ window.TableRooms = ((legacy) => {
     // Spectators don't keep the game alive.
     const quiet = s.token ? Math.max(100, s.pulseAt - Date.now()) : latest.room?.started ? 20000 : 8000;
     const interval = s.ws?.readyState === 1 ? quiet : document.hidden ? 6000 : latest.room?.started ? 880 : 1400;
-    s.timer = setTimeout(() => sync(s), delay ?? interval);
+    const floor=s.ws?.readyState===1 && !s.fresh ? recoveryWait(s) : retryIn(s);
+    s.timer = setTimeout(() => sync(s), spread(delay ?? interval,floor));
   }
   // A slow or failed HTTPS poll must not gate a return to push delivery.
   // Keep a single retry per session and spread simultaneous mobile retries.
@@ -398,7 +551,7 @@ window.TableRooms = ((legacy) => {
   }
   function connect(s) {
     if (s.code[0] !== "J" || active !== s || s.paused || s.ws || s.retryTimer != null ||
-        typeof WebSocket !== "function" || navigator.onLine === false) return;
+        typeof WebSocket !== "function" || navigator.onLine === false || retryIn(s)) return;
     const url = address(s.code);
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     const started = Date.now();
@@ -416,7 +569,7 @@ window.TableRooms = ((legacy) => {
         return;
       }
       retrySocket(s, reason || (event?.type === "error" ? "error" : "closed"));
-      schedule(s, 100);
+      schedule(s, 100+Math.round(250*Math.random()));
     }
     s.handshake = setTimeout(() => {
       if (socket.readyState !== 1) broken(null, "upgrade-timeout");
@@ -435,8 +588,8 @@ window.TableRooms = ((legacy) => {
       if (!alive()) return;
       let packet;
       try { packet = JSON.parse(event.data); }
-      catch { broken(); return; }
-      if (!packet || typeof packet !== "object") { broken(); return; }
+      catch { s.needFull=true; broken(); return; }
+      if (!packet || typeof packet !== "object") { s.needFull=true; broken(); return; }
       const waiter = s.waiters.get(packet.rid);
       if (waiter) {
         if (packet.error) waiter.reject(serverError(packet, packet.status || 500));
@@ -448,9 +601,12 @@ window.TableRooms = ((legacy) => {
       if (Object.hasOwn(packet,"rid")) return;
       if (packet.error) {
         const error = serverError(packet, packet.status);
+        if (error.pausedService) {beginRecovery(s,error);return;}
         if (!expired(s,error)) broken();
         return;
       }
+      // A push queued before the outage cannot resume a stopped clock.
+      if(s.recovery)return;
       if (packet.reaction) {
         const prev=packet.previousReaction, next=packet.reaction;
         if (prev?.eventId && next.eventId && prev.seat===next.seat && prev.match===next.match &&
@@ -534,9 +690,19 @@ window.TableRooms = ((legacy) => {
     // precisely the same request ID and game revision through HTTPS.
     return post(s.code, payload, options);
   }
+  // A start authorizes this lobby, including its empty seats. A player
+  // replacement can have the same display name, so also bind the revision.
+  function lobbyKey(room) {
+    if (!room?.host || room.seat!==0 || room.spectator || room.started!==false ||
+        !Array.isArray(room.seats) || room.seats.length!==4 || !room.seats[0]) return null;
+    return JSON.stringify([room.revision,room.matchNumber,room.gameRevision,
+      room.seats.map(p=>p && [p.name,p.avatar,p.online])]);
+  }
   async function sync(s, handshake = false) {
     if (active !== s || s.paused || !latest.room) return;
-    if (s.syncing && !handshake) { s.resync = true; return; }
+    if (recoveryWait(s)) {schedule(s,0);return;}
+    const recovery=s.recovery;
+    if (s.syncing && (!handshake || recovery)) { s.resync = true; return; }
     const fresh=!!s.fresh;
     s.fresh=false;
     const epoch=s.epoch, tab=s.tab, scope=s.reactionAt;
@@ -551,15 +717,47 @@ window.TableRooms = ((legacy) => {
     s.syncProbeHTTP=fresh || s.ws?.readyState!==1;
     const syncingSocket = s.syncProbeHTTP ? null : s.ws;
     const probe=s.probe=new AbortController();
-    const full = s.needFull || fresh;
+    const full = s.needFull || fresh || !!recovery;
+    let replaying=false, startError;
     s.needFull = false;
     try {
       const data=request(s,"sync",fresh ? {fresh:1} : null,full);
-      const packet = await send(s,data,{http:fresh,signal:probe.signal,timeout:4100,hedge:650});
+      let packet = await send(s,data,{http:fresh,signal:probe.signal,timeout:4100,hedge:650});
       if (active !== s || s.paused || epoch!==s.epoch || tab!==s.tab) return;
+      if (recovery!==s.recovery)return;
       if (s.syncRound!==round) {
         if (scope===s.reactionAt) receiveLateReactions(s,packet);
         return;
+      }
+      if (recovery) {
+        // A missing ACK may hide an already committed command. Ask for a
+        // fresh private snapshot first. Presence/clock updates can change
+        // room.revision without changing the underlying decision.
+        const room=packet.room, held=s.held;
+        if (!room || room.code!==s.code || room.revision<latest.room.revision || packet.unchanged)
+          throw networkError();
+        const start=held?.data.op==="start";
+        if (start) {
+          if (room.started) {
+            // A lost ACK can hide a completed deal. Consume the private
+            // snapshot and never issue a second start for a running match.
+            if (!room.host || room.seat!==held.seat || room.matchNumber!==held.data.match+1)
+              startError=new Error("Партия за столом изменилась.");
+          } else if (!held.lobby || lobbyKey(room)!==held.lobby) {
+            startError=new Error("Стол изменился. Проверьте состав игроков перед запуском.");
+          } else if (held.retries>=3) {
+            startError=new Error("Сервер пока не смог запустить партию. Повторите запуск.");
+          }
+        }
+        if (held && (start ? !room.started && !startError :
+            room.seat===held.seat && room.matchNumber===held.data.match &&
+            room.gameRevision===held.data.revision && !room.spectator && packet.view)) {
+          replaying=true;
+          if (start) held.retries++;
+          const move=held.data.tab===tab ? held.data : {...held.data,tab,seq:++s.seq};
+          packet=await send(s,move,{signal:probe.signal});
+          if (active!==s || s.paused || epoch!==s.epoch || tab!==s.tab || s.syncRound!==round || recovery!==s.recovery)return;
+        }
       }
       if (packet.unchanged && data.known!==latest.room.revision) {
         if (scope===s.reactionAt) receiveLateReactions(s,packet);
@@ -567,6 +765,16 @@ window.TableRooms = ((legacy) => {
         return;
       }
       receive(s, packet);
+      if (recovery) {
+        if (latest.status!=="ready")throw networkError();
+        s.recovery=null;
+        if (s.held) {
+          if (startError) s.held.reject(startError);
+          else s.held.resolve();
+          s.held=null;
+          emit({pending:false,...(startError && {error:startError.message})});
+        }
+      }
       s.failures = 0;
       // Only a valid sync on this socket confirms its subscription. An
       // HTTPS response racing an upgrade must not clear the retry backoff.
@@ -578,8 +786,20 @@ window.TableRooms = ((legacy) => {
       connect(s);
       schedule(s);
     } catch (error) {
-      if (active !== s || s.paused || s.syncRound !== round || expired(s,error)) return;
-      s.needFull = !!error.full || full;
+      if (active !== s || s.paused || s.syncRound !== round || recovery!==s.recovery) return;
+      if (error.pausedService) {beginRecovery(s,error);return;}
+      if (s.held && (error.status===429 || s.held.data.op==="start" && error.status===503)) {beginRecovery(s,error);return;}
+      if (!replaying && expired(s,error))return;
+      if (replaying && error.confirmed && !retriable(error)) {
+        // A definitive move rejection is not an expired seat. Reconcile
+        // with a full sync instead of retrying an invalid command forever.
+        s.held.reject(error);
+        s.held=null;
+        emit({pending:false});
+        schedule(s,0);
+        return;
+      }
+      s.needFull = s.needFull || !!error.full || full;
       const delay=error.full && !full ? 0 : Math.round(Math.min(5500,350 * 2 ** Math.min(4,s.failures++)) * (.85+.3*Math.random()));
       if(error.status===409 && s.token) {
         // A late close may have retired this tab. Renew the connection
@@ -587,7 +807,7 @@ window.TableRooms = ((legacy) => {
         s.tab=hex(16);detach(s);s.fresh=true;
       }
       if (!s.fresh && retriable(error)) connect(s);
-      emit({status:"reconnecting",error:"Повторяем подключение автоматически."});
+      if(!s.recovery)emit({status:"reconnecting",error:"Повторяем подключение автоматически."});
       schedule(s, delay);
     } finally {
       if (s.tailProbe===probe) s.tailProbe=null;
@@ -606,24 +826,157 @@ window.TableRooms = ((legacy) => {
   const retriable=error=>error.network || [408,425,429,500,502,503,504].includes(error.status);
   // One user action, one immutable admission. A retry can never create a
   // second room or allocate a second seat even after a lost acknowledgement.
+  // Only a matching admission response can open the waiting screen. The
+  // ticket stays in this session. Neither the DOM nor telemetry gets secrets.
+  function showQueue(s,position) {
+    if (!document.body || !document.createElement || active!==s) return;
+    if (!s.queuePanel) {
+      const dialog=document.createElement("dialog");
+      dialog.setAttribute("aria-label","Очередь на создание стола");
+      dialog.setAttribute("data-ij-queue","");
+      const surface=document.createElement("div");
+      const root=surface.attachShadow({mode:"open"});
+      root.innerHTML=`
+        <style>
+          *{box-sizing:border-box}
+          section{padding:clamp(22px,6vw,34px);position:relative;text-align:center;
+            border:1px solid #aa9363;border-radius:20px;overflow:hidden;
+            color:#f5efdd;background:radial-gradient(ellipse at 50% 20%,#204c40,#0e2d27 58%,#0a1f1b);
+            font:16px/1.45 system-ui,sans-serif}
+          section::before{content:"";position:absolute;inset:6px;border-radius:14px;
+            border:1px solid #d5b87533;pointer-events:none}
+          header{display:flex;align-items:center;justify-content:center;gap:12px;
+            color:#e7ca8e;font:bold 12px Georgia,serif;letter-spacing:3px}
+          header::before,header::after{content:"";height:1px;width:13%;background:#cba56480}
+          h2{color:#fff7e4;margin:20px 0 8px;font:24px/1.16 Georgia,serif}
+          strong{display:block;color:#ffdfa0;font:clamp(44px,11vw,64px)/1.1 Georgia,serif;
+            font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+          p{margin:0 auto}
+          .ahead{color:#ecd7ae;font-size:15px;margin-top:3px;font-weight:600}
+          .note{max-width:31ch;margin:16px auto 22px;font-size:14px;color:#c9dcd3}
+          button{appearance:none;display:block;width:100%;min-height:48px;cursor:pointer;
+            padding:10px 12px;background:#f4dfaa0a;color:#fff4d7;border:1px solid #c6aa73a8;
+            border-radius:12px;font:600 15px system-ui,sans-serif}
+          button:focus-visible{outline:2px solid #ffdc99;outline-offset:3px}
+          button:active,button:hover{background:#ecd6a51a}
+          button:disabled{opacity:.7;cursor:progress}
+          @media(max-height:420px){section{padding:18px 24px}h2{font-size:21px;margin:10px 0 4px}
+            strong{font-size:38px}.note{margin:8px auto 12px;max-width:38ch}button{min-height:44px}}
+          @media(max-height:292px){
+            section{padding:13px 20px}
+            header{line-height:14px}
+            h2{font-size:19px;margin:3px 0 2px}
+            strong{font-size:29px}
+            .ahead{margin-top:0;line-height:1.2}
+            .note{margin:4px auto 7px;line-height:1.25}
+          }
+        </style>
+        <section>
+          <header>IRON ♠ JOKER</header>
+          <h2>Ваше место в очереди</h2>
+          <div role="status" aria-atomic="true"><strong></strong><p class="ahead"></p></div>
+          <p class="note">Когда подойдёт ваша очередь, стол откроется автоматически.</p>
+          <button type="button">Выйти из очереди</button>
+        </section>`;
+      const style=document.createElement("style");
+      style.textContent=`dialog[data-ij-queue]{position:fixed;inset:0;padding:0;margin:auto;
+        border:0;background:transparent;width:min(380px,calc(100vw - 28px));
+        max-width:100%;max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);
+        border-radius:20px;box-shadow:0 20px 64px #0009;z-index:2147483647;
+        overflow:auto;overscroll-behavior:contain}
+        dialog[data-ij-queue]::backdrop{background:#04120fd1}`;
+      const button=root.querySelector("button");
+      button.addEventListener("click",()=>cancelQueue(s));
+      dialog.addEventListener("cancel",e=>{e.preventDefault();cancelQueue(s);});
+      dialog.append(style,surface);
+      document.body.appendChild(dialog);
+      if (dialog.showModal) dialog.showModal();
+      else dialog.setAttribute("open","");
+      s.queuePanel={dialog,button,number:root.querySelector("strong"),ahead:root.querySelector(".ahead")};
+    }
+    const panel=s.queuePanel;
+    if (panel.position===position) return;
+    panel.position=position;
+    panel.number.textContent="№ "+position;
+    const n=position-1, digit=n%10;
+    const unit=n%100>=11&&n%100<=14?"заявок":digit===1?"заявка":digit>=2&&digit<=4?"заявки":"заявок";
+    panel.ahead.textContent=n?"Перед вами "+n+" "+unit:"Ваша заявка первая";
+  }
+  function hideQueue(s) {
+    s.queuePanel?.dialog.close?.();
+    s.queuePanel?.dialog.remove();
+    s.queuePanel=null;
+    s.waiting=null;
+  }
+  function cancelQueue(s) {
+    if (active!==s || !s.waiting) return;
+    if (s.cancelling) return s.cancelling;
+    if (s.queuePanel) {
+      s.queuePanel.button.disabled=true;
+      s.queuePanel.button.textContent="Выходим…";
+    }
+    const payload={op:"cancelQueue",token:s.token,ticket:s.waiting.ticket,rid:hex(16),wire:2};
+    s.cancelling=(async()=>{
+      let cancelled=false;
+      try {
+        const response=await post(s.code,payload,{timeout:2600,keepalive:true});
+        cancelled=response.cancelled===true;
+      } catch {}
+      // An in-flight admission could have won the race. Keep the saved seat
+      // unless the service definitively removed our pending reservation.
+      finish(s,cancelled?"":"Проверьте сохранённый стол при следующем входе.",cancelled);
+    })();
+    s.opening?.abort();
+    s.releaseWait?.();
+    return s.cancelling;
+  }
+  function waitUntilAdmission(s,delay) {
+    return new Promise(resolve=>{
+      let timer;
+      const release=()=>{clearTimeout(timer);s.releaseWait=null;resolve();};
+      s.releaseWait=release;
+      if (!s.paused) timer=setTimeout(release,delay);
+    });
+  }
   async function admit(s,data) {
     if (!window.ClubTransport || s.code[0]!=="J")return post(s.code,data);
     let attempts=0;
     while(active===s) {
+      if(s.cancelling){await s.cancelling;break;}
+      if(s.waiting) {
+        const remaining=Math.max(retryIn(s),s.waiting.next-Date.now());
+        if(s.paused || navigator.onLine===false || remaining>0) {
+          await waitUntilAdmission(s,navigator.onLine===false?5000:remaining);
+          continue;
+        }
+      }
       const controller=s.opening=new AbortController();
       try {
-        return await post(s.code,data,{signal:controller.signal,timeout:4600,hedge:750});
+        const payload=s.waiting?{...data,ticket:s.waiting.ticket}:data;
+        const result=await post(s.code,payload,{signal:controller.signal,timeout:4600,hedge:750});
+        if(s.cancelling)continue;
+        hideQueue(s);
+        return result;
       } catch(error) {
+        if(s.cancelling)continue;
         if(active!==s || !retriable(error))throw error;
         if(error.cancelled && !s.paused)continue;
-        if(!s.paused && navigator.onLine!==false && ++attempts>=4)
+        if(error.pausedService)beginRecovery(s,error);
+        if(data.op==="create" && error.queue) {
+          const delay=Math.max(500,retryIn(s),error.retryAfterMs||0);
+          s.waiting={ticket:error.queue.ticket,next:Date.now()+delay+50+Math.floor(Math.random()*250)};
+          showQueue(s,error.queue.position);
+          if(!s.rememberedAt || Date.now()-s.rememberedAt>60000) {
+            remember(s,null);
+            s.rememberedAt=Date.now();
+          }
+          attempts=0;
+          continue;
+        }
+        if(!error.pausedService && !s.paused && navigator.onLine!==false && ++attempts>=4)
           throw Object.assign(new Error("Нет связи со столом. Место сохранено для повторной попытки."),{network:true});
-        await new Promise(resolve=>{
-          let timer;
-          const release=()=>{clearTimeout(timer);s.releaseWait=null;resolve();};
-          s.releaseWait=release;
-          if(!s.paused)timer=setTimeout(release,navigator.onLine===false?5000:Math.round((250+Math.random()*200)*2**attempts));
-        });
+        const delay=navigator.onLine===false?5000:Math.round((250+Math.random()*200)*2**attempts);
+        await waitUntilAdmission(s,spread(delay,retryIn(s)));
       } finally {if(s.opening===controller)s.opening=null;}
     }
     throw new Error("Подключение отменено.");
@@ -653,7 +1006,14 @@ window.TableRooms = ((legacy) => {
       }
       const result = await admit(s, data);
       if (active !== s) throw new Error("Подключение отменено.");
-      receive(s, result);
+      s.recovery=null;
+      try { receive(s, result); }
+      catch (error) {
+        if (!error.full || s.code[0]!=="J") throw error;
+        const snapshot=await admit(s,request(s,"sync",null,true));
+        if (active!==s) throw new Error("Подключение отменено.");
+        receive(s,snapshot);
+      }
       if (pendingJoin?.token === token) pendingJoin = null;
       s.reservation=null;
       emit({pending:false});
@@ -724,9 +1084,17 @@ window.TableRooms = ((legacy) => {
     if (extra?.revision != null && extra.revision !== latest.room.gameRevision)
       throw new Error("Стол обновился. Выберите ход ещё раз.");
     const controller=s.command=new AbortController();
+    const data=request(s,op,extra);
+    if(op==="act")data.action={...data.action};
+    const lobby=op==="start" && s.code[0]==="J" ? lobbyKey(latest.room) : null;
+    if (lobby) {
+      data.lobbyRevision=latest.room.revision;
+      s.starting=controller;
+    }
+    const seat=latest.room.seat;
     emit({pending:true, error:s.storageError});
     try {
-      const packet = await send(s, request(s,op,extra),{signal:controller.signal});
+      const packet = await send(s,data,{signal:controller.signal});
       if (active !== s || s.command!==controller) return;
       if (op === "leave") {
         // A friend may have started the game while this lobby command was in
@@ -734,19 +1102,37 @@ window.TableRooms = ((legacy) => {
         finish(s, "", !packet.keepSeat && !latest.room?.started);
         return;
       }
-      receive(s,packet);
+      if(!s.recovery)receive(s,packet);
       schedule(s);
     } catch (error) {
       if (active !== s || s.command!==controller)return;
+      // If the process vanished before the response, neither a socket
+      // close nor a failed HTTP fallback proves that the write failed.
+      const unknown=!error.cancelled && !error.confirmed && navigator.onLine!==false &&
+        (error.network || [502,503,504].includes(error.status));
+      // Congestion is not a new turn. Wait for Retry-After, then use
+      // the same recovery path and original request ID if still applicable.
+      if ((error.pausedService || unknown || error.status===429 || lobby && error.status===503) &&
+          (op==="act" || lobby) && s.code[0]==="J") {
+        // Transfer the one unresolved command to the normal sync loop.
+        // It survives radio changes but never crosses an explicit room exit.
+        s.command=null;
+        return new Promise((resolve,reject)=>{
+          s.held={data,seat,resolve,reject,lobby,retries:0};
+          beginRecovery(s,error);
+        });
+      }
+      if(error.pausedService){beginRecovery(s,error);throw error;}
       if (active === s) {
         // A 403 for a command may describe its permissions, not the seat.
         // A sync response is authoritative about whether the seat is lost.
-        s.needFull = !!error.full;
+        s.needFull = s.needFull || !!error.full;
         emit({error:error.message});
         schedule(s, 0);
       }
       throw error;
     } finally {
+      if (s.starting===controller) s.starting=null;
       if (active === s && s.command===controller) {s.command=null;emit({pending:false});}
     }
   }
@@ -771,6 +1157,10 @@ window.TableRooms = ((legacy) => {
   }
   async function leave() {
     if (!active) return legacy.leave();
+    if (active.waiting) return cancelQueue(active);
+    // Cancel local retries immediately. The original command may already
+    // have committed, so keep the seat until an authoritative sync/leave.
+    if (active.starting || active.held?.data.op==="start") return finish(active);
     if (latest.room && !latest.room.started && active.token) return command("leave");
     signalAway(active);
     finish(active);
@@ -796,6 +1186,7 @@ window.TableRooms = ((legacy) => {
       if (reply.ok===true && [undefined,"accepted","duplicate"].includes(reply.reactionStatus)) return;
       refused=reply.ok===false;
     } catch (error) {
+      if (error.pausedService && current()) {beginRecovery(s,error);return;}
       refused=error.confirmed && error.status<500;
     }
     if (current()) notify(reactionErrors,refused ? "Реплика не отправлена" : "Стол не подтвердил реплику");
@@ -835,7 +1226,7 @@ window.TableRooms = ((legacy) => {
     s.fresh=true;
     s.needFull=true;
     s.lastWake=Date.now();
-    emit({status:"reconnecting",pending:false,error:"Возвращаемся за стол…"});
+    emit({status:"reconnecting",pending:!!s.held,error:s.recovery ? latest.error : "Возвращаемся за стол…"});
   }
   function pause(event) {
     const s=active;
@@ -844,7 +1235,8 @@ window.TableRooms = ((legacy) => {
     // bounded lease covers a short interruption without extending the turn.
     s.paused=true;
     interrupt(s);
-    if (latest.room)emit({status:"reconnecting",pending:false,error:event.type==="offline"?"Ждём появления сети.":"Возвращаемся за стол…"});
+    if (latest.room)emit({status:"reconnecting",pending:!!s.held,error:s.recovery ? latest.error :
+      event.type==="offline"?"Ждём появления сети.":"Возвращаемся за стол…"});
   }
   function wake(event) {
     const s=active;

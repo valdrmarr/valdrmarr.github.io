@@ -327,7 +327,7 @@ window.TableRoomUI = (() => {
     const problem = navigator.onLine === false ? "Нет подключения к интернету." : issue || latest.error || (!busy && !latest.room ? probe?.error : "");
     announce(problem || (busy && !latest.room ? "Устанавливаем соединение…" : ""), !!problem);
     const reconnecting = latest.status === "reconnecting";
-    el("room-retry").hidden = (busy && !reconnecting) || !problem || (!latest.room && (!attempt || !!probe?.error || entryAction() !== attempt));
+    el("room-retry").hidden = operation === "start" || (busy && !reconnecting) || !problem || (!latest.room && (!attempt || !!probe?.error || entryAction() !== attempt));
     el("room-retry").disabled = !!operation || leaving;
   }
   async function run(kind, task) {
@@ -355,6 +355,8 @@ window.TableRoomUI = (() => {
       if (kind === "join" || kind === "resume" || kind === "watch") inspectEntry();
     } finally {
       if (id === taskId) {
+        // A pending-start exit must never turn into a close-table action.
+        if (kind === "start" && el("room-leave-dialog").open) el("room-leave-dialog").close();
         operation = "";
         draw();
       }
@@ -437,9 +439,12 @@ window.TableRoomUI = (() => {
     }
     if (latest.room.spectator) { closeRoom(); return; }
     const host = latest.room.seat === 0;
-    const keepSeat = latest.room.server && latest.room.started;
+    const starting = host && operation === "start" && latest.room.code[0] === "J" && !latest.room.started;
+    const keepSeat = starting || (latest.room.server && latest.room.started);
     el("room-leave-heading").textContent = keepSeat ? "Выйти в лобби?" : host ? "Закрыть стол?" : "Покинуть стол?";
-    el("room-leave-info").textContent = keepSeat
+    el("room-leave-info").textContent = starting
+      ? "Проверка запуска остановится. Если партия уже началась, вы сможете вернуться за стол с этого устройства."
+      : keepSeat
       ? latest.view?.phase === "end" ? "Вернуться к итогам можно по ссылке на стол."
         : "Место останется за вами. Пока вас нет, «Новичок» будет ходить за вас. Вернуться можно из лобби или по ссылке на этом устройстве."
       : host ? "Все игроки будут отключены от этой комнаты."
