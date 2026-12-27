@@ -19,7 +19,7 @@ concurrency:
 jobs:
   availability:
     runs-on: ubuntu-24.04
-    timeout-minutes: 4
+    timeout-minutes: 6
     steps:
       - name: Check both clients, online rooms and the profile database
         shell: bash
@@ -155,4 +155,54 @@ jobs:
               "## Iron Joker "+version,"","| Check | Attempt | Result | ms |",
               "| --- | ---: | --- | ---: |",...rows,""
             ].join("\n"));
+          JS
+      - name: Check the deployed dashboard, private report and anonymous ingestion boundaries
+        if: always()
+        run: |
+          node --input-type=module <<'JS'
+          import {createHash} from 'node:crypto';
+          import assert from 'node:assert/strict';
+          const api='https://iron-joker-playtest.vesternblack.workers.dev';
+          const probe=(path,o={})=>fetch(api+path,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000),...o});
+          const view=await probe('/connection');
+          console.log('Dashboard',view.status);
+          assert.equal(view.status,200);
+          const raw=Buffer.from(await view.arrayBuffer());
+          assert.equal(createHash('sha256').update(raw).digest('hex'),'94066893c0fb86f812b829e1b28a8a07753811fa12428216f5db8add4b5cac64');
+          const report=await probe('/api/connection/report');
+          console.log('No credential',report.status);
+          assert.equal(report.status,401);
+          assert.match(report.headers.get('cache-control')||'',/no-store/i);
+          assert.deepEqual(await report.json(),{});
+          for (const origin of ['https://valdrmarr.github.io','https://iron-joker.youngcarp32.chatgpt.site','https://localhost']) {
+            const result=await probe('/api/table/JNETSTATS',{method:'POST',headers:{Origin:origin,'Content-Type':'text/plain;charset=UTF-8'},body:'{}'});
+            console.log('Invalid input rejected',origin,result.status);
+            assert.equal(result.status,400);
+            assert.equal(result.headers.get('access-control-allow-origin'),origin);
+            assert.deepEqual(await result.json(),{});
+          }
+          console.log('Confirmed dashboard bytes, private read and three submission origins without inserting any samples');
+          JS
+      - name: Verify 0.7.14 public HTML and script bytes against the tested build
+        if: always()
+        run: |
+          node --input-type=module <<'JS'
+          import {createHash} from 'node:crypto';
+          import {setTimeout as wait} from 'node:timers/promises';
+          const expected = {"iron-joker/club-privacy.html": "67512956d4e04055f8f53aa091bc631769497932501d74302b40efa8e8e3da5d", "iron-joker/index.html": "414a0752c3af0781bbef53960dd82349f1b4c963c62b74a128a2b8664e91c0d5", "iron-joker/game/index.html": "d6f9006d0c94ba220da59634e712e8843388913b2457eb6e57d65ec1f898ec60", "iron-joker/menu.js": "49bcacfb95050da1b8239f9c92f09395ef505b812101f32ca04b317e325f68b7", "iron-joker/transport.js": "67b68da0a80b7bc6248fbe79ba905f2a132f13a5e733d77ea2dd25efeb919927", "iron-joker/game/server-rooms.js": "9ae76f9de7b13cec834c13f7570acf66e06217d17ef81628feaecdffd0b3d52b", "iron-joker/download/index.html": "cef1722b32c11a3a06efc2fe36645553fa8d0edfefe0dc42738e51363dcb5a9b"};
+          const base = 'https://valdrmarr.github.io/';
+          const missing = new Set(Object.keys(expected));
+          for (const pause of [0, 12, 22, 30]) {
+            if (!missing.size) break;
+            await wait(pause*1000);
+            await Promise.all([...missing].map(async path => {
+              try {
+                const url = base + path.replace(/index[.]html$/, '') + '?v=0.7.14';
+                const r = await fetch(url,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(9500)});
+                if (r.ok && createHash('sha256').update(Buffer.from(await r.arrayBuffer())).digest('hex')===expected[path]) missing.delete(path);
+              } catch {}
+            }));
+            console.log('Verified', Object.keys(expected).length-missing.size,'of',Object.keys(expected).length);
+          }
+          if (missing.size) throw new Error('Unverified files '+Array.from(missing).join(', '));
           JS
