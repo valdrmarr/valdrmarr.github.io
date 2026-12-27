@@ -569,6 +569,10 @@ const TableFeedback = (() => {
         if (button.id === "sound-toggle") {
           button.setAttribute("aria-label", "Звук");
           button.setAttribute("aria-pressed", String(!off));
+        } else if (button.classList.contains("toggleRow")) {
+          button.setAttribute("role", "switch");
+          button.setAttribute("aria-checked", String(!off));
+          button.textContent = "Звук";
         } else button.textContent = button.title;
       }
       for (const input of sliders) {

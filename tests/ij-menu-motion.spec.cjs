@@ -62,6 +62,15 @@ for (const [theme,w,h] of [['club',390,844],['fan',844,390],['flight',360,720],[
     await finished(p);
     await act(p,'go:play');
     await finished(p);
+    const launch=await p.locator('#app .startMatch').evaluate(el=>{
+      const css=getComputedStyle(el),desc=el.querySelector('strong');
+      const other=el.parentNode.querySelector('[data-a="launch:friends"]');
+      const title=document.querySelector('#app .guide h2');
+      return {distinct:css.backgroundImage!==getComputedStyle(other).backgroundImage,
+        ink:css.color===getComputedStyle(desc).color,
+        lightTitle:getComputedStyle(title).color!=='rgb(16, 57, 46)'};
+    });
+    assert.deepEqual(launch,{distinct:true,ink:true,lightTitle:true});
     await act(p,'setup');
     const panel=p.locator('#overlay .pop');
     await panel.evaluate(el=>window.initialPanel=el);
@@ -87,7 +96,7 @@ for (const [theme,w,h] of [['club',390,844],['fan',844,390],['flight',360,720],[
     assert.ok(offset.length===3&&offset.every(x=>x<1.5),JSON.stringify(offset));
     await p.keyboard.press('Escape');
     assert.equal(await p.evaluate(()=>document.activeElement.dataset.a),'setup');
-    assert.equal(await p.locator('#app [data-a=setup] small').textContent(),'Пара на пару · Профи');
+    assert.equal(await p.locator('#app .startMatch small').textContent(),'Пара на пару · Профи');
     await act(p,'setup');
     await p.evaluate(()=>{
       const tap=s=>document.querySelector(s).dispatchEvent(new MouseEvent('click',{bubbles:true,detail:1}));
@@ -150,4 +159,99 @@ test('system and player reduction stay independent; no slide or dialog travel',a
   assert.equal(await p.evaluate(()=>ClubStore.getItem('iron-joker.card-motion')),'full');
   await p.emulateMedia({reducedMotion:'no-preference'});
   await p.locator('html[data-motion=full]').waitFor();
+});
+
+test('outgoing screen keeps geometry, speaker and current pose on a rapid reversal',async t=>{
+  const p=await menu(t,'club',390,844);
+  const frames=await p.evaluate(()=>{
+    const go=target=>document.querySelector(target).dispatchEvent(new MouseEvent('click',{detail:1,bubbles:true}));
+    const visibleSound=()=>Array.from(document.querySelectorAll('.outgoing [data-speaker] svg')).filter(el=>el.getClientRects().length).length;
+    go('#app [data-a="go:play"]');
+    const icons=visibleSound();
+    for(const animation of document.querySelectorAll('.outgoing,#app .page')){
+      for(const effect of animation.getAnimations())effect.finish();
+    }
+    const play=document.querySelector('#app .page');
+    const rect=()=>[...play.querySelectorAll('.bar,.startMatch,.readRules')].map(el=>[el.offsetTop,el.offsetHeight,getComputedStyle(el).fontSize]);
+    const before=rect();
+    go('#app [data-a="go:settings"]');
+    const after=rect();
+    for(const el of document.querySelectorAll('.outgoing,#app .page')){
+      const animation=el.getAnimations()[0];
+      animation.pause();animation.currentTime=110;
+    }
+    const next=document.querySelector('#app .page');
+    const pos=()=>[next.getBoundingClientRect().x,getComputedStyle(next).opacity];
+    const partial=pos();
+    go('#clubNav [data-a="go:friends"]');
+    return {before,after,partial,retarget:pos(),icons,
+      old:document.querySelectorAll('.outgoing').length,
+      role:document.querySelector('.outgoing [data-mute-toggle]')?.getAttribute('role')};
+  });
+  assert.equal(frames.icons,1);
+  assert.deepEqual(frames.before,frames.after);
+  assert.ok(frames.partial[0]>0 && frames.partial[0]<195);
+  assert.ok(Math.abs(frames.partial[0]-frames.retarget[0])<.1);
+  assert.equal(frames.partial[1],frames.retarget[1]);
+  assert.equal(frames.old,1);
+  assert.equal(frames.role,'switch');
+  await finished(p);
+  assert.equal(await current(p),'go:friends');
+});
+
+test('match sheet follows a drag, springs back on a short pull and dismisses on a long pull',async t=>{
+  const p=await menu(t,'fan',360,640);
+  await act(p,'go:play');
+  await finished(p);
+  await act(p,'setup');
+  const sheet=p.locator('.setupSheet');
+  const settle=()=>sheet.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
+  await settle();
+  const bar=await sheet.locator('.bar').boundingBox();
+  const drag=async dy=>{
+    const x=bar.x+bar.width/2,y=bar.y+10;
+    await p.mouse.move(x,y);
+    await p.mouse.down();
+    await p.mouse.move(x,y+dy,{steps:4});
+    const shifted=await sheet.locator('.bar').boundingBox();
+    assert.ok(Math.abs((shifted.y-bar.y)-dy)<1);
+    await p.mouse.up();
+  };
+  await drag(36);
+  await settle();
+  assert.deepEqual(await sheet.locator('.bar').boundingBox(),bar);
+  await act(p,'ai:2');
+  await drag(160);
+  await sheet.waitFor({state:'detached'});
+  assert.equal(await p.locator('#app .startMatch small').textContent(),'Каждый за себя · Профи');
+  assert.equal(await p.evaluate(()=>document.activeElement.dataset.a),'setup');
+  assert.equal(await p.locator('.dialogShade.lit').count(),0);
+});
+
+test('compact portrait · filters preserve focus and no controls overflow',async t=>{
+  const p=await menu(t,'flight',320,568);
+  await p.locator('#clubNav [data-a="go:profile"]').click();
+  await finished(p);
+  await act(p,'go:medals');
+  await finished(p);
+  const row=p.locator('.sectionHead .tabs');
+  await row.evaluate(el=>window.filterRow=el);
+  for(const id of [1,2,0]){
+    await act(p,'achieve:'+id);
+    assert.ok(await row.evaluate(el=>el===window.filterRow && el.scrollWidth===el.clientWidth &&
+      el.querySelector('.pressed')===document.activeElement));
+    assert.equal(await p.locator('#app .award').count(),id===1?0:12);
+  }
+  await p.locator('#clubNav [data-a="go:home"]').click();
+  await finished(p);
+  await act(p,'go:play');
+  await finished(p);
+  const bottom=await p.locator('#app .readRules').boundingBox();
+  assert.ok(bottom.y+bottom.height<=(await p.locator('#clubNav').boundingBox()).y);
+  await act(p,'setup');
+  const info=await p.locator('.setupSheet').evaluate(el=>({
+    overflow:el.scrollWidth-el.clientWidth,
+    cropped:[...el.querySelectorAll('.tabs button')].some(b=>b.scrollWidth>b.clientWidth+1)
+  }));
+  assert.deepEqual(info,{overflow:0,cropped:false});
 });

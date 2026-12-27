@@ -81,12 +81,10 @@
 /* The next section and the rail stay interactive throughout the transition. */
 #app{z-index:1}
 .outgoing{pointer-events:none;z-index:0}
-.page.outgoing{font-size:clamp(14px,1.04cqw,19px)}
-@container(max-width:365px){.page.outgoing{font-size:12px}}
+.outgoing.onTop{z-index:2}
 #overlay[inert]{pointer-events:none}
-#overlay{backdrop-filter:none}
-.rules details[open] p{animation:ij-rule-in 140ms linear}
-@keyframes ij-rule-in{from{opacity:0}}
+#overlay{background:none;backdrop-filter:none}
+
 .tabs.segmented{position:relative;isolation:isolate}
 .tabs.segmented>button{min-width:0}
 .segmented>i{
@@ -104,7 +102,7 @@
 :root[data-motion=full] .rules summary svg{transition:transform .16s cubic-bezier(.23,1,.32,1)}
 :root[data-motion=reduced] #game button{transition:none}
 :root[data-motion=reduced] #game .switch:before{transition:none}
-@media(hover:hover){.railButton:hover{color:var(--rail-hi)}}
+@media(hover:hover) and (pointer:fine){.railButton:hover{color:var(--rail-hi)}}
 #clubNav :focus-visible{outline-offset:-3px}
 #game .v-profile .right{justify-content:flex-start}
 .v-profile .right .listing .choice{min-height:4.7em}
@@ -156,7 +154,7 @@
  background:linear-gradient(0deg,#0e0806f5 1%,#120705ab 35%,transparent 65%),var(--master) center 12%/cover;
  border-radius:var(--round)
 }
-:root:not([data-theme=club]) #game .guide .gmsg :is(p,h2){color:#fff3dc;text-shadow:0 1px 6px #000b}
+:root:not([data-theme=club]) #game :is(#app,.outgoing) .guide .gmsg :is(p,h2){color:#fff3dc;text-shadow:0 1px 6px #000b}
 :root:not([data-theme=club]) #game .guide .gmsg .kicker{color:#ffdcaf}
 @container(max-aspect-ratio:1/1){
  :root:not([data-theme=club]) #game .guide{
@@ -183,3 +181,119 @@
 :root[data-theme=flight] #game .poptext .footlinks a{color:var(--gold)}
 :root[data-theme=flight] #game #toast{color:#fff2d6}
 :root[data-theme=flight] #game :focus-visible{outline-color:#783517}
+
+/* Surfaces have a stable baseline, including small landscape viewports. */
+:root{--ij-ease:cubic-bezier(.23,1,.32,1);--ij-drawer:cubic-bezier(.32,.72,0,1)}
+#game .bar .circle{position:relative}
+#game .bar .circle::after,.statusLine .flagButton::after{
+ content:'';position:absolute;inset:50% auto auto 50%;width:max(100%,44px);height:max(100%,44px);
+ transform:translate(-50%,-50%)
+}
+.statusLine .flagButton{position:relative}
+#game .bar{min-height:44px}
+#game .hotkey{min-width:44px;min-height:44px}
+#game .tabs.segmented button{flex:1 1 0;min-height:36px;padding-inline:.25em}
+#game .sectionHead .segmented{min-width:min(100%,22em)}
+#game .sectionHead .segmented button{min-width:0}
+#game .railButton:not([aria-current]) .ico{color:inherit}
+#game .railButton:not([aria-current]){color:color-mix(in srgb,var(--rail-ink) 82%,transparent)}
+#game .railButton[aria-current] svg{transform:translateY(-2px)}
+#game .railButton:active{transform:scale(.97)}
+#game .toggleRow .switch{transition:background-color .16s ease}
+#game .toggleRow .switch:before{transition:transform .18s var(--ij-ease),background-color .16s ease}
+#game :is(.choice,.circle,.plainbtn,.goldbtn,.primary,.invite,.matchOptions,.readRules,.hotkey,.tabs button){
+ transition:transform 150ms var(--ij-ease),color .15s ease,background-color .15s ease,filter .15s ease
+}
+#game :is(.choice,.plainbtn,.goldbtn,.matchOptions,.readRules):active{transform:scale(.98)}
+#game .dialogShade{
+ position:absolute;z-index:6;inset:0;background:#010c09bf;opacity:0;pointer-events:none;
+ transition:opacity .16s ease
+}
+#game .dialogShade.lit{opacity:1;transition-duration:.22s}
+#game .gameSetup .tabs button{min-height:38px}
+@container(max-aspect-ratio:1/1) and (max-width:640px){
+ #overlay:has(.setupSheet){padding:var(--top) 0 0}
+ #game .pop.setupSheet{
+  width:100%;max-height:calc(100cqh - var(--top) - 8px);align-self:end;
+  border-radius:1.75em 1.75em 0 0;border-bottom:0;box-shadow:0 -10px 38px #0003;
+  padding:0 var(--r) var(--bottom) var(--l);font-size:clamp(14px,3.8cqw,17px)
+ }
+ .setupSheet .bar{position:relative;touch-action:none;user-select:none;cursor:grab;padding:1.4em 1.2em .9em}
+ .setupSheet .bar:before{content:'';position:absolute;top:8px;left:calc(50% - 19px);width:38px;height:4px;
+  border-radius:5px;background:var(--hint);opacity:.55}
+ .setupSheet .poptext{padding:1.2em 1.2em 1.35em}
+ #game .setupSheet .gameSetup{gap:.65em}
+ #game .gameSetup .tabs button{min-height:42px}
+ .gameSetup .tabs+.hint{font-size:.9em}
+ .gameSetup .goldbtn{min-height:3.2em}
+}
+@container(max-height:430px) and (min-aspect-ratio:1/1){
+ #game .gameSetup .tabs button{padding-block:.38em;min-height:34px}
+ #game .setupSheet .poptext{padding-block:.65em}
+ #game .setupSheet .bar{padding-block:.3em}
+ #game .gameSetup{row-gap:.36em}
+}
+/* Two game modes. The current bot configuration stays next to its launch action. */
+.playModes{display:grid;gap:.88em}
+#game .v-play .playModes .choice{padding:1.12em 1.15em;gap:.93em;border-radius:var(--round,1.14em)}
+#game .playModes .choice strong{font-size:1.22em;letter-spacing:-.02em}
+#game .playModes .choice small{font-size:.95em;line-height:1.32}
+#game .playModes .symbol{width:3.1em;height:3.1em}
+#game .playModes .choice:not(.startMatch)>.ico{width:1.2em;height:1.2em}
+#game :is(#app,.outgoing) .playModes .startMatch.choice{
+ color:var(--action-ink,#fff4d8);border:1px solid var(--line);
+ background:var(--action,linear-gradient(125deg,#872b38,#660f25 64%,#74192d));
+ box-shadow:inset 0 1px 3px #fff3,0 6px 16px #0003;
+}
+:root[data-theme=club] #game :is(#app,.outgoing) .playModes .startMatch.choice{border-color:#d6ad70}
+#game :is(#app,.outgoing) .playModes .startMatch.choice :is(strong,small,.symbol,.ico){color:inherit}
+#game :is(#app,.outgoing) .playModes .startMatch.choice small{opacity:.9;font-weight:600}
+#game :is(#app,.outgoing) .playModes .startMatch.choice>.ico{width:1.5em;height:1.5em}
+#game :is(#app,.outgoing) .playModes .startMatch .symbol{
+ background:#fff1;border:1px solid currentColor;box-shadow:none;border-color:color-mix(in srgb,currentColor 45%,transparent)
+}
+.matchOptions,.readRules{min-height:44px;display:flex;align-items:center;font-weight:700;gap:.72em}
+.matchOptions{margin-top:-.66em;justify-content:flex-start;padding:0 1.2em 0 1.52em;color:var(--gold);font-size:.97em}
+.matchOptions .ico:first-child{width:1.37em;height:1.37em}
+.matchOptions .ico:last-child{margin-left:auto}
+.readRules{align-self:center;color:var(--gold);padding-inline:1.4em}
+.v-play .right{gap:1em}
+.v-play .gmsg p{font-size:.97em}
+@container(max-aspect-ratio:1/1){
+ #game .v-play .split{gap:clamp(16px,3cqh,32px)}
+ #game .v-play .guide{min-height:clamp(146px,23cqh,270px);padding:1.25em}
+ .v-play .gmsg p{font-size:.93em}
+ .v-play .gmsg h2{font-size:1.55em}
+ .v-play .right{gap:1.15em}
+ #game .playModes .choice{min-height:clamp(76px,10.5cqh,108px)}
+}
+@container(max-height:700px) and (max-aspect-ratio:1/1){
+ #game .v-play .guide{min-height:10em;padding:1em}
+ #game .v-play .split{gap:1.1em}
+ #game .playModes .choice{min-height:5.35em}
+ .v-play .right{gap:.46em}
+}
+@container(max-height:595px) and (min-aspect-ratio:1/1){
+ #game .v-play .playModes .choice{padding:.69em .9em}
+ #game .playModes .symbol{width:2.6em;height:2.6em}
+ .v-play .right{gap:.27em}
+ .playModes{gap:.62em}
+ .matchOptions{margin-top:-.52em;padding:0 1em 0 1.3em}
+ .v-play .gmsg p{font-size:.92em}
+}
+@container(max-height:380px) and (min-aspect-ratio:1/1){
+ #game .v-play .playModes .choice{padding:.47em .77em}
+ .matchOptions,.readRules{min-height:39px}
+ #game .v-play .bar{padding-block:.25em}
+}
+@supports selector(details::details-content) and (interpolate-size:allow-keywords) {
+ :root[data-motion=full] .rules details{interpolate-size:allow-keywords}
+ :root[data-motion=full] .rules details::details-content{
+  height:0;overflow:clip;opacity:0;
+  transition:height .22s var(--ij-drawer),opacity .16s ease,content-visibility .22s allow-discrete;
+ }
+ :root[data-motion=full] .rules details[open]::details-content{height:auto;opacity:1}
+}
+:root[data-motion=reduced] #game :is(.choice,.circle,.plainbtn,.goldbtn,.primary,.invite,.matchOptions,.readRules,.hotkey,.tabs button,.switch,.switch:before,.railButton .ico,#toast){transition:none}
+:root[data-motion=reduced] #game #toast{transform:translate(-50%,0);transition:opacity .14s linear}
+:root[data-motion=reduced] #game .dialogShade{transition-duration:.14s}

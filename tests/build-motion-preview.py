@@ -75,7 +75,12 @@ const ClubMusic={current:{url:'',trim:0},remember(){},remembered:()=>0,tell(){}}
 const previewAsset=path=>parent.previewURLs[path];
 """
     src = read(path)
+    if path == 'club-shell.js':
+        # The single-file player swaps two same-origin frames rather than
+        # navigating. Let the parent provide the cross-document transition.
+        src = once(src, 'function depart(target){', 'function depart(target){ if (window.frameElement) return;')
     if path == 'menu.js':
+        src = once(src, "mode('С друзьями','Создать стол или войти по коду'", "mode('С друзьями','Онлайн недоступен в демоверсии'")
         src = src.replace('Object.keys(deckCatalog)', "['default']")
         src = src.replace('/iron-joker/mountain.svg', '@@mountain.svg@@')
         for key, size in [('id','thumb'),('theme.id','thumb'),('state.theme','still')]:
@@ -86,7 +91,7 @@ const previewAsset=path=>parent.previewURLs[path];
         src = once(src, "location.assign('/iron-joker/game/?club='+mode+(code?'&room='+code:''))", 'parent.showPreview(mode)')
         src = once(src, '+musicRow()+', '+')
         src = re.sub(r"  case 'about':.*?;break;", """  case 'about':
-   dialog('Горный клуб',lead('Ирон Джокер','Тестовая версия 0.7.14. Доступна партия с ботами. Данные хранятся до закрытия страницы.')+
+   dialog('Горный клуб',lead('Ирон Джокер','Тестовая версия 0.7.15. Доступна партия с ботами. Данные хранятся до закрытия страницы.')+
    btn('close','Готово','plainbtn wide'));break;""", src, flags=re.S)
         src = re.sub(r'const invitation=new URLSearchParams.*?\nelse \{', '{', src, flags=re.S)
         src = re.sub(r'async function inspectSeat\(.*?\n\}', 'async function inspectSeat(){return null}', src, flags=re.S)
@@ -150,7 +155,7 @@ def build(destination):
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#061c16">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob: data:; font-src blob:; connect-src blob:; worker-src blob:; frame-src 'self' about:; form-action 'none'; base-uri 'none'">
-<title>Ирон Джокер · Тест анимаций</title>
+<title>Ирон Джокер · Меню и переходы</title>
 <style>body{margin:0;background:#061c16}iframe{position:fixed;inset:0;width:100%;height:100%;border:0}</style>
 <iframe id="preview" title="Ирон Джокер" allowfullscreen></iframe>
 <script>
@@ -165,14 +170,44 @@ window.previewTab=memory();
 previewStore.setItem('iron-joker.nickname','Игрок');
 window.previewURLs={};
 for(const [name,[type,b64]] of Object.entries(""" + encode(resources) + """)){
- const bytes=Uint8Array.from(atob(b64),s=>s.charCodeAt(0));
+ const bytes=Uint8Array.fromBase64?Uint8Array.fromBase64(b64):Uint8Array.from(atob(b64),s=>s.charCodeAt(0));
  previewURLs[name]=URL.createObjectURL(new Blob([bytes],{type}));
 }
 window.previewWorker=URL.createObjectURL(new Blob([""" + encode(worker) + """],{type:'text/javascript'}));
 const screens=""" + encode(docs) + """.map(html=>html.replace(/@@(.+?)@@/g,(_,name)=>previewURLs[name]));
 function showPreview(mode){
  window.previewMode=mode;
- document.getElementById('preview').srcdoc=screens[mode==='menu'?0:1];
+ const old=document.getElementById('preview');
+ const page=screens[mode==='menu'?0:1];
+ if(!old.hasAttribute('srcdoc')){old.srcdoc=page;return}
+ // Keep the outgoing screen visible until the incoming document has a
+ // layout and its own fonts. Neither the old menu nor the old table can
+ // respond to taps once navigation starts.
+ const next=old.cloneNode(false);
+ old.removeAttribute('id');
+ old.inert=true;
+ next.style.opacity='0';
+ next.style.pointerEvents='none';
+ next.srcdoc=page;
+ next.addEventListener('load',async()=>{
+  const doc=next.contentDocument;
+  if(doc?.fonts){
+   void doc.body.offsetWidth;
+   await Promise.race([doc.fonts.ready,new Promise(resolve=>setTimeout(resolve,300))]);
+  }
+  const quiet=doc?.documentElement.dataset.motion==='reduced';
+  const start={opacity:0};
+  if(!quiet)start.transform=mode==='menu'?'scale(1.018)':'scale(.97)';
+  next.style.opacity='';
+  next.style.pointerEvents='';
+  if(next.animate){
+   const effect=next.animate([start,{opacity:1,transform:'none'}],
+    {duration:quiet?140:280,easing:quiet?'linear':'cubic-bezier(.32,.72,0,1)'});
+   await effect.finished.catch(()=>{});
+  }
+  old.remove();
+ },{once:true});
+ old.after(next);
 }
 showPreview('menu');
 </script>

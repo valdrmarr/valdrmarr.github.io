@@ -202,6 +202,7 @@ const rootTab=id=>navs.findIndex(([tab])=>tab===id);
 const rail=$('clubNav');
 rail.innerHTML='<i aria-hidden="true"></i>'+navs.map(([id,n])=>btn('go:'+id,ico(id==='rank'?'cup':id)+'<span>'+n+'</span>','railButton')).join('');
 const line=rail.firstElementChild,glide='cubic-bezier(.2,.8,.2,1)';
+const drawer='cubic-bezier(.32,.72,0,1)', easeOut='cubic-bezier(.23,1,.32,1)';
 let keyboard=false;
 const canAnimate=()=>!keyboard&&!document.hidden&&typeof app.animate==='function';
 const pageTiming=()=>ClubShell.quiet()?{duration:140,easing:'linear'}:{duration:220,easing:glide};
@@ -224,20 +225,31 @@ function updateRail(){
 }
 function toast(text){$('toast').textContent=text;$('toast').className='on';clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').className='',2600)}
 function setOrient(){game.className=window.ClubScreen?.followViewport||state.orient==='auto'?'':state.orient}
+const shade=document.createElement('div');
+shade.className='dialogShade';
+box.before(shade);
 let opener;
-function moveDialog(opening){
- const panel=box.firstElementChild;
- const still=ClubShell.quiet();
- const duration=still?(opening?140:100):(opening?200:160);
- const frames=still?[{opacity:0},{opacity:1}]:
-  [{opacity:0,transform:'translateY(17px) scale(.985)'},{opacity:1,transform:'none'}];
- box.animate({opacity:opening?[0,1]:[1,0]},{duration,fill:'backwards'});
- return panel.animate(opening?frames:frames.reverse(),{duration,
-  easing:still?'linear':opening?'cubic-bezier(.32,.72,0,1)':glide});
+// Only the scrim fades. Fading the ancestor as well would square the
+// opacity of the sheet and expose the underlying page on every nested step.
+function moveDialog(opening,nested=false){
+ const panel=box.firstElementChild,still=ClubShell.quiet();
+ const sheet=!still&&panel.classList.contains('setupSheet')&&getComputedStyle(panel).alignSelf==='end';
+ const duration=still?(opening?140:100):sheet?(opening?300:220):opening?220:160;
+ const rest={opacity:1,transform:'none'};
+ const pose=sheet?{opacity:1,transform:'translateY(100%)'}:
+  {opacity:0,transform:nested?'translateX(6%)':'translateY(17px) scale(.97)'};
+ const current=opening?pose:getComputedStyle(panel);
+ const start={opacity:current.opacity,transform:current.transform};
+ if(still){delete start.transform;delete rest.transform}
+ panel.getAnimations().forEach(a=>a.cancel());
+
+ return panel.animate(opening?[start,rest]:[start,still?{opacity:0}:pose],{
+  duration,easing:still?'linear':sheet?drawer:easeOut,fill:opening?'none':'forwards'
+ });
 }
 function hideModal(){
  if(!modal)return;
- modal='';app.inert=rail.inert=false;
+ modal='';shade.classList.remove('lit');app.inert=rail.inert=false;
  const panel=box.firstElementChild;
  box.inert=true;
  if(opener?.isConnected)opener.focus({preventScroll:true});
@@ -246,8 +258,6 @@ function hideModal(){
   if(!modal&&panel===box.firstElementChild){box.hidden=true;box.replaceChildren()}
  }
  if(canAnimate()){
-  box.getAnimations().forEach(a=>a.cancel());
-  panel.getAnimations().forEach(a=>a.cancel());
   const exit=moveDialog(false);
   exit.onfinish=exit.oncancel=clear;
  }else clear()
@@ -314,7 +324,7 @@ function themePicker(){
  box.querySelector('.pop').classList.add('themeDialog');
 }
 
-function paint(){
+function paint(returning){
  releaseDepth?.();releaseDepth=null;
  homeSize?.disconnect();
  setOrient();
@@ -327,7 +337,14 @@ function paint(){
   homeSize?.observe(app.querySelector('.homeSafe'));
   const stage=app.querySelector('.depthStage');
   if(stage){
-   if(typeof ClubDepth!=='undefined')releaseDepth=ClubDepth.mount(stage,state.theme);
+   if(returning){
+    stage.classList.remove('pending');
+    // Keep the poster visible. Do not compile shaders while the page moves.
+    requestAnimationFrame(async()=>{
+     await Promise.all(stage.closest('.lobby')?.getAnimations?.().map(a=>a.finished.catch(()=>{}))||[]);
+     if(app.contains(stage)&&typeof ClubDepth!=='undefined')releaseDepth=ClubDepth.mount(stage,state.theme,true)
+    });
+   }else if(typeof ClubDepth!=='undefined')releaseDepth=ClubDepth.mount(stage,state.theme);
    else stage.classList.remove('pending')
   }
   return
@@ -368,11 +385,13 @@ function restore(saved){
 function refresh(){const saved=remember();render();restore(saved)}
 function dialog(title,content){
  clearTimeout(toastTimer);$('toast').className='';
- if(!modal)opener=document.activeElement;
- box.getAnimations?.().forEach(a=>a.cancel());
+ const nested=!!modal;
+ if(!nested)opener=document.activeElement;
+ shade.classList.add('lit');
  box.inert=false;
  modal=title;app.inert=rail.inert=true;box.innerHTML='<section class="pop" role="dialog" aria-modal="true" aria-label="'+title+'"><div class="bar"><h2>'+title+'</h2>'+ib('x','close','Закрыть','circle')+'</div><div class="poptext">'+content+'</div></section>';box.hidden=false;
- if(canAnimate())moveDialog(true);
+ if(box.querySelector('.gameSetup'))box.firstElementChild.classList.add('setupSheet');
+ if(canAnimate())moveDialog(true,nested);
  const first=box.querySelector('input:not([readonly])');
  if(first&&first.id!=='nickname'&&(first.id!=='flagQuery'||matchMedia('(pointer:fine)').matches))first.focus();
  else box.querySelector('.sel, .bar button')?.focus({preventScroll:true})
@@ -380,7 +399,6 @@ function dialog(title,content){
 function confirm(title,desc,yes,act,no='close',decline='Отмена'){dialog(title,'<p>'+desc+'</p><div class="actions">'+btn(act,yes,'goldbtn')+btn(no,decline)+'</div>')}
 function segments(which,items,index){
  const row=items.map((s,i)=>btn(which+':'+i,s,i===index?'pressed':'','aria-pressed="'+(i===index)+'"')).join('');
- if(which==='achieve')return '<div class="tabs">'+row+'</div>';
  return '<div class="tabs segmented" style="--parts:'+items.length+';--choice:'+index+'"><i aria-hidden="true"></i>'+row+'</div>'
 }
 function selectSegment(root,action,index){
@@ -511,17 +529,24 @@ function selectFace(index){
  box.querySelector('.facePreview').innerHTML=av(index)+'<strong>'+faceNames[index]+'</strong>'
 }
 
-const pages={
- play:()=>['Выбор игры',two(master('Сыграем?','У каждого по девять карт. В начале раздачи назови число взяток и постарайся взять ровно столько.'),listing(
- (interruptedSolo()?mode('Продолжить с ботами','Прерванная партия','cards','launch:solo'):'')+startBots()+friendsGame()+
- mode('Настроить партию',settingsLine(),'settings','setup')+
- mode('Правила игры','Пульки, джокеры и подсчёт очков','book','go:rules')))],
-};
+function play(){
+ const saved=interruptedSolo();
+ const primary=btn(saved?'launch:solo':'launch:bots',
+  '<span class="symbol">'+ico('cards')+'</span><span class="desc"><strong>'+
+  (saved?'Продолжить с ботами':'Начать с ботами')+'</strong><small>'+
+  (saved?'Вернуться к текущей раздаче':settingsLine())+'</small></span>'+ico('arrow'),'choice startMatch');
+ const configure=btn('setup',ico('settings')+'<span>Настроить партию</span>'+ico('chev'),'matchOptions','aria-haspopup="dialog"');
+ const help=btn('go:rules',ico('book')+'Правила игры','readRules');
+ return ['Выбор игры',two(master('Сыграем?', 'Закажи столько взяток, сколько сможешь взять. Точный заказ приносит больше очков.'),
+  '<div class="playModes">'+primary+(saved?mode('Новая партия с ботами',settingsLine(),'add','launch:bots'):'')+
+  configure+friendsGame()+'</div>'+help)];
+}
+const pages={play};
 function settingsLine(){
  return (state.pairs?'Пара на пару':'Каждый за себя')+' · '+['Новичок','Любитель','Профи'][state.ai]
 }
 
-Object.assign(pages,{ rules:()=>['Правила',two(master('Слово за тобой','Закажи число взяток. За точный заказ получишь больше очков.'),lead('Полная партия','Правила «Ирон Джокера»')+'<div class="rules">'+rules.map(([n,txt],i)=>'<details '+(!i?'open':'')+'><summary>'+n+ico('chev')+'</summary><p>'+txt+'</p></details>').join('')+'</div>'+btn('launch:bots','Попробовать с ботами','goldbtn wide'))],
+Object.assign(pages,{ rules:()=>['Правила',two(master('Слово за тобой','Закажи число взяток. За точный заказ получишь больше очков.'),'<div class="rules">'+rules.map(([n,txt],i)=>'<details '+(!i?'open':'')+'><summary>'+n+ico('chev')+'</summary><p>'+txt+'</p></details>').join('')+'</div>'+btn('launch:bots','Попробовать с ботами','goldbtn wide'))],
 });
 const audioParking=$('parking'), mixer=$('mixer'), speaker=$('sound-toggle');
 speaker.innerHTML='<span class="soundOn">'+ico('sound')+'</span><span class="soundOff">'+ico('mute')+'</span>';
@@ -531,49 +556,91 @@ function volumeStyle(){
 mixer.addEventListener('input',volumeStyle);
 mixer.addEventListener('click',volumeStyle);
 document.addEventListener('DOMContentLoaded',volumeStyle);
-function render(){
+function render(returning=false){
  // Keep the actual controls bound by the shared 0.6.4 mixer across page changes.
  audioParking.append(speaker,mixer);
- paint();
+ paint(returning);
  $('soundSlot')?.replaceWith(speaker);
  if(view==='settings')window.ClubScreen?.paint();
  if($('mixerSlot')){ $('mixerSlot').replaceWith(mixer);ClubMusic.tell(ClubMusic.message) }
  volumeStyle();
 }
-// Retain just the departing view. It is never a second interactive page.
+// Keep one inert, non-interactive layer. Capture the rendered pose, not the
+// destination, if another tap interrupts a slide. A never-shown intermediate
+// tab should not flash for a frame when taps arrive in the same frame.
+let departure=null,entry=null;
+function retire(){
+ if(!departure)return;
+ const {node,animation,dispose}=departure;
+ departure=null;
+ animation.cancel();
+ node.remove();
+ dispose?.();
+}
+function pose(node){
+ const css=getComputedStyle(node);
+ return {opacity:Number(css.opacity),transform:css.transform}
+}
 function leavePage(){
- game.querySelector('.outgoing')?.remove();
  const old=app.querySelector('.page,.lobby');
- if(!old||!canAnimate())return null;
+ if(!old||!canAnimate()){retire();return null}
+ const progress=entry?.effect.getComputedTiming().progress??1;
+ if(departure&&progress<.45){
+  const {node,animation,dispose}=departure;
+  const from=pose(node);
+  departure=null;
+  animation.cancel();
+  entry.cancel();
+  return {node,from,dispose,interrupted:true}
+ }
+ const from=pose(old),size=getComputedStyle(old).fontSize;
+ retire();
+ entry?.cancel();
  const scroll=$('scroll')?.scrollTop||0;
- // The live mixer and speaker are moved by render(). Keep their old footprint.
  for(const control of [speaker,mixer]){
   if(old.contains(control))control.replaceWith(control.cloneNode(true));
  }
+ // Preserve the actual last WebGL frame, even when the cards are spread.
+ const dispose=releaseDepth;
+ releaseDepth=null;
+ dispose?.pause?.();
  old.inert=true;
  old.setAttribute('aria-hidden','true');
  old.querySelectorAll('[id]').forEach(node=>node.removeAttribute('id'));
- const stage=old.querySelector('.depthStage');
- if(stage){
-  stage.querySelector('canvas').hidden=true;
-  stage.querySelector('img').hidden=false;
-  stage.classList.remove('pending');
- }
+ old.style.fontSize=size;
  old.classList.add('outgoing');
  app.after(old);
  if(scroll)old.querySelector('.scroll').scrollTop=scroll;
- return old
+ return {node:old,from,dispose,interrupted:progress<1}
 }
-function enterPage(old,direction){
+function enterPage(old,direction,stack){
  if(!old)return;
  const incoming=app.querySelector('.page,.lobby');
- const timing=pageTiming();
+ const {node,from}=old;
  const still=ClubShell.quiet();
- const out=old.animate(still?[{opacity:1},{opacity:0}]:
-  [{opacity:1,transform:'none'},{opacity:.14,transform:'translateX('+(-10*direction)+'%)'}],timing);
- out.onfinish=out.oncancel=()=>old.remove();
- incoming.animate(still?[{opacity:0},{opacity:1}]:
-  [{opacity:.08,transform:'translateX('+(15*direction)+'%)'},{opacity:1,offset:.63},{opacity:1,transform:'none'}],timing)
+ // A nested page covers its parent and uncovers it on Back. Peer tabs
+ // share the navigation rail and travel only a short distance.
+ const push=stack&&!still&&!old.interrupted&&game.clientWidth<=game.clientHeight;
+ const returning=push&&direction<0;
+ const timing=push?{duration:280,easing:drawer}:pageTiming();
+ const slide=x=>'translate3d('+x+',0,0)';
+ const nudge=sign=>slide('calc('+sign+' * min(10%, 64px))');
+ node.classList.toggle('onTop',returning);
+ let out={opacity:0},start={opacity:0},end={opacity:1};
+ if(still)delete from.transform;
+ else{
+  out.transform=nudge(-direction);
+  start.transform=nudge(direction);
+  end.transform='none';
+  if(push){
+   out=returning?{opacity:1,transform:slide('100%')}:{opacity:.4,transform:slide('-18%')};
+   start=returning?{opacity:.4,transform:slide('-18%')}:{opacity:1,transform:slide('100%')};
+  }
+ }
+ const animation=node.animate([from,out],{...timing,fill:'forwards'});
+ departure={...old,animation};
+ animation.onfinish=animation.oncancel=()=>{if(departure?.animation===animation)retire()};
+ entry=incoming.animate([start,end],timing)
 }
 function show(to,back=false,saved){
  if(!Object.hasOwn(pages,to)&&to!=='home')return;
@@ -587,9 +654,9 @@ function show(to,back=false,saved){
  else if(!back)trail.push(remember());
  const old=leavePage();
  view=to;
- render();
+ render(to==='home');
  restore(saved);
- enterPage(old,back||to==='home' ? -1 : from>=0&&dest>=0 ? Math.sign(dest-from) : 1);
+ enterPage(old,back||to==='home' ? -1 : from>=0&&dest>=0 ? Math.sign(dest-from) : 1,from<0||dest<0);
  if(keyboard&&!rail.contains(document.activeElement)){
   (app.querySelector('.bar button,.homeProfile'))?.focus({preventScroll:true})
  }
@@ -613,19 +680,54 @@ async function launch(mode){
  if(!save())return;
  if(launching)return;launching=true;
  try{
+  if(!code){
+   // A slow profile sync must not leave the player staring at a blank screen.
+   const wait=setTimeout(()=>toast('Открываем стол…'),300);
+   try{await ClubAccount.flush()}finally{clearTimeout(wait)}
+  }
   ClubShell.depart('table');
-  if(!code)await ClubAccount.flush();
   location.assign('/iron-joker/game/?club='+mode+(code?'&room='+code:''))
  }catch{
   launching=false;ClubShell.cancel();
   toast('Не удалось открыть стол. Повтори попытку.')
  }
 }
+// The portrait match sheet can be dragged by the header. Scrolling options
+// and tapping the close button keep their native behavior.
+function bindSheet(panel){
+ const bar=panel.querySelector('.bar');
+ let drag=null;
+ bar.addEventListener('pointerdown',e=>{
+  if(!e.isPrimary||e.button!==0||e.target.closest('button')||
+     getComputedStyle(panel).alignSelf!=='end'||panel.getAnimations().length)return;
+  drag={id:e.pointerId,y:e.clientY,h:panel.offsetHeight,offset:0};
+  bar.setPointerCapture(e.pointerId);
+ });
+ bar.addEventListener('pointermove',e=>{
+  if(drag?.id!==e.pointerId)return;
+  drag.offset=Math.max(0,e.clientY-drag.y);
+  panel.style.transform='translateY('+drag.offset+'px)';
+ });
+ function finish(e){
+  if(drag?.id!==e.pointerId)return;
+  const {offset,h}=drag;
+  drag=null;
+  if(e.type==='pointerup'&&offset>h*.22&&modal&&panel===box.firstElementChild){
+   hideModal();return
+  }
+  panel.style.transform='';
+  if(offset&&canAnimate()&&!ClubShell.quiet()&&modal)panel.animate([
+   {transform:'translateY('+offset+'px)'},{transform:'none'}
+  ],{duration:200,easing:drawer});
+ }
+ for(const name of ['pointerup','pointercancel','lostpointercapture'])bar.addEventListener(name,finish);
+}
 function setupMatch(){
  dialog('Настроить партию','<div class="gameSetup"><b>Формат</b>'+segments('pairs',['Каждый за себя','Пара на пару'],state.pairs?1:0)+
  '<b>Уровень ботов</b>'+segments('ai',['Новичок','Любитель','Профи'],state.ai)+
  '<b>Штраф за штангу</b>'+segments('penalty',penalties.map(v=>v===500?'500':v/2+' / '+v),penalties.indexOf(state.penalty))+
- info('Первое число — обычный штраф, второе — в «Параде слонов». При 500 штраф одинаковый во всех пульках.')+btn('launch:bots','Начать с ботами','goldbtn wide')+btn('close','Готово','plainbtn wide')+'</div>')
+ info('Первое число — обычный штраф, второе — в «Параде слонов». При выборе 500 штраф всегда одинаковый.')+btn('launch:bots','Начать с ботами','goldbtn wide')+btn('close','Готово','plainbtn wide')+'</div>');
+ bindSheet(box.firstElementChild)
 }
 function deckPreview(deck){
  if(!window.TableCards||!window.TableBack||typeof JokerGame==='undefined')return ico('cards');
@@ -771,9 +873,20 @@ function actions(a,k){
   case 'ai':case 'penalty':case 'pairs':
    state[a]=a==='penalty'?penalties[+k]:a==='pairs'?!!+k:+k;
    save();selectSegment(box,a,k);
-   for(const label of app.querySelectorAll('[data-a="setup"] small'))label.textContent=settingsLine();
+   for(const label of app.querySelectorAll('[data-a="setup"] small,.v-play [data-a="launch:bots"] small'))label.textContent=settingsLine();
    break;
-  case 'achieve':achieve=+k;render();break;
+  case 'achieve':{
+   if(achieve===+k)break;
+   achieve=+k;
+   selectSegment(app,a,k);
+   const awards=app.querySelector('.awards');
+   const template=document.createElement('template');
+   template.innerHTML=achievements()[1];
+   const list=template.content.querySelector('.awards');
+   awards.replaceChildren(...list.childNodes);
+   if(canAnimate())awards.animate([{opacity:0},{opacity:1}],{duration:140});
+   break;
+  }
   case 'flip':
    if(['vibe','hints','reduced'].includes(k)){
     state[k]=!state[k];save();
@@ -798,7 +911,7 @@ function actions(a,k){
   case 'deck':chooseDeck(+k);break;
   case 'language':toast(+k?'Перевод пока в работе':'Выбран русский язык');break;
   case 'about':
-   dialog('Горный клуб','<div class="brandmark">'+mark()+'</div>'+lead('Ирон Джокер','Версия 0.7.14. Для игры с друзьями и синхронизации профиля нужен интернет.')+
+   dialog('Горный клуб','<div class="brandmark">'+mark()+'</div>'+lead('Ирон Джокер','Версия 0.7.15. Для игры с друзьями и синхронизации профиля нужен интернет.')+
    info('Играй как гость или создай аккаунт в профиле. У гостя результаты хранятся только на этом устройстве. <a href="/iron-joker/club-privacy.html" target="_blank" rel="noopener noreferrer">Защита данных</a>')+
    '<div class="footlinks"><a href="/iron-joker/download/" target="_blank" rel="noopener">Скачать APK</a><a href="/iron-joker/support.html" target="_blank" rel="noopener noreferrer">Помощь</a><a href="/iron-joker/Nunito-OFL.txt" target="_blank" rel="noopener">Nunito</a><a href="/iron-joker/Lora-OFL.txt" target="_blank" rel="noopener">Lora</a><a href="/iron-joker/themes/Oswald-OFL.txt" target="_blank" rel="noopener">Oswald</a><a href="/iron-joker/game/fonts/OFL-cormorant-garamond.txt" target="_blank" rel="noopener">Cormorant</a><a href="/iron-joker/flag-icons-LICENSE.txt" target="_blank" rel="noopener">Флаги</a><a href="/iron-joker/AB-notice.txt" target="_blank" rel="noopener">Абхазия</a></div>'+btn('close','Готово','plainbtn wide'));break;
  }
@@ -836,7 +949,7 @@ window.addEventListener('clubprogress',()=>{
  refresh()
 });
 const invitation=new URLSearchParams(location.search).get('room')?.trim().toUpperCase();
-if(invitation&&(invitation.startsWith("J")||["0.7.0","0.7.1","0.7.2","0.7.3","0.7.4","0.7.5","0.7.6","0.7.7","0.7.8","0.7.9","0.7.10","0.7.11","0.7.12","0.7.13","0.7.14"].includes(new URLSearchParams(location.search).get("v")))&&/^[JSR][ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(invitation))location.replace('/iron-joker/game/?room='+encodeURIComponent(invitation));
+if(invitation&&(invitation.startsWith("J")||["0.7.0","0.7.1","0.7.2","0.7.3","0.7.4","0.7.5","0.7.6","0.7.7","0.7.8","0.7.9","0.7.10","0.7.11","0.7.12","0.7.13","0.7.14","0.7.15"].includes(new URLSearchParams(location.search).get("v")))&&/^[JSR][ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(invitation))location.replace('/iron-joker/game/?room='+encodeURIComponent(invitation));
 else {
  render();
  window.addEventListener('online',checkSeats);

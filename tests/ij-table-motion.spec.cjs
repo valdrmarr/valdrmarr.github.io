@@ -137,12 +137,17 @@ for (const opts of [{}, {landscape:true}, {os:true}, {user:true}]) {
     }
 
     const sheet = page.locator('#sheet');
-    const transition = async () => sheet.evaluate(async el => {
-      const effects = el.getAnimations().filter(a => a.transitionProperty && !a.effect.pseudoElement);
-      const result = Object.fromEntries(effects.map(a => [a.transitionProperty, a.effect.getTiming().duration]));
-      await Promise.all(effects.map(a => a.finished));
-      return result;
+    // Capture on the actual open/close mutation. A remote round trip can
+    // outlast an entire 100 ms transition on a busy runner.
+    await sheet.evaluate(el => {
+      new MutationObserver((changes,observer) => {
+        if(!el.open)observer.disconnect();
+        const effects = el.getAnimations().filter(a => a.transitionProperty && !a.effect.pseudoElement);
+        const result = Object.fromEntries(effects.map(a => [a.transitionProperty, a.effect.getTiming().duration]));
+        window.sheetTransition = Promise.all(effects.map(a => a.finished)).then(() => result);
+      }).observe(el,{attributes:true,attributeFilter:['open']});
     });
+    const transition = () => sheet.evaluate(() => window.sheetTransition);
     await page.locator('#sheet-open').click();
     const opening = await transition();
     assert.equal(opening.opacity, quiet ? 140 : 260);

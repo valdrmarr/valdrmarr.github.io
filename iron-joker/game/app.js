@@ -1597,6 +1597,25 @@ $("continue").onclick = () => {
   if (room) window.TableRoomUI.resumeSaved(room.code);
   else if (solo) { enterGame(); present(); }
 };
+// Index the existing rule text once. Keep the live score and format nodes
+// intact, so the current table's settings still update inside each topic.
+function prepareRuleBook(book) {
+  if (book.querySelector("details")) return;
+  for (const heading of book.querySelectorAll("h3")) {
+    const topic = document.createElement("details");
+    const summary = document.createElement("summary");
+    heading.before(topic);
+    summary.append(heading);
+    topic.append(summary);
+    while (topic.nextElementSibling && !topic.nextElementSibling.matches("h3")) {
+      topic.append(topic.nextElementSibling);
+    }
+    topic.addEventListener("toggle", () => {
+      if (!topic.open || book.inert) return;
+      book.scrollTo({top:topic.offsetTop, behavior:TableMotionPrefs.reduced() ? "auto" : "smooth"});
+    });
+  }
+}
 // Keep the same modal open between sections. Closing a modal resumes solo play.
 function menuPage(page) {
   const menu = $("rules");
@@ -1604,11 +1623,17 @@ function menuPage(page) {
   const link = name => menu.querySelector('[data-menu-target="' + name + '"]');
   menu.dataset.page = page;
   for (const section of menu.querySelectorAll("[data-menu-page]")) {
-    section.hidden = section.dataset.menuPage !== page;
+    // Retain each local scroll position. Inactive pages are immediately
+    // removed from hit testing and keyboard navigation, even mid-fade.
+    const inactive = section.dataset.menuPage !== page;
+    if ("inert" in section) {
+      section.inert = inactive;
+      section.hidden = false;
+    } else section.hidden = inactive;
   }
   $("menu-back").hidden = page === "main";
   $("rules-title").textContent = page === "main" ? "Меню игры" : link(page).textContent.trim();
-  menu.scrollTop = 0;
+  if (page === "book") prepareRuleBook(menu.querySelector('[data-menu-page="book"]'));
   if (menu.open) {
     const focus = page === "main" ? link(previous) : $("rules-title");
     focus?.focus({preventScroll:true});
@@ -1618,11 +1643,16 @@ for (const tab of $("rules").querySelectorAll("[data-menu-target]")) {
   tab.onclick = () => menuPage(tab.dataset.menuTarget);
 }
 $("menu-back").onclick = () => menuPage("main");
-$("rules").addEventListener("cancel", event => {
-  if ($("rules").dataset.page !== "main") {
-    event.preventDefault();
-    menuPage("main");
-  }
+// Some browsers make repeated native cancel events non-cancelable.
+function backFromMenuPage(event) {
+  if ($("rules").dataset.page === "main" || event.defaultPrevented || !event.cancelable) return;
+  event.preventDefault();
+  event.stopPropagation();
+  menuPage("main");
+}
+$("rules").addEventListener("cancel", backFromMenuPage);
+$("rules").addEventListener("keydown", event => {
+  if (event.key === "Escape" && !event.isComposing) backFromMenuPage(event);
 });
 $("restart").onclick = () => {
   $("rules").close();

@@ -627,7 +627,7 @@ async function pipeline(gl,theme,images,quality=1,stopped){
 
 // Runtime. No graphics contexts, image requests or animation loops are
 // created while a different menu is open or a player is at the table.
-function mount(host,theme){
+function mount(host,theme,returning=false){
  const club=theme==='club',trick=theme==='trick';
  const control={open:0,hover:0,phase:0};
  let opened=false,spinTime=0,velocity=0,turn=0;
@@ -638,7 +638,9 @@ function mount(host,theme){
   node.addEventListener(type,callback,options);
   listeners.push(()=>node.removeEventListener(type,callback,options));
  }
- let request=0,last=0,elapsed=0,scene=null,closed=false,gl=null;
+ let request=0,last=0,elapsed=returning?2.5:0,scene=null,closed=false,gl=null;
+ // Freeze in place for the short page exit. Dispose only after the fade.
+ exit.pause=()=>{closed=true;stop()};
  let aimX=0,aimY=0,x=0,y=0,press=null,dragged=false,hover=false;
  let replayAt=0,activeUntil=0,slowUntil=0,tick=0,stalls=0,carry=0;
  const wake=()=>{activeUntil=performance.now()+1250};
