@@ -56,16 +56,25 @@ window.ClubShell = (() => {
   if(!quiet()&&hop&&Date.now()-hop.at<9000&&['table','home'].includes(hop.target))
    root.dataset.arrival=hop.target;
  }catch{}
- // The browser handles same-origin cross-document transitions when available.
- // Older WebViews fall back to a compositor-only reveal with matching colors.
+ // Let the first frame of the home scene wait for the cross-document reveal.
+ // A WebView without View Transitions uses the 250 ms CSS veil instead.
+ let revealHome;
+ const homeReady=root.dataset.arrival==='home'?new Promise(resolve=>{revealHome=resolve}):null;
  window.addEventListener('pagereveal',event=>{
-  if(event.viewTransition)delete root.dataset.arrival;
+  if(!event.viewTransition)return;
+  delete root.dataset.arrival;
+  if(revealHome){
+   const done=revealHome;
+   revealHome=null;
+   event.viewTransition.finished.then(done,done);
+  }
  });
  window.addEventListener('pageshow',event=>{
   if(event.persisted){cancel();delete root.dataset.arrival}
  });
  window.addEventListener('DOMContentLoaded',()=>{
+  if(revealHome)setTimeout(()=>{revealHome?.();revealHome=null},250);
   if(root.dataset.arrival)setTimeout(()=>{delete root.dataset.arrival},530);
  },{once:true});
- return {apply,setMotion,depart,cancel,quiet};
+ return {apply,setMotion,depart,cancel,quiet,homeReady};
 })();

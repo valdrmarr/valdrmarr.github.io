@@ -627,7 +627,7 @@ async function pipeline(gl,theme,images,quality=1,stopped){
 
 // Runtime. No graphics contexts, image requests or animation loops are
 // created while a different menu is open or a player is at the table.
-function mount(host,theme,returning=false){
+function mount(host,theme,holdIntro=false){
  const club=theme==='club',trick=theme==='trick';
  const control={open:0,hover:0,phase:0};
  let opened=false,spinTime=0,velocity=0,turn=0;
@@ -638,11 +638,14 @@ function mount(host,theme,returning=false){
   node.addEventListener(type,callback,options);
   listeners.push(()=>node.removeEventListener(type,callback,options));
  }
- let request=0,last=0,elapsed=returning?2.5:0,scene=null,closed=false,gl=null;
+ let request=0,last=0,elapsed=0,scene=null,closed=false,gl=null;
+ const reveal=window.ClubShell?.homeReady;
+ let arriving=!!reveal;
+ reveal?.then(()=>{arriving=false;sync()});
  // Freeze in place for the short page exit. Dispose only after the fade.
  let sleeping=false;
  exit.pause=()=>{sleeping=true;stop()};
- exit.resume=()=>{sleeping=false;sync()};
+ exit.resume=()=>{sleeping=false;holdIntro=false;sync()};
  let aimX=0,aimY=0,x=0,y=0,press=null,dragged=false,hover=false;
  let replayAt=0,activeUntil=0,slowUntil=0,tick=0,stalls=0,carry=0;
  const wake=()=>{activeUntil=performance.now()+1250};
@@ -655,6 +658,8 @@ function mount(host,theme,returning=false){
   canvas.hidden=true;poster.hidden=false;
   host.disabled=true;
   host.classList.remove('pending');
+  if(!elapsed&&!media.matches&&host.closest('.live'))host.classList.add('poster-intro');
+  host.classList.toggle('intro-held',holdIntro||arriving);
  }
  function exit(){
   closed=true;
@@ -667,9 +672,17 @@ function mount(host,theme,returning=false){
   scene=null;gl=null;
  }
  function sync(){
-  if(!scene||closed||sleeping)return;
+  if(sleeping)return;
+  host.classList.toggle('intro-held',holdIntro||arriving);
+  if(!scene||closed)return;
   if(media.matches||gl.isContextLost()){reset();standby();return}
   if(document.hidden){reset();stop();return}
+  // Compose the opening pose while the menu slides in, without spending any
+  // of the deal animation behind the transition or showing its final poster.
+  if(holdIntro||arriving){
+   if(canvas.hidden)presentFrame();
+   return
+  }
   host.disabled=false;
   if(!request)request=requestAnimationFrame(draw)
  }
@@ -719,6 +732,9 @@ function mount(host,theme,returning=false){
     turn-=step
    }
   }
+  presentFrame(idle);
+ }
+ function presentFrame(idle=1){
   scene.render(elapsed,x+idle*.31*sin(elapsed*.67),y+idle*.23*sin(elapsed*.88+.7),true,control);
   if(canvas.hidden){
    host.classList.remove('pending');

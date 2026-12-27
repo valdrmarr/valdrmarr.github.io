@@ -92,7 +92,7 @@ const previewAsset=path=>parent.previewURLs[path];
         src = once(src, "location.assign('/iron-joker/game/?club='+mode+(code?'&room='+code:''))", 'parent.showPreview(mode)')
         src = once(src, '+musicRow()+', '+')
         src = re.sub(r"  case 'about':.*?;break;", """  case 'about':
-   dialog('Горный клуб',lead('Ирон Джокер','Тестовая версия 0.7.17. Доступна партия с ботами. Данные хранятся до закрытия страницы.')+
+   dialog('Горный клуб',lead('Ирон Джокер','Тестовая версия 0.7.18. Доступна партия с ботами. Данные хранятся до закрытия страницы.')+
    btn('close','Готово','plainbtn wide'));break;""", src, flags=re.S)
         src = re.sub(r'const invitation=new URLSearchParams.*?\nelse \{', '{', src, flags=re.S)
         src = re.sub(r'async function inspectSeat\(.*?\n\}', 'async function inspectSeat(){return null}', src, flags=re.S)
