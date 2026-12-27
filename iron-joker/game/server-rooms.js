@@ -10,7 +10,7 @@ window.TableRooms = ((legacy) => {
   // a link, move a seat to a different database, or send account credentials.
   const tables = script?.dataset.tables;
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  const pattern = /^[JSR][ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/;
+  const pattern = /^(?!JNETSTATS$)[JSR][ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/;
   const wireCode = code => code[0] === "R" ? "S" + code.slice(1) : code;
   const prefix = "iron-joker.server-seat.v1.";
   const ttl = 86400000;
@@ -240,14 +240,14 @@ window.TableRooms = ((legacy) => {
     if(s.code[0]!=="J" || !latest.room || active!==s)return;
     const health=window.IJNetHealth;
     if(!health)return;
-    if(!s.event)s.event=health.start(kind,s.timing?.median);
+    if(!s.event)s.event=health.start(kind,s.timing?.median,!!s.token && !latest.room.spectator);
     else if(kind!==s.event.kind && s.lastProblem!==kind)health.update(s.event,{last:kind});
     s.lastProblem=kind;
   }
   function issue(s,e) {
     if(e.cancelled)return;
     incident(s,navigator.onLine===false?"offline":e.pausedService?"pause":e.status===429?"busy":
-      e.status>=500?"server":e.full?"snapshot":"http");
+      e.status>=500?"server":e.full || e.status===409?"snapshot":"http");
   }
   function recovered(s,packet,move) {
     if(!s.event || active!==s || latest.status!=="ready" || s.paused || s.recovery)return;
@@ -1240,7 +1240,7 @@ window.TableRooms = ((legacy) => {
       Date.now()-r.seen<120000 && JSON.stringify(params)===JSON.stringify(r.reservation.params));
     if(reserved)return resume(reserved.code);
     let code;
-    do { code = (tables ? "J" : "S") + Array.from(random(8), byte => alphabet[byte % 32]).join(""); } while (readSeat(code));
+    do { code = (tables ? "J" : "S") + Array.from(random(8), byte => alphabet[byte % 32]).join(""); } while (code==="JNETSTATS" || readSeat(code));
     return open(code,"create",{name,avatar,roomName,format,penalty,difficulty,deckId},hex(32));
   }
   async function join({code:value,name,avatar}={}) {

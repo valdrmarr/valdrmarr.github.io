@@ -167,7 +167,7 @@ window.IJNetHealth=(()=>{
   "use strict";
   const key="iron-joker.link-health.v1", day=86400000;
   const labels={
-    offline:"Устройство без сети", change:"Смена сети", socket:"Связь со столом прервалась",
+    background:"Сбой в фоне", offline:"Устройство без сети", change:"Смена сети", socket:"Связь со столом прервалась",
     upgrade:"WebSocket не открылся", timeout:"Нет ответа по WebSocket", http:"Нет ответа по HTTPS",
     busy:"Лимит запросов (429)", server:"Ошибка сервера (5xx)", pause:"Сервер приостановил игру",
     restart:"Возврат с неподтверждённым ходом", snapshot:"Запрошено полное состояние"
@@ -206,14 +206,91 @@ window.IJNetHealth=(()=>{
       memoryOnly=false;
     } catch {memoryOnly=true;}
   }
-  function start(kind,rtt) {
+  // Only the two shipped club pages select a reporting platform. The history
+  // above is never uploaded, including on the first launch of a new version.
+  const platform=document.currentScript?.dataset?.stats;
+  const reportURL="https://iron-joker-playtest.vesternblack.workers.dev/api/table/JNETSTATS";
+  const preference="ij.connection.disabled.v1", outbox="ij.connection.unsent.v1";
+  const bounds=[250,500,1000,2000,3000,5000,10000,15000,30000,60000,120000,300000];
+  let tracking=null, blocked=false;
+  function enabled() {
+    try {
+      return !blocked && (platform==="web" || platform==="android") &&
+        navigator.globalPrivacyControl!==true && navigator.doNotTrack!=="1" &&
+        window.localStorage.getItem(preference)!=="1";
+    } catch {return false;}
+  }
+  function sample(kind,state,ms,path) {
+    if(!valid(labels,kind))return;
+    if(state==="left" || state==="unknown")return {platform,kind,state};
+    if(state!=="ok" || !number(ms,day) || !valid(routes,path))return;
+    const bin=bounds.findIndex(limit=>ms<=limit);
+    return {platform,kind,state,bucket:bin<0?bounds.length:bin,path};
+  }
+  function transmit(item) {
+    // One best-effort POST. Do not resend after an ambiguous response.
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),4500);
+    fetch(reportURL,{method:"POST",mode:"cors",credentials:"omit",redirect:"error",
+      referrerPolicy:"no-referrer",cache:"no-store",keepalive:true,
+      headers:{"Content-Type":"text/plain;charset=UTF-8"},body:JSON.stringify(item),
+      signal:controller.signal}).catch(()=>{}).finally(()=>clearTimeout(timer));
+  }
+  function queued() {
+    const raw=window.sessionStorage.getItem(outbox);
+    if(!raw || raw.length>2048)return [];
+    const rows=JSON.parse(raw), now=Date.now();
+    return Array.isArray(rows)?rows.slice(-8).filter(x=>number(x?.at,now) && now-x.at<day &&
+      valid(labels,x.kind) && (x.state==="left" || x.state==="unknown")):[];
+  }
+  function flush() {
+    try {
+      if(!enabled()){window.sessionStorage.removeItem(outbox);return;}
+      if(navigator.onLine===false)return;
+      const rows=queued();
+      window.sessionStorage.removeItem(outbox);
+      for(const row of rows)transmit(sample(row.kind,row.state));
+    } catch {}
+  }
+  function complete(entry,state,ms,path) {
+    if(!tracking || tracking.entry!==entry)return;
+    const kind=tracking.kind;
+    tracking=null;
+    if(!enabled())return;
+    try {
+      const item=sample(kind,state,ms,path);
+      if(!item)return;
+      if(navigator.onLine===false){
+        // A lost connection cannot be reported until connectivity returns.
+        // Keep only unfinished outcomes in this tab, with a one-day cutoff.
+        if(state!=="ok")window.sessionStorage.setItem(outbox,JSON.stringify(
+          [...queued(),{at:Date.now(),kind,state}].slice(-8)));
+      } else transmit(item);
+    } catch {}
+  }
+  if(platform==="web" || platform==="android"){
+    window.addEventListener("online",flush);
+    window.addEventListener("pagehide",e=>{
+      if(!e.persisted && tracking)complete(tracking.entry,"unknown");
+    });
+    window.addEventListener("storage",e=>{
+      if(e.key===preference && !enabled()){
+        tracking=null;
+        try{window.sessionStorage.removeItem(outbox);}catch{}
+      }
+    });
+    flush();
+  }
+  function start(kind,rtt,share=false) {
     if(!valid(labels,kind))return;
     const entry=clean({at:Date.now(),kind,rtt});
+    if(share && enabled())tracking={entry,kind:document.hidden?"background":kind};
     write([...read(),entry]);
     return entry;
   }
   function update(entry,changes) {
     if(!entry)return;
+    if(changes.state==="ok" || changes.state==="left")complete(entry,changes.state,changes.ms,changes.path);
     const rows=read();
     const row=rows.reverse().find(x=>x.at===entry.at && x.kind===entry.kind && x.state==="pending");
     if(!row)return;
@@ -256,14 +333,33 @@ window.IJNetHealth=(()=>{
     dialog.setAttribute("aria-labelledby","ij-health-heading");
     dialog.style.cssText="box-sizing:border-box;width:min(92vw,460px);max-height:94vh;overflow:auto;background:#102821;color:#f8edd3;border:1px solid #9a8554;border-radius:20px;padding:clamp(10px,4vh,18px);margin:auto;font:15px/1.35 system-ui;box-shadow:0 12px 55px #0009";
     dialog.innerHTML='<header style="display:flex;align-items:center;justify-content:space-between"><strong id="ij-health-heading" style="font-size:19px">Диагностика связи</strong><button type="button" aria-label="Закрыть"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" style="display:block"><path d="M4 4l12 12M4 16L16 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></header>'+
-      '<p style="font-size:13px;margin:4px 0 8px">До 20 последних событий за сутки. Отчёт хранится на устройстве. Имена, карты и коды столов в него не входят.</p>'+
-      '<textarea readonly aria-label="Отчёт о связи" style="display:block;width:100%;height:clamp(64px,calc(92vh - 211px),250px);box-sizing:border-box;padding:12px;border:1px solid #ffffff30;color:#f7f6ec;border-radius:10px;background:#071e19;resize:none;font:14px/1.5 system-ui;user-select:text;-webkit-user-select:text"></textarea>'+
+      '<p style="font-size:13px;margin:4px 0 8px">Личный отчёт за сутки хранится на устройстве. Имена, карты и коды столов в него не входят.</p>'+
+      '<label style="display:flex;align-items:center;gap:9px;min-height:42px;font-weight:600;cursor:pointer"><input type="checkbox" style="width:20px;height:20px;accent-color:#e6c27a;flex:none">Делиться статистикой сбоев</label>'+
+      '<p style="font-size:13px;margin:0 0 10px">В общую сводку за 7 дней попадут только платформа, признак сбоя, результат, маршрут и интервал восстановления.</p>'+
+      '<textarea readonly aria-label="Отчёт о связи" style="display:block;width:100%;height:clamp(64px,calc(92vh - 324px),250px);box-sizing:border-box;padding:12px;border:1px solid #ffffff30;color:#f7f6ec;border-radius:10px;background:#071e19;resize:none;font:14px/1.5 system-ui;user-select:text;-webkit-user-select:text"></textarea>'+
       '<div role="status" style="min-height:18px;font-size:13px;margin:4px 0"></div>'+
       '<footer style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" style="flex:1;background:#e6c27a;color:#14251f">Скопировать</button><button type="button">Очистить</button></footer>';
     const [close,copy,erase]=dialog.querySelectorAll("button");
     for(const el of [close,copy,erase])el.style.cssText+=";min-width:42px;min-height:42px;padding:8px 12px;border:1px solid #ffffff42;border-radius:12px;font:600 14px system-ui;cursor:pointer";
     for(const el of [close,erase]){el.style.background="transparent";el.style.color="inherit";}
     const field=dialog.querySelector("textarea"), status=dialog.querySelector('[role="status"]');
+    const toggle=dialog.querySelector("input");
+    toggle.checked=enabled();
+    toggle.onchange=()=>{
+      try {
+        const on=toggle.checked;
+        window.localStorage.setItem(preference,on?"0":"1");
+        blocked=!on;
+        if(!on){tracking=null;try{window.sessionStorage.removeItem(outbox);}catch{}}
+        toggle.checked=enabled();
+        status.textContent=on&&!toggle.checked?"Отправку запрещают настройки приватности.":
+          toggle.checked?"Отправка включена":"Отправка отключена";
+      } catch {
+        blocked=true;
+        toggle.checked=false;
+        status.textContent="Не удалось сохранить выбор. Отправка приостановлена.";
+      }
+    };
     field.value=summary();
     close.onclick=()=>{if(dialog.close)dialog.close();else dialog.remove();};
     dialog.addEventListener("keydown",event=>{
