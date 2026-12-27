@@ -1,0 +1,579 @@
+name: Iron Joker 0.7.15 · signed Android 15 checks
+on:
+  push:
+    branches: [qa/iron-joker-signed-0715]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: signed-direct-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Android 15 / ${{ matrix.mode }}
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [upgrade, fresh, notices]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    env:
+      MODE: ${{ matrix.mode }}
+      SIGNED_SHA: 'f6ebed2e728a433e81e7717988d25ca81b2d12fce1556c00d62bcbac7b90734c'
+      ORIGINAL_SHA: '2936f00fca0d72a072e00668882202fa94a15f08542f6d5e798ff5a802cc09e4'
+      PATCH_SHA: 'b0452043ffdc1ccc5e144cc2124776a97775e7c7ffa1c86962934ba892687eea'
+      NOTICE_SHA: 'dec329da2d47f4a09481d2871eb7abd20bf0a597b6037162bc47a68a3e5620c9'
+      DISPLAY: ':99'
+      LIBGL_ALWAYS_SOFTWARE: '1'
+      GALLIUM_DRIVER: llvmpipe
+      PKG: io.github.valdrmarr.ironjoker.direct
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /mobile/club-android/Iron-Joker-0.7.15-direct.apk.zst
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Restore the signed release from the pinned 0.7.14 and 0.7.15 patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$MODE" = notices ]]; then
+            curl -fsSL --proto '=https' --proto-redir '=https' --retry 5 --max-time 150 'https://github.com/valdrmarr/valdrmarr.github.io/releases/download/iron-joker-v0.7.11/Iron-Joker-0.7.11-direct.apk' -o "$RUNNER_TEMP/release-7011.apk"
+            echo "$NOTICE_SHA  $RUNNER_TEMP/release-7011.apk" | sha256sum -c -
+          fi
+          prev="$RUNNER_TEMP/release-7014.apk"
+          next="$RUNNER_TEMP/release-7015.apk"
+          patch='mobile/club-android/Iron-Joker-0.7.15-direct.apk.zst'
+          test -f "$patch" && test ! -L "$patch" || exit 1
+          curl -fsSL --proto '=https' --proto-redir '=https' --retry 4 --connect-timeout 15 --max-time 180 \
+            'https://github.com/valdrmarr/valdrmarr.github.io/releases/download/iron-joker-v0.7.14/Iron-Joker-0.7.14-direct.apk' -o "$prev"
+          printf '%s  %s\n' "$ORIGINAL_SHA" "$prev" | sha256sum --check
+          printf '%s  %s\n' "$PATCH_SHA" "$patch" | sha256sum --check
+          zstd -q -d --patch-from="$prev" -o "$next" "$patch"
+          printf '%s  %s\n' "$SIGNED_SHA" "$next" | sha256sum --check
+
+      - name: Check signed APKs, Android identity, certificate, payload and alignment
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          if [[ ! -x "$tools/apksigner" || ! -x "$tools/zipalign" || ! -x "$tools/aapt" ]]; then
+            sdkmanager "build-tools;36.0.0"
+          fi
+          check_apk() {
+            local file="$1" hash="$2" code="$3" version="$4"
+            local report="$RUNNER_TEMP/$code-signature.txt" info="$RUNNER_TEMP/$code-badging.txt"
+            printf '%s  %s\n' "$hash" "$file" | sha256sum --check
+            "$tools/apksigner" verify --verbose --print-certs "$file" > "$report"
+            grep -Fx 'Number of signers: 1' "$report"
+            grep -Fx 'Verified using v2 scheme (APK Signature Scheme v2): true' "$report"
+            grep -Fx 'Verified using v3 scheme (APK Signature Scheme v3): true' "$report"
+            grep -Fx 'Signer #1 certificate SHA-256 digest: c912485ed06003bfc1e7006f5b9949495872dc889a42691d3e9c0a86e528df87' "$report"
+            "$tools/zipalign" -c -P 16 4 "$file"
+            "$tools/aapt" dump badging "$file" > "$info"
+            grep -F "package: name='$PKG' versionCode='$code' versionName='$version'" "$info"
+            grep -Fx "sdkVersion:'24'" "$info"
+            grep -Fx "targetSdkVersion:'36'" "$info"
+            grep -F "launchable-activity: name='io.github.valdrmarr.ironjoker.MainActivity'" "$info"
+            if grep -q '^application-debuggable' "$info"; then exit 1; fi
+          }
+          if [[ "$MODE" = notices ]]; then check_apk "$RUNNER_TEMP/release-7011.apk" "$NOTICE_SHA" 7011 '0.7.11'; fi
+          check_apk "$RUNNER_TEMP/release-7014.apk" "$ORIGINAL_SHA" 7014 '0.7.14'
+          check_apk "$RUNNER_TEMP/release-7015.apk" "$SIGNED_SHA" 7015 '0.7.15'
+          python3 - <<'PY'
+          import hashlib, os, zipfile
+          from pathlib import Path
+          with zipfile.ZipFile(Path(os.environ['RUNNER_TEMP']) / 'release-7015.apk') as z:
+              names=sorted(z.namelist())
+              assert len(names) == len(set(names))
+              files=[n for n in names if not n.startswith('META-INF/')]
+              assert len(files)==214
+              contents=hashlib.sha256(b''.join(n.encode()+b'\0'+hashlib.sha256(z.read(n)).digest() for n in files))
+              assert contents.hexdigest()=='81237d9f4b9b526dfa410f19a56764e2dbd332d1b123de87ecb293b560ab06f0', 'APK contents differ from the reviewed build'
+          print('PASS all 214 payload entries match the reviewed direct release')
+          PY
+
+      - name: Read visible modal text from Android screenshots
+        if: matrix.mode == 'notices'
+        run: |
+          set -euo pipefail
+          sudo apt-get -o Acquire::Retries=3 update -qq
+          sudo apt-get -o Acquire::Retries=3 install -y -qq tesseract-ocr tesseract-ocr-rus python3-pil
+          tesseract --list-langs | grep -Fx 'rus'
+
+      - name: Verify that the public welcome feed is available
+        if: matrix.mode == 'notices'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, subprocess, time
+          from datetime import datetime, timezone
+          url='https://raw.githubusercontent.com/valdrmarr/valdrmarr.github.io/iron-joker-notices/android.json'
+          for attempt in range(6):
+              r=subprocess.run(['curl','-fsS','--proto','=https','--connect-timeout','8','--max-time','18',url],
+                               capture_output=True)
+              if not r.returncode:
+                  try:
+                      obj=json.loads(r.stdout)
+                      now=datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+                      if obj.get('schema')==1 and any(
+                          n['title']=='Новости клуба теперь в игре' and n['minCode']<=7011<=n['maxCode']<7012
+                          and n['start']<=now<n['end'] and n.get('action',{}).get('label')=='Страница игры'
+                          for n in obj['notices']):
+                          print('PASS GitHub welcome feed available, SHA-256', hashlib.sha256(r.stdout).hexdigest())
+                          break
+                  except (ValueError, KeyError, AttributeError, TypeError):
+                      pass
+              if attempt!=5: time.sleep(8)
+          else:
+              raise SystemExit('Expected the 7011 welcome announcement on the public feed')
+          PY
+
+      - name: Prepare clean Android emulator checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          Xvfb :99 -screen 0 1280x1920x24 -ac +extension GLX -noreset > "$RUNNER_TEMP/xvfb.log" 2>&1 &
+          mkdir -p "$RUNNER_TEMP/screenshots"
+          cat > "$RUNNER_TEMP/ij-android.py" <<'PY'
+          import os, re, struct, subprocess, sys, time, xml.etree.ElementTree as ET
+          from collections import Counter
+          from pathlib import Path
+
+          pkg = os.environ['PKG']
+          temp = Path(os.environ['RUNNER_TEMP'])
+          shots = temp / 'screenshots'
+          activity = pkg + '/io.github.valdrmarr.ironjoker.MainActivity'
+          def adb(*args, timeout=45):
+              return subprocess.check_output(['adb', *map(str, args)], timeout=timeout)
+          def shell(*args):
+              return adb('shell', *args).decode('utf-8', 'replace').strip()
+          def network_policy():
+              if mode=='notices':
+                  assert shell('settings','get','global','airplane_mode_on')!='1'
+                  return
+              assert shell('settings','get','global','airplane_mode_on') == '1'
+              # The emulator exposes a virtual Ethernet connection even
+              # in airplane mode. Assert that the test app has no egress.
+              for tool in ('iptables','ip6tables'):
+                  assert shell(tool,'-w','-C','OUTPUT',*deny)==''
+          def capture(name):
+              data = adb('exec-out','screencap','-p')
+              assert data.startswith(b'\x89PNG\r\n\x1a\n') and len(data)>4000
+              (shots/(name+'.png')).write_bytes(data)
+              return struct.unpack('>II', data[16:24])
+          def failure(*exc):
+              try:
+                  capture('failure')
+                  print('Last emulator screen',[(label(n)[:55],bounds(n)) for n in app_nodes() if label(n)][:50],flush=True)
+              finally: sys.__excepthook__(*exc)
+          def nodes():
+              for _ in range(3):
+                  try:
+                      xml = adb('exec-out','uiautomator','dump','/dev/tty',timeout=25)
+                      start, end = xml.find(b'<hierarchy'), xml.rfind(b'</hierarchy>')
+                      if start >= 0 and end > start:
+                          return list(ET.fromstring(xml[start:end+12]).iter('node'))
+                  except (subprocess.SubprocessError, ET.ParseError):
+                      pass
+                  time.sleep(1)
+              raise RuntimeError('No Android accessibility tree')
+          def label(n):
+              return (n.get('content-desc','')+' '+n.get('text','')).strip().lower()
+          def bounds(n):
+              return tuple(map(int,re.findall(r'-?\d+',n.get('bounds',''))))
+          def app_nodes():
+              return [n for n in nodes() if n.get('package')==pkg]
+          def controls(view, text, edit=False):
+              choices=[]
+              for n in view:
+                  if n.get('enabled')=='false' or len(bounds(n))!=4: continue
+                  if edit:
+                      if n.get('class')!='android.widget.EditText': continue
+                  elif not label(n).startswith(text.lower()): continue
+                  x,y,r,b=bounds(n)
+                  if r>x and b>y: choices.append(n)
+              return sorted(choices,key=lambda n:(n.get('class')!='android.widget.Button',n.get('clickable')!='true'))
+          def press(n, hand=None):
+              x,y,r,b=bounds(n)
+              px,py=(x+r)//2,(y+b)//2
+              if hand:
+                  # The hand can be arranged in two overlapping rows. A tap
+                  # at mid-height can belong to a different card in front.
+                  candidates=[(x+int((r-x)*u), y+int((b-y)*v))
+                              for v in (.23,.18,.3,.5,.75) for u in (.45,.33,.2,.62,.75)]
+                  def exposed(px,py):
+                      for other in hand:
+                          if other is n: continue
+                          l,t,right,bottom=bounds(other)
+                          if l-3<=px<=right+3 and t-3<=py<=bottom+3: return False
+                      return True
+                  free=[pt for pt in candidates if exposed(*pt)]
+                  # In 0.7.14 a single fan of cards is drawn left to right.
+                  # Overlap with an earlier card behind this card is expected.
+                  # Tap halfway across its visible strip at mid-height.
+                  if not free:
+                      rects=sorted(map(bounds,hand))
+                      assert max(v[1] for v in rects)-min(v[1] for v in rects)<40
+                      next_x=min([box[0] for box in rects if box[0]>x]+[r])
+                      edge=min(next_x,r)
+                      assert edge-x>=32, ('No visible strip',label(n),rects)
+                      free=[((x+edge)//2,(y+b)//2)]
+                  assert free, ('No exposed point',label(n),[bounds(q) for q in hand])
+                  px,py=free[0]
+                  print('Play',label(n),bounds(n),'tap',px,py,flush=True)
+              shell('input','tap',px,py)
+              time.sleep(1.3)
+          def tap(text, edit=False, scroll=False):
+              for attempt in range(5):
+                  choices=controls(app_nodes(),text,edit)
+                  if scroll and text in ('Авто','Горизонтально','Вертикально'):
+                      # WebView reports even 3px slivers clipped by the scroll
+                      # pane. Scroll past the header and bottom navigation first.
+                      bottom=603 if scroll=='top' else 1450
+                      choices=[n for n in choices if bounds(n)[1]>=105 and
+                               bounds(n)[3]<=bottom and bounds(n)[3]-bounds(n)[1]>=45]
+                  if choices:
+                      press(choices[0])
+                      return
+                  if scroll=='top':
+                      shell('input','swipe',1190,205,1190,530,250)
+                  elif scroll and attempt:
+                      shell('input','swipe',385,1110,385,470,450)
+                  time.sleep(1)
+              raise RuntimeError('Missing control: '+text)
+          def rotate(value):
+              shell('wm','user-rotation','lock',value)
+              shell('settings','put','system','user_rotation',value)
+              time.sleep(3)
+          def insets():
+              # Inspect current sources, not earlier events in input_method history.
+              state = shell('dumpsys','window','displays')
+              visible = {}
+              for line in state.splitlines():
+                  m = re.search(r'\b(?:mType|type)=(statusBars|navigationBars|ime)\b.*?\b(?:mVisible|visible)=(true|false)',line)
+                  if m: visible.setdefault(m[1],m[2]=='true')
+              return visible
+          def healthy():
+              network_policy()
+              assert shell('pidof','-s',pkg)==pid, 'Process stopped or restarted'
+              activities=shell('dumpsys','activity','activities')
+              assert any(pkg in s and 'resumedactivity' in s.lower() for s in activities.splitlines())
+              assert pkg not in shell('logcat','-b','crash','-d'), 'Application crashed'
+              assert not re.search(r'ANR in '+re.escape(pkg), shell('logcat','-b','system','-d','ActivityManager:E','*:S'))
+          def screen(name, expected, wide=False):
+              size=(1600,720) if wide else (720,1600)
+              for _ in range(6):
+                  view=app_nodes()
+                  if any(word in label(n) for n in view for word in expected) and capture(name)==size: break
+                  time.sleep(1)
+              else: raise RuntimeError('Missing expected screen or rotation: '+name)
+              healthy()
+              bars=insets()
+              web=[bounds(n) for n in view if n.get('class')=='android.webkit.WebView']
+              print(name,size,'WebView',web,'Insets',bars,flush=True)
+              assert not bars.get('ime'), 'Keyboard covers '+name
+              if wide:
+                  assert bars.get('statusBars') is False and bars.get('navigationBars') is False, 'System bars: '+str(bars)
+                  assert (0,0,*size) in web, 'WebView does not cover landscape display'
+              return view
+
+          assert shell('getprop','ro.build.version.sdk')=='35'
+          assert '1' in (shell('getprop','ro.kernel.qemu'),shell('getprop','ro.boot.qemu'))
+          assert not shell('pm','list','packages',pkg), 'Requires an empty disposable emulator'
+          sys.excepthook=failure
+          # Only the disposable API 35 AVD is touched. Install the exact signed
+          # package, block its UID before launch on the offline upgrade and fresh jobs.
+          adb('root')
+          adb('wait-for-device')
+          assert shell('id','-u')=='0'
+          mode=os.environ['MODE']
+          assert mode in ('upgrade','fresh','notices')
+          def check_installed(code):
+              info=shell('dumpsys','package',pkg)
+              assert re.search(r'\bversionCode='+str(code)+r'\b',info), 'Unexpected installed version'
+              paths=shell('pm','path',pkg).splitlines()
+              assert len(paths)==1 and paths[0].startswith('package:/data/app/') and paths[0].endswith('/base.apk')
+              digest=shell('sha256sum',paths[0][8:]).split()[0]
+              assert digest==os.environ[{7011:'NOTICE_SHA',7014:'ORIGINAL_SHA',7015:'SIGNED_SHA'}[code]], 'Installed bytes differ'
+              print('PASS installed direct version',code,'SHA-256',digest,flush=True)
+          first_code={'fresh':7015,'upgrade':7014,'notices':7011}[mode]
+          assert b'Success' in adb('install',temp/f'release-{first_code}.apk',timeout=150)
+          uid=re.search(r'uid:(\d+)',shell('pm','list','packages','-U',pkg))[1]
+          assert int(uid) >= 10000
+          if mode=='notices':
+              print('Online clean installation for notices only. No game or account actions.',flush=True)
+          else:
+              deny=['-m','owner','--uid-owner',uid,'-j','REJECT']
+              for tool in ('iptables','ip6tables'):
+                  shell(tool,'-w','-I','OUTPUT','1',*deny)
+              print('Network disabled for the clean test installation',flush=True)
+              shell('svc','wifi','disable')
+              shell('svc','data','disable')
+              shell('cmd','connectivity','airplane-mode','enable')
+              time.sleep(3)
+          network_policy()
+          shell('input','keyevent','KEYCODE_WAKEUP')
+          shell('wm','dismiss-keyguard')
+          shell('settings','put','secure','immersive_mode_confirmations','confirmed')
+          shell('svc','power','stayon','true')
+          shell('setprop','debug.hwui.renderer','skiagl')
+          shell('wm','size','720x1600')
+          shell('wm','density','280')
+          shell('settings','put','system','accelerometer_rotation','0')
+          rotate(0)
+          check_installed(first_code)
+          network_policy()
+          shell('logcat','-c')
+          assert 'Status: ok' in shell('am','start','-W','-n',activity)
+          pid=shell('pidof','-s',pkg)
+          assert pid.isdigit()
+          time.sleep(5)
+          for n in (nodes() if mode!='notices' else []):
+              if n.get('package')=='com.android.systemui' and label(n) in ('got it','понятно'):
+                  press(n)
+                  break
+          if mode=='notices':
+              # This independent, wiped AVD has no account or saved seats. Stay in the
+              # lobby and settings only. Never tap the external link or enter a table.
+              title='Новости клуба теперь в игре'.lower()
+              hide='больше не показывать'
+              link='страница игры'
+              archive='объявления клуба'
+              # The app's modal can temporarily leave UiAutomator without a root.
+              # On this fixed 720x1600 AVD, read the rendered UI independently.
+              # The reference regions are from real screenshots of this exact APK.
+              os.environ['OMP_THREAD_LIMIT']='1'
+              os.environ['OMP_NUM_THREADS']='1'
+              from PIL import Image, ImageStat
+              import unicodedata
+              def region(im,box):
+                  return ImageStat.Stat(im.crop(box)).mean[0]
+              def grab(name):
+                  assert capture(name)==(720,1600)
+                  return Image.open(shots/(name+'.png')).convert('L')
+              def is_home(im):
+                  # Bright illustrated deck, visible red Play and Settings controls,
+                  # no bright modal link. These checks are independent of WebView XML.
+                  return (region(im,(90,951,625,1018))<88 and region(im,(105,530,607,892))>85
+                      and region(im,(65,1073,650,1166))>49 and region(im,(628,47,686,114))>30)
+              def is_modal(im):
+                  return region(im,(90,951,625,1018))>168 and region(im,(105,530,607,892))<88
+              def is_settings(im):
+                  return region(im,(100,151,610,205))>152 and region(im,(90,951,625,1018))<115
+              def wait_image(name,check,timeout=90):
+                  until=time.monotonic()+timeout
+                  while True:
+                      im=grab(name)
+                      if check(im):
+                          healthy()
+                          return im
+                      if time.monotonic()>=until: raise RuntimeError('Expected visible screen '+name)
+                      time.sleep(1.5)
+              def read_words(im,box):
+                  image=temp/'region.png'
+                  part=im.crop(box)
+                  for mode,bitmap in ((6,part),(6,part.point(lambda x:255 if x>140 else 0)),(11,part)):
+                      bitmap.save(image)
+                      t=subprocess.run(['tesseract',str(image),'stdout','-l','rus','--psm',str(mode)],
+                          capture_output=True,text=True,check=True,timeout=90)
+                      yield ' '.join(unicodedata.normalize('NFC',t.stdout).lower().split())
+              def confirm(im,box,phrase):
+                  for s in read_words(im,box):
+                      if phrase in s:
+                          print('PASS rendered text',phrase,box,flush=True)
+                          return
+                  raise RuntimeError('Missing text '+phrase)
+              def verify_announcement(im,dismiss):
+                  confirm(im,(58,595,664,742),title)
+                  confirm(im,(177,952,465,1018),link)
+                  if dismiss: confirm(im,(168,1039,550,1102),hide)
+              def touch(x,y):
+                  shell('input','tap',x,y)
+                  time.sleep(2)
+              first=wait_image('01-welcome-from-github',is_modal)
+              verify_announcement(first, True)
+              print('PASS welcome note arrived on a clean 7011 installation',flush=True)
+              touch(360,1070)
+              lobby=wait_image('02-dismissed',is_home)
+              confirm(lobby,(224,196,509,260),'горный клуб')
+              time.sleep(2)
+              shell('am','force-stop',pkg)
+              stopped=subprocess.run(['adb','shell','pidof','-s',pkg],stdout=subprocess.PIPE,timeout=15)
+              assert not stopped.stdout.strip(), 'Process was still running'
+              assert 'Status: ok' in shell('am','start','-W','-n',activity)
+              pid=shell('pidof','-s',pkg)
+              assert pid.isdigit()
+              wait_image('03-cold-start',is_home)
+              until=time.monotonic()+15
+              checks=0
+              while time.monotonic()<until or checks<4:
+                  assert is_home(grab('04-still-dismissed')), 'Dismissed announcement appeared again'
+                  checks+=1
+                  time.sleep(1)
+              healthy()
+              print('PASS dismissal persisted after process death and cold start',checks,'frames',flush=True)
+              touch(658,80)
+              settings=wait_image('05-settings-archive',is_settings)
+              confirm(settings,(187,284,574,351),archive)
+              touch(360,316)
+              again=wait_image('06-reopened-welcome',is_modal)
+              verify_announcement(again,False)
+              print('PASS dismissed notice and page link remain accessible from settings',flush=True)
+              shell('am','force-stop',pkg)
+              assert b'Success' in adb('install','-r',temp/'release-7015.apk',timeout=150)
+              assert uid==re.search(r'uid:(\d+)',shell('pm','list','packages','-U',pkg))[1]
+              check_installed(7015)
+              assert 'Status: ok' in shell('am','start','-W','-n',activity)
+              pid=shell('pidof','-s',pkg)
+              assert pid.isdigit()
+              welcome_after=wait_image('07-upgraded-7015',is_home)
+              confirm(welcome_after,(224,196,509,260),'горный клуб')
+              time.sleep(12)
+              assert is_home(grab('08-7015-lobby')), 'Old welcome displayed after upgrading'
+              healthy()
+              print('PASS 7015 starts online after a 7011 announcement and in-place update',flush=True)
+              sys.exit(0)
+
+          lobby=screen('01-home',('играть',))
+          assert not any('обновить до' in label(n) for n in lobby), 'False update prompt on a clean offline install'
+          if mode=='fresh':
+              tap('Настройки')
+              # Only check the presence of the offline link. Never open GitHub.
+              settings=screen('01-settings-offline',('версии apk на github',))
+              assert any('объявления клуба' in label(n) for n in settings), 'Offline archive button missing'
+              tap('Горизонтально',scroll=True)
+              screen('02-settings-landscape',('настройки','экран'),True)
+              tap('Вертикально',scroll='top')
+              screen('03-settings-portrait',('настройки','экран'))
+              tap('Авто',scroll=True)
+              shell('input','keyevent','KEYCODE_BACK')
+              screen('04-home-back',('играть',))
+          tap('Играть')
+          bot_label='Начать с ботами' if mode=='fresh' else 'С ботами'
+          screen('05-mode',(bot_label.lower(),))
+          if mode=='fresh':
+              tap('Настроить партию')
+              screen('05-config',('уровень ботов',))
+              tap('Готово',scroll=True)
+              screen('05-mode-restored',(bot_label.lower(),))
+          tap(bot_label)
+          tap('guest nickname',edit=True)
+          shell('input','text','Alan0715')
+          time.sleep(1)
+          if insets().get('ime'):
+              shell('input','keyevent','KEYCODE_BACK')
+              time.sleep(2)
+          tap('Продолжить',scroll=True)
+
+          # Wait for the local player's bid, even when the first ace comes late.
+          bid=('сделайте заказ','ваш заказ','заказ 1')
+          for _ in range(26):
+              view=app_nodes()
+              if any(word in label(n) for n in view for word in bid): break
+              if any('выберите козырь' in label(n) or 'выберите масть' in label(n) for n in view):
+                  tap('Пики')
+              time.sleep(1)
+          view=screen('06-bid',bid)
+          assert any('alan0715' in label(n) for n in view), 'Unexpected guest name'
+          rotate(1)
+          screen('07-bid-landscape',bid,True)
+          rotate(0)
+          view=screen('08-bid-restored',bid)
+          bids=[n for i in range(1,10) for n in controls(view,'Заказ '+str(i)) if 'недоступен' not in label(n)]
+          assert bids, 'No enabled bid'
+          press(bids[0])
+          def hand(count):
+              for _ in range(16):
+                  view=app_nodes()
+                  if any('ваш ход' in label(n) for n in view):
+                      cards=[n for n in view if n.get('class')=='android.widget.Button'
+                             and re.search(r'джокер|,\s*(пики|сердце|крест|кирпич)',label(n)) and bounds(n)[1]>1050]
+                      if len(cards)==count: return cards
+                  time.sleep(1)
+              raise RuntimeError('No player turn with '+str(count)+' cards')
+          first=hand(9)
+          screen('09-first-turn',('ваш ход',))
+          legal=[n for n in first if n.get('enabled')=='true']
+          assert legal, 'No playable card'
+          card=next((n for n in legal if 'джокер' not in label(n)),legal[0])
+          press(card,hand=first)
+          if 'джокер' in label(card): tap('Сверху')
+          remaining=hand(8)
+          assert Counter(map(label,first))-Counter(map(label,remaining))==Counter([label(card)])
+          screen('10-next-turn',('ваш ход',))
+          rotate(1)
+          screen('11-next-turn-landscape',('ваш ход',),True)
+          rotate(0)
+          screen('12-next-turn-restored',('ваш ход',))
+          assert Counter(map(label,hand(8)))==Counter(map(label,remaining))
+          healthy()
+          print('PASS offline start, rotation, immersive display, bid, play, bots and saved hand')
+
+          if mode=='fresh':
+              print('PASS verified signed 0.7.15 on a clean device including manual orientation')
+              sys.exit(0)
+
+          # This is the in-place upgrade. Preserve UID and all application data.
+          before=Counter(map(label,remaining))
+          shell('input','keyevent','KEYCODE_HOME')
+          time.sleep(3)
+          assert b'Success' in adb('install','-r',temp/'release-7015.apk',timeout=150)
+          assert uid==re.search(r'uid:(\d+)',shell('pm','list','packages','-U',pkg))[1]
+          check_installed(7015)
+          network_policy()
+          assert 'Status: ok' in shell('am','start','-W','-n',activity)
+          pid=shell('pidof','-s',pkg)
+          assert pid.isdigit()
+          time.sleep(5)
+          view=screen('13-after-replace',('играть','ваш ход'))
+          if not any('ваш ход' in label(n) for n in view):
+              tap('Играть')
+              screen('14-resume-offer',('продолжить с ботами',))
+              tap('Продолжить с ботами',scroll=True)
+          assert before==Counter(map(label,hand(8))), 'Different cards after in-place update'
+          view=screen('15-same-player-and-hand',('ваш ход',))
+          assert any('alan0715' in label(n) for n in view), 'Guest name changed after update'
+          rotate(1)
+          screen('16-updated-landscape',('ваш ход',),True)
+          rotate(0)
+          screen('17-updated-portrait',('ваш ход',))
+          assert before==Counter(map(label,hand(8)))
+          healthy()
+          print('PASS Android 15 in-place -r upgrade 7014 -> 7015 preserved UID, guest, turn and eight specific cards through rotation. Signed direct releases.')
+          PY
+
+      - name: Exercise the signed build on Android 15 / ${{ matrix.mode }}
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: false
+          ram-size: 3073M
+          heap-size: 256M
+          emulator-options: -no-window -no-snapshot -wipe-data -noaudio -no-boot-anim -gpu host -feature -Vulkan -camera-back none -camera-front none
+          script: /usr/bin/python3 "$RUNNER_TEMP/ij-android.py"
+
+      - name: Preserve only screen captures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: signed-0715-${{ matrix.mode }}-api35-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/screenshots/*.png
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: warn
