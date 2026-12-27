@@ -1,7 +1,7 @@
 name: Iron Joker 0.7.15 · signed Android 15 checks
 on:
   push:
-    branches: [qa/iron-joker-signed-0715]
+    branches: [qa/iron-joker-signed-0715-recheck]
 
 permissions:
   contents: read
@@ -385,6 +385,7 @@ jobs:
               def is_settings(im):
                   return region(im,(100,151,610,205))>152 and region(im,(90,951,625,1018))<115
               def wait_image(name,check,timeout=90):
+                  print("Waiting for",name,flush=True)
                   until=time.monotonic()+timeout
                   while True:
                       im=grab(name)
@@ -567,8 +568,10 @@ jobs:
           PY
 
       - name: Exercise the signed build on Android 15 / ${{ matrix.mode }}
+        timeout-minutes: 12
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
+          emulator-boot-timeout: 360
           api-level: 35
           target: google_apis
           arch: x86_64
