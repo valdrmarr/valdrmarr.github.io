@@ -1,7 +1,56 @@
 /* Horizontal phone and tablet table. The navigation sits on the felt,
    leaving its full height available for cards. No rotation transforms on
    the root, so touches and flight paths share the same coordinates. */
-/* The portrait table and large desktop keep the navigation in the header. */
+/* On phones, paint the felt all the way behind the camera cutout. Only
+   the playing pieces and touch targets need to respect the device insets.
+   Padding keeps cqw/cqh tied to the actual playable area. */
+@media (orientation: portrait) and (max-width: 760px),
+       (orientation: landscape) and (min-aspect-ratio: 6/5) and (max-height: 900px) {
+  body[data-screen="game"] {
+    --play-height: var(--screen-height);
+    --board-shift: calc((var(--safe-left) - var(--safe-right)) / 2);
+    --edge: clamp(6px, 1.5vw, 22px);
+  }
+  body[data-screen="game"] main { padding: 0; position: relative; }
+  body[data-screen="game"] .game-shell {
+    position: relative;
+    height: var(--play-height);
+    border: 0;
+    border-radius: 0;
+  }
+  #game .felt-body {
+    --floor: 0px;
+    padding: var(--safe-top) var(--safe-right) var(--floor) var(--safe-left);
+  }
+  #game #seats { inset: var(--safe-top) var(--safe-right) var(--floor) var(--safe-left); }
+  #game .table-tools { margin-right: var(--safe-right); margin-bottom: var(--floor); }
+  #game #player-hand { margin-bottom: var(--floor); }
+  #game #player-hand, #game #decision, #game .table-stamp, #game [data-deck], #game #indicator {
+    margin-left: var(--board-shift);
+  }
+  #game #decision, #game [data-deck] { margin-top: calc((var(--safe-top) - var(--floor)) / 2); }
+  #game .table-stamp, #game #indicator, #game #trump { margin-top: var(--safe-top); }
+  body[data-screen="game"] .top {
+    position: absolute;
+    z-index: 18;
+    top: calc(var(--safe-top) + 7px);
+    right: calc(var(--safe-right) + var(--edge));
+    padding: 0;
+    height: auto;
+  }
+  body[data-screen="game"] main:has(:is(#set-intro,#reactions-menu):not([hidden])) > .top {
+    visibility: hidden;
+  }
+  body[data-screen="game"] .top .brand { display: none; }
+  body[data-screen="game"] .top .nav-group { padding: 0; }
+}
+@media (orientation: portrait) and (max-width: 760px) {
+  #game #trump { margin-left: var(--safe-left); }
+  #game .status-dock {
+    height: calc(var(--log-height, 4.375rem) + var(--safe-bottom));
+    padding-bottom: calc(4px + var(--safe-bottom));
+  }
+}
 @media (orientation: portrait), (max-aspect-ratio: 6/5), (min-height: 901px) {
   #game .table-info {
     left: auto; right: clamp(8px, 2.5cqw, 32px);
@@ -11,36 +60,10 @@
 }
 @media (orientation: landscape) and (min-aspect-ratio: 6/5) and (max-height: 900px) {
   body[data-screen="game"] {
-    --edge: clamp(6px, 1.5vw, 22px);
-    --foot: 0px;
-    --gutter: 0px;
-    --header: 0px;
-    --play-height: var(--usable-height);
     --nav-target: clamp(36px, 10.4vh, 46px);
-    --rail: clamp(39px, 10vh, 54px);
     background-color: #0e201b;
   }
-  body[data-screen="game"] main {
-    position: relative;
-    width: 100%;
-    max-width: 1540px;
-  }
-  body[data-screen="game"] .top {
-    position: absolute;
-    z-index: 18;
-    top: calc(var(--safe-top) + 7px);
-    right: calc(var(--safe-right) + var(--edge));
-    padding: 0;
-    height: auto;
-  }
-  /* The header is a sibling of the isolated felt. Its ellipsis must not
-     intercept the reaction close button in a short landscape viewport. */
-  @media (max-width: 800px) and (max-height: 480px) {
-    body[data-screen="game"] main:has(#reactions-menu:not([hidden])) > .top { visibility: hidden; }
-  }
-  /* The intro is a single skip target above the entire felt. */
-  body[data-screen="game"] main:has(#set-intro:not([hidden])) > .top { visibility: hidden; }
-  body[data-screen="game"] .top .brand { display: none; }
+  body[data-screen="game"] main { width: 100%; max-width: 1540px; }
   body[data-screen="game"] .top .nav-group {
     gap: 0; padding: 0; border-radius: 14px;
     background: #0a1714c4; border-color: #d3b47640;
@@ -52,24 +75,96 @@
   body[data-screen="game"] .top .nav-button span {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
   }
-  body[data-screen="game"] .game-shell {
-    height: var(--play-height); border-radius: 0; border: 0;
+  #game #trump { margin-right: var(--safe-right); }
+  #game:not([data-format="pairs"]) .felt-body { --floor: var(--safe-bottom); }
+  /* The live log now occupies the vacant upper-left corner. The deal
+     counter keeps a separate 44px hit area, away from the hand. */
+  #game .game-shell .status-dock {
+    position: absolute;
+    top: calc(var(--safe-top) + 7px);
+    left: calc(var(--safe-left) + var(--edge));
+    width: min(31% - var(--edge), var(--usable-width) * .31 - var(--edge), 400px);
+    height: clamp(44px, var(--usable-height) * .12, 60px);
+    gap: 6px;
+    padding: 0 8px 0 0;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    background: #0a17148c;
   }
-  #game .status-dock {
-    height: var(--rail); padding: 2px var(--edge);
-    background: linear-gradient(90deg, #0b1816, #12221e 64%, #091612);
+  #game:has(:is(#set-intro,#reactions-menu):not([hidden])) .status-dock { visibility: hidden; }
+  #game .status-dock .turn-dot { display: none; }
+  #game .status-dock > div[aria-live] {
+    display: block;
+    --line-height: clamp(14px, var(--usable-height) * .037, 18px);
+    line-height: var(--line-height);
+    max-height: calc(3 * var(--line-height));
+    margin: 0;
+    scrollbar-width: none;
+    touch-action: pan-y;
+  }
+  #game .status-dock > div[aria-live] > * {
+    display: block;
+    font-size: clamp(.67rem,1.36vw,.87rem);
+    line-height: inherit;
+  }
+  #game .status-dock #status { font-size: clamp(.73rem,1.5vw,.93rem); }
+  #game .status-dock #set-help.deal-lights {
+    position: relative;
+    inset: auto;
+    order: -1;
+    transform: none;
+    flex: none;
+    width: 44px;
+    height: 44px;
+    display: grid;
+    grid-template-columns: repeat(2, var(--lens));
+    gap: 6px;
+    align-content: center;
+    padding: 0;
+    border-right: 1px solid var(--line);
+  }
+  #game .status-dock #set-help.deal-lights:focus-visible::after {
+    inset: 5px;
+    height: auto;
+    border-radius: 7px;
+  }
+  #game .status-dock #set-help.deal-lights::before { display: none; }
+  #game .status-dock #set-help.deal-lights span { top: 0; transform: none; }
+  #game .status-dock:has(#turn-clock:not([hidden])) #set-help { padding-bottom: 14px; }
+  #game .status-dock:has(#set-help:not([hidden])) #turn-clock {
+    position: absolute;
+    left: 0;
+    bottom: 3px;
+    width: 44px;
+    font-size: .7rem;
+    text-align: center;
+    pointer-events: none;
+  }
+  #game .status-dock:has(#set-help[hidden]) { padding-left: 8px; }
+  #game .status-dock #dock-actions:not(:empty) {
+    max-width: 45%;
+    overflow-x: auto;
+    touch-action: pan-x;
+  }
+  #game .status-dock #dock-actions button {
+    flex: none;
+    min-height: 44px;
+    max-width: 76px;
+    padding: 2px 5px;
+    border-bottom: none;
+    white-space: normal;
+    line-height: 1.1;
   }
   #game .felt-body {
     --u: var(--felt-unit, 1cqh);
     --face-width: clamp(36px, 8.3vw, 107px);
     --hand-width: min(calc(var(--usable-width) * .129), 150px);
     --avatar-width: clamp(36px, 7.3vw, 82px);
-    --hand-pad: 5px;
+    --hand-pad: 11px;
     --hand-space: min(calc(var(--usable-width) * .709), 1020px);
-    /* Move down another 7% of the felt, leaving the middle of even the
-       outer cards reachable on tall tablets with a width-limited hand. */
-    --hand-bottom: max(calc(-14 * var(--u)), calc(-.6 * var(--hand-card)));
-    --hand-card: min(var(--hand-width), calc(27 * var(--u)));
+    /* Reserve the tilted bottom corners even when nine cards are held. */
+    --hand-bottom: 0px;
+    --hand-card: min(var(--hand-width), calc(22 * var(--u)));
     --face: min(var(--face-width), calc(20 * var(--u)));
     --avatar: min(var(--avatar-width), calc(16 * var(--u)));
     --field-center: calc(42 * var(--u));
@@ -198,7 +293,7 @@
   }
   #game #decision[data-panel="bid"] #actions { margin-top: 4px; }
   #game #indicator { --open-center: var(--field-center); }
-  #game #team-hud { padding-block: 3px; }
+  #game #team-hud { padding-block: 3px calc(3px + var(--safe-bottom)); }
 }
 @media (orientation: landscape) and (max-height: 530px) and (min-aspect-ratio:6/5) {
   #game #decision[data-panel="joker"] #decision-title { display: none; }

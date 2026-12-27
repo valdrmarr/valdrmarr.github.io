@@ -71,11 +71,15 @@ function jokerDeclaration(entry, leading, trump) {
   const takes = !isTrump && suit === 0 ? "забирают" : "забирает";
   return {mode:"Заказ", instruction:name[0].toUpperCase() + name.slice(1) + " " + takes + " " + signs[suit]};
 }
-function suitChoice(container, suit, action, label = suits[suit]) {
+function suitChoice(container, suit, action, label = suits[suit], trump = null) {
   const control = button(container, "", action, "suit-button suit-" + suit);
   const symbol = make("b","suit-symbol",signs[suit]);
   symbol.setAttribute("aria-hidden", "true");
-  control.append(symbol, make("span","suit-name",suits[suit]));
+  if (suit === trump) {
+    control.classList.add("is-trump");
+    label += " · " + suits[suit];
+  }
+  control.append(symbol, make("span","suit-name",suit === trump ? "Козырь" : suits[suit]));
   control.setAttribute("aria-label", label);
   control.title = label;
 }
@@ -830,7 +834,8 @@ function jokerChoices() {
       row.append(label);
       signs.forEach((_, suit) => {
         const call = jokerDeclaration({mode,suit}, true, state.trump);
-        suitChoice(row, suit, () => takeAction({type:"play", cardId:card.id, mode, suit}), title + " · " + call.instruction);
+        suitChoice(row, suit, () => takeAction({type:"play", cardId:card.id, mode, suit}),
+          title + " · " + call.instruction, state.trump);
       });
       actions.append(row);
     }
@@ -1326,6 +1331,9 @@ function paint(view, event) {
     if ($("sheet").open) scoreSheet();
   }
   const visible = onFelt(view);
+  // Use the joker on the visible table, including an early play, never its declared suit.
+  hud.toggleAttribute("data-joker", suitKnown && ["play","trick"].includes(view.phase) &&
+    (pendingJoker !== null || visible.trick.some(e => e.card.suit === -1)));
   paintSeats(visible,event);
   paintHand(view,visible);
 }

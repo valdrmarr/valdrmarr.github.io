@@ -22,15 +22,13 @@
   @container card-table (min-width: 568px) {
     #game #player-hand {
       --hand-space: max(408px, 70cqw);
-      --hand-card: min(var(--hand-width), 27 * var(--u), var(--hand-space) - 360px);
-      --hand-bottom: max(calc(-14 * var(--u)), calc(-.6 * var(--hand-card)));
-      --hand-pad: 8px;
+      --hand-card: min(var(--hand-width), 22 * var(--u), var(--hand-space) - 360px);
     }
     #game #hand .card + .card {
       margin-left: calc(-1 * var(--hand-card) + min(max(45px, var(--hand-card) * .81), (var(--hand-space) - var(--hand-card)) / var(--intervals)));
     }
   }
-  @container card-table (min-width: 568px) and (max-height: 315px) {
+  @container card-table (min-width: 568px) and (max-height: 345px) {
     #game #player-hand {
       --hand-space: max(408px, min(440px, 80cqw - 46px));
       left: calc(50% + clamp(0px, 337px - 50cqw, 17px));
@@ -38,7 +36,7 @@
   }
   @container card-table (min-width: 568px) and (max-height: 295px) {
     #game #player-hand:has(+ #decision[data-panel]) {
-      --hand-pad: 5px;
+      --hand-pad: 9px;
       --hand-card: min(var(--hand-width), 22 * var(--u), var(--hand-space) - 360px);
     }
   }

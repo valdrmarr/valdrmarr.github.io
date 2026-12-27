@@ -31,7 +31,7 @@ jobs:
           import {randomBytes} from "node:crypto";
           import {appendFileSync} from "node:fs";
           const server="https://iron-joker.youngcarp32.chatgpt.site";
-          const version="0.7.15";
+          const version="0.7.16";
           const api="https://iron-joker-playtest.vesternblack.workers.dev";
           const main="https://valdrmarr.github.io/iron-joker/";
           const origin=new URL(main).origin;
@@ -47,10 +47,15 @@ jobs:
             if(!src||!(await (await get(new URL(src,url))).text()).includes("/api/profile"))throw Error("Missing profile script");
           }
           async function club() {
-            const [menu,game]=await Promise.all([get(main),get(main+"game/")]);
-            if(!(await menu.text()).includes('name="application-version" content="'+version+'"') ||
-               !(await game.text()).includes('data-relay="'+server+'"'))throw Error("Club client missing");
-            await Promise.all(['club-shell.js','transport.js','game/server-rooms.js','themes/sections.css','game/table-themes.css','game/motion.js',
+            const [menu,game,download]=await Promise.all(["","game/","download/"].map(async path=>
+              (await get(main+path+"?v="+version)).text()));
+            if(![menu,game].every(doc=>doc.includes('name="application-version" content="'+version+'"') &&
+                doc.includes('data-relay="'+server+'"') && doc.includes('themes/velvet.js?v='+version+'"')))
+              throw Error("Club client missing");
+            const apk="https://github.com/valdrmarr/valdrmarr.github.io/releases/download/iron-joker-v"+version+"/Iron-Joker-"+version+"-direct.apk";
+            if(!download.includes('href="'+apk+'"') || !download.includes('href="'+main+'?v='+version+'"'))
+              throw Error("Browser and APK download links do not match");
+            await Promise.all(['club-shell.js','themes/velvet.js','themes/velvet.css','transport.js','game/server-rooms.js','themes/sections.css','game/table-themes.css','game/motion.js',
               'game/deal-lights.js','game/bot-turn.js','game/reactions.js','game/portrait-fit.css'].map(async asset=>{
               const r=await get(main+asset+'?v='+version);
               const type=asset.endsWith('.js')?'javascript':'css';
