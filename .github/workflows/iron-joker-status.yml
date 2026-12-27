@@ -1,5 +1,8 @@
 name: Iron Joker availability
 on:
+  schedule:
+    # Offset from the UTC hour to avoid peak scheduling traffic.
+    - cron: '2,7,12,17,22,27,32,37,42,47,52,57 * * * *'
   workflow_dispatch:
     inputs:
       lifecycle:
@@ -7,6 +10,8 @@ on:
         type: boolean
         required: false
         default: false
+  push:
+    branches: ['qa/iron-joker-status-*']
 permissions: {}
 concurrency:
   group: iron-joker-availability
