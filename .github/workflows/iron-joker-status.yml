@@ -156,3 +156,54 @@ jobs:
               "| --- | ---: | --- | ---: |",...rows,""
             ].join("\n"));
           JS
+
+      - name: Verify the deployed menu and table UI on phone-sized Chrome
+        timeout-minutes: 2
+        shell: bash
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ij" --ignore-scripts --no-save --no-audit --no-fund playwright@1.56.1
+          export NODE_PATH="$RUNNER_TEMP/ij/node_modules"
+          node <<'JS'
+          const {chromium}=require('playwright');
+          const assert=require('node:assert/strict');
+          (async()=>{
+            const root='https://valdrmarr.github.io/iron-joker/';
+            const b=await chromium.launch({executablePath:'/usr/bin/google-chrome'});
+            try{
+              for(const [width,height] of [[390,844],[844,390],[320,568]]){
+                const p=await b.newPage({viewport:{width,height},hasTouch:true,serviceWorkers:'block'});
+                p.setDefaultTimeout(10500);
+                let errors=[];
+                p.on('pageerror',e=>errors.push(e.message));
+                await p.route('**/*',r=>{
+                  const req=r.request();
+                  if(req.method()!=='GET'||!req.url().startsWith(root))return r.abort();
+                  return r.continue();
+                });
+                await p.goto(root+'?v=0.7.15',{waitUntil:'domcontentloaded'});
+                assert.equal(await p.locator('meta[name=application-version]').getAttribute('content'),'0.7.15');
+                await p.locator('#app .primary').tap();
+                await p.locator('#app [data-a="setup"]').tap();
+                await p.locator('.setupSheet .gameSetup').waitFor();
+                await p.getByText('Готово',{exact:true}).tap();
+                await p.locator('#app [data-a="launch:friends"]').tap();
+                await p.locator('#nickname').fill('Alan0715');
+                await p.locator('#nickname').press('Enter');
+                await p.locator('#room-submit').waitFor();
+                await p.locator('#room-mode-join + span').tap();
+                await p.locator('#room-code-input').waitFor();
+                assert.equal(await p.locator('meta[name=application-version]').getAttribute('content'),'0.7.15');
+                await p.goto(root+'game/?club=bots',{waitUntil:'domcontentloaded'});
+                await p.locator('#rules-open').tap();
+                await p.locator('#display-open').tap();
+                await p.locator('#rules [data-motion-choice]').waitFor();
+                await p.locator('#menu-back').tap();
+                await p.locator('#resume-game').tap();
+                await p.locator('#rules[open]').waitFor({state:'detached'});
+                assert.deepEqual(errors,[]);
+                console.log('PASS production 0.7.15 lobby, match settings, join form and table menu',width,height);
+                await p.close();
+              }
+            }finally{await b.close()}
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          JS
