@@ -1,7 +1,7 @@
 name: Iron Joker 0.7.16 · signed Android 15 checks
 on:
   push:
-    branches: [qa/iron-joker-signed-0716]
+    branches: [qa/iron-joker-signed-0716-final]
 
 permissions:
   contents: read
@@ -24,7 +24,7 @@ jobs:
     timeout-minutes: 22
     env:
       MODE: ${{ matrix.mode }}
-      SIGNED_SHA: '302105d3ebe6558bf216c5295ccbe20a374a81bac25bc8d56b5384f0f19792b5'
+      SIGNED_SHA: '7528cbba2316663e2c1bff6201faa90bd693e99d2513e5e0d024b42ba44ceda6'
       ORIGINAL_SHA: 'f825f583a2ac65c5b844d0ad16750ed90a6c85550a059cc08aac5576b836f61b'
       NOTICE_SHA: 'dec329da2d47f4a09481d2871eb7abd20bf0a597b6037162bc47a68a3e5620c9'
       DISPLAY: ':99'
@@ -95,7 +95,7 @@ jobs:
               files=[n for n in names if not n.startswith('META-INF/')]
               assert len(files)==221
               contents=hashlib.sha256(b''.join(n.encode()+b'\0'+hashlib.sha256(z.read(n)).digest() for n in files))
-              assert contents.hexdigest()=='f0316ffa36ad2dc0cb7c2524a7853102c4aa20c103de1531a5618584e65e8c90', 'APK contents differ from the reviewed build'
+              assert contents.hexdigest()=='29dd49e9ffb680c4454f5fb5af2ea121d788c28fc3ae139a8f751ae7b5750102', 'APK contents differ from the reviewed build'
               def read(name):
                   return z.read('assets/www/'+name).decode('utf-8')
               for entry in ('index.html','game/index.html'):

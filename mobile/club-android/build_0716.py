@@ -18,7 +18,7 @@ ENTRY = ('index.html', 'game/index.html')
 ORIGIN = 'https://iron-joker.youngcarp32.chatgpt.site'
 INVITE = 'https://valdrmarr.github.io/iron-joker/game/'
 PREVIOUS = 'f825f583a2ac65c5b844d0ad16750ed90a6c85550a059cc08aac5576b836f61b'
-EXPECTED = 'b5ec39d48f07fd071e9f79354c5ea235ed674f3a4d89c982c63d9adfbe0111bc'
+EXPECTED = '5b0f0439a0c4ecf816aa0f57663281a8e6cd47a5d4762370c5a7eb2e96169710'
 
 
 def require(condition, reason):
