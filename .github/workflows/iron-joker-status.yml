@@ -1,158 +1,155 @@
-name: Iron Joker availability
+name: Iron Joker · verify dashboard in Windows Edge
 on:
-  schedule:
-    # Offset from the UTC hour to avoid peak scheduling traffic.
-    - cron: '2,7,12,17,22,27,32,37,42,47,52,57 * * * *'
-  workflow_dispatch:
-    inputs:
-      lifecycle:
-        description: 'Also create one temporary lobby, resume via relay, then close it'
-        type: boolean
-        required: false
-        default: false
   push:
-    branches: ['qa/iron-joker-status-*']
+    branches: ['qa/iron-joker-status-0714-edge']
 permissions: {}
-concurrency:
-  group: iron-joker-availability
-  cancel-in-progress: false
 jobs:
-  availability:
-    runs-on: ubuntu-24.04
+  edge:
+    runs-on: windows-2025
     timeout-minutes: 4
     steps:
-      - name: Check both clients, online rooms and the profile database
-        shell: bash
-        env:
-          RUN_LIFECYCLE: ${{ github.event_name == 'workflow_dispatch' && inputs.lifecycle }}
+      - name: Check disposable Edge Web Push subscription and local preview
+        shell: pwsh
         run: |
-          node --input-type=module <<'JS'
-          import {setTimeout as delay} from "node:timers/promises";
-          import {randomBytes} from "node:crypto";
-          import {appendFileSync} from "node:fs";
-          const server="https://iron-joker.youngcarp32.chatgpt.site";
-          const version="0.7.14";
-          const api="https://iron-joker-playtest.vesternblack.workers.dev";
-          const main="https://valdrmarr.github.io/iron-joker/";
-          const origin=new URL(main).origin;
-          async function get(url,options={}) {
-            const r=await fetch(url,{cache:"no-store",signal:AbortSignal.timeout(9000),...options});
-            if(!r.ok)throw Error("HTTP "+r.status);
-            return r;
+          @'
+          // One disposable Edge profile on the Windows runner. Only public, pinned
+          // assets are read from the site. The owner credential never enters CI.
+          import { createServer } from 'node:http'
+          import { createHash, generateKeyPairSync } from 'node:crypto'
+          import { spawn } from 'node:child_process'
+          import { existsSync } from 'node:fs'
+          import { join } from 'node:path'
+          import { setTimeout as delay } from 'node:timers/promises'
+
+          const root='https://iron-joker-playtest.vesternblack.workers.dev'
+          const assets=new Map()
+          async function load(path,hash,type) {
+            const r=await fetch(root+path,{redirect:'error',signal:AbortSignal.timeout(12000)})
+            const body=Buffer.from(await r.arrayBuffer())
+            if(!r.ok||createHash('sha256').update(body).digest('hex')!==hash)throw Error()
+            assets.set(path,{body,type})
           }
-          async function site(url,expected) {
-            const html=await (await get(url)).text();
-            if(!html.includes('data-relay="'+expected+'"') || !html.includes('id="profile-open"'))throw Error("Unexpected client");
-            const src=html.match(/src="(profile\.js\?v=[0-9.]+)"/)?.[1];
-            if(!src||!(await (await get(new URL(src,url))).text()).includes("/api/profile"))throw Error("Missing profile script");
+          const {publicKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'})
+          const key=publicKey.export({type:'spki',format:'der'}).subarray(-65).toString('base64url')
+          const report={schema:1,today:new Date().toISOString().slice(0,10),rows:[],bounds:[250,500,1000,2000,3000,5000,10000,15000,30000,60000,120000,300000]}
+          let seen='',service='none',actions=[],stage='load public assets',driver,sid
+          function provider(raw) {
+            const u=new URL(raw)
+            if(u.protocol!=='https:'||u.port||u.username||u.password||u.hash||raw.length>2048)return 'other'
+            if(/^[a-z0-9-]+\.notify\.windows\.com$/.test(u.hostname)&&u.pathname==='/w/'&&
+               /^\?token=(?:[A-Za-z0-9_+/-]|%2[bBfF]){16,}(?:=|%3[dD]){0,2}$/.test(u.search))return 'WNS'
+            if(u.hostname==='fcm.googleapis.com'&&/^\/(?:wp|fcm\/send)\/[a-zA-Z0-9_:-]{16,}={0,2}$/.test(u.pathname)&&!u.search)return 'FCM'
+            return 'other'
           }
-          async function club() {
-            const [menu,game]=await Promise.all([get(main),get(main+"game/")]);
-            if(!(await menu.text()).includes('name="application-version" content="'+version+'"') ||
-               !(await game.text()).includes('data-relay="'+server+'"'))throw Error("Club client missing");
-            await Promise.all(['club-shell.js','transport.js','game/server-rooms.js','themes/sections.css','game/table-themes.css','game/motion.js',
-              'game/deal-lights.js','game/bot-turn.js','game/reactions.js','game/portrait-fit.css'].map(async asset=>{
-              const r=await get(main+asset+'?v='+version);
-              const type=asset.endsWith('.js')?'javascript':'css';
-              if(!r.headers.get('content-type')?.includes(type))throw Error("Missing "+asset);
-            }));
-            const response=await get(server+"/api/account/me",{
-              method:"POST",headers:{"Content-Type":"application/json",Origin:origin},body:"{}"
-            });
-            if(response.headers.get("access-control-allow-origin")!==origin ||
-               (await response.json()).account!==null)throw Error("Club account API unavailable");
+          const local=createServer(async(req,res)=>{
+            const reply=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(data&&JSON.stringify(data))}
+            try{
+              const item=assets.get(req.url)
+              if(item){res.writeHead(200,{'Content-Type':item.type});res.end(item.body);return}
+              if(req.headers.authorization!=='Bearer fixture')return reply(401)
+              if(req.url==='/api/connection/report')return reply(200,report)
+              if(req.url==='/api/connection/alerts')return reply(200,{schema:1,incidents:[],publicKey:key})
+              if(req.url!=='/api/connection/push'||req.method!=='POST')return reply(404)
+              let body=''
+              for await(const chunk of req)body+=chunk
+              const {action,endpoint}=JSON.parse(body)
+              service=provider(endpoint)
+              if(service==='other')return reply(400,{error:'push_endpoint'})
+              const id=createHash('sha256').update(endpoint).digest('hex')
+              if(action==='subscribe')seen=id
+              else if(!seen||seen!==id)return reply(404)
+              else if(action==='unsubscribe')seen=''
+              else if(action!=='status')return reply(400)
+              actions.push(action)
+              return reply(204)
+            }catch{return reply(400)}
+          })
+          const wd=async(method,path,data)=>{
+            const r=await fetch('http://127.0.0.1:9515'+path,{method,headers:{'Content-Type':'application/json'},body:data&&JSON.stringify(data),signal:AbortSignal.timeout(30000)})
+            if(!r.ok)throw Error()
+            return (await r.json()).value
           }
-          async function rooms() {
-            const h=await (await get(api+"/health")).json();
-            if(h.rooms!==1||h.authoritative!==1||h.profiles!==1)throw Error("Missing room or profile binding");
-          }
-          // Use an unused code and a fresh ID for each read-only probe. The
-          // expected structured 404 proves the authoritative handler answered.
-          const alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-          const newCode=()=>"J"+Array.from(randomBytes(8),n=>alphabet[n%32]).join("");
-          const id=()=>randomBytes(16).toString("hex");
-          async function table(host,from,code,body) {
-            const r=await fetch(host+"/api/table/"+code,{
-              method:"POST",headers:{Origin:from,"Content-Type":"text/plain;charset=UTF-8"},
-              body:JSON.stringify(body),credentials:"omit",redirect:"error",cache:"no-store",
-              signal:AbortSignal.timeout(9000)
-            });
-            const p=await r.json();
-            if((host!==from && r.headers.get("access-control-allow-origin")!==from) ||
-               p?.rid!==body.rid)throw Error("Invalid table response");
-            if(r.status===404 && p.status===404 && typeof p.error==="string")return null;
-            if(r.status!==200 || p.error)throw Error("Table request failed");
-            return p;
-          }
-          async function missing(host,from,code) {
-            if(await table(host,from,code,{op:"inspect",rid:id()})!==null)
-              throw Error("Expected an unused table code");
-          }
-          // Manual opt-in only. No account, game, players or permanent secrets.
-          // Keep all identifiers in memory. Never log requests or error bodies.
-          async function lifecycle() {
-            const code=newCode(), token=randomBytes(32).toString("hex"), tab=id();
-            await missing(api,origin,code);
-            const command=(op,seq)=>({op,seq,token,tab,live:1,rid:id()});
-            function hostSeat(packet) {
-              const r=packet?.room;
-              if(r?.code!==code || r.seat!==0 || !r.host || r.started || r.seats.filter(Boolean).length!==1)
-                throw Error("Unexpected lobby");
+          const session=(path,data)=>wd('POST','/session/'+sid+path,data)
+          const evaluate=script=>session('/execute/sync',{script,args:[]})
+          async function until(script){
+            for(let n=0;n<65;n++){
+              if(await evaluate('return !!('+script+')'))return
+              await delay(300)
             }
-            try {
-              hostSeat(await table(api,origin,code,{...command("create",1),name:"Availability"}));
-              hostSeat(await table(server,origin,code,command("resume",2)));
-            } finally {
-              const leave=command("leave",3);
-              let closed=false;
-              for(const host of [api,server]) {
-                try {
-                  const p=await table(host,origin,code,leave);
-                  if(p!==null && !p.ok)continue;
-                  await missing(host,origin,code);
-                  closed=true;
-                  break;
-                } catch {}
-              }
-              if(!closed)console.error("::error::Temporary lobby cleanup could not be confirmed");
-              if(!closed)throw Error("Cleanup failed");
+            throw Error()
+          }
+          const click=async id=>{
+            const el=await session('/element',{using:'css selector',value:'#'+id})
+            await session('/element/'+Object.values(el)[0]+'/click',{})
+          }
+          async function login(){
+            await evaluate("document.getElementById('key').value='fixture'")
+            await click('open')
+            await until("!document.getElementById('pushToggle').hidden")
+          }
+          try{
+            await Promise.all([
+              load('/connection','4624d98ef21f5549e8f55118de0cccc78e8b8a7776721ec3c9c065de8efe9d32','text/html; charset=utf-8'),
+              load('/connection-push.js','8d4f4711964abdc336481dad676593020de367dee8d83a86e682f17410996668','text/javascript')
+            ])
+            await new Promise(resolve=>local.listen(0,'127.0.0.1',resolve))
+            const url='http://127.0.0.1:'+local.address().port+'/connection'
+            stage='start EdgeDriver'
+            const driverPath=join(process.env.EDGEWEBDRIVER||'C:\\SeleniumWebDrivers\\EdgeDriver','msedgedriver.exe')
+            driver=spawn(existsSync(driverPath)?driverPath:'msedgedriver.exe',['--port=9515'],{stdio:'ignore'})
+            driver.on('error',()=>{})
+            let ready=false
+            for(let n=0;n<40&&!ready;n++){try{ready=(await wd('GET','/status')).ready}catch{await delay(200)}}
+            if(!ready)throw Error()
+            stage='start Edge'
+            const caps=await wd('POST','/session',{capabilities:{alwaysMatch:{browserName:'MicrosoftEdge','ms:edgeOptions':{
+              args:['--headless=new','--no-first-run','--disable-gpu','--window-size=1366,850'],
+              prefs:{'profile.default_content_setting_values.notifications':1}
+            }}}})
+            sid=caps.sessionId
+            if(caps.capabilities.browserName!=='MicrosoftEdge')throw Error()
+            console.log('Windows Edge',caps.capabilities.browserVersion)
+            stage='open deployed HTML in local fixture'
+            await session('/url',{url})
+            await login()
+            stage='Edge Web Push subscription'
+            await click('pushToggle')
+            await until("!document.getElementById('pushCheck').hidden")
+            if(!seen||actions.join()!=='subscribe')throw Error()
+            console.log('PASS real browser subscription with temporary application key, provider',service)
+            stage='reopen and match the browser subscription'
+            await session('/refresh',{})
+            await login()
+            await until("!document.getElementById('pushCheck').hidden")
+            if(actions.join()!=='subscribe,status')throw Error()
+            console.log('PASS same subscription after reload')
+            stage='local notification API'
+            await click('pushCheck')
+            await until("document.getElementById('pushState').textContent.includes('без отправки')")
+            console.log('PASS local showNotification resolved')
+            stage='unsubscribe'
+            await click('pushToggle')
+            await until("document.getElementById('pushToggle').getAttribute('aria-pressed')==='false' && !document.getElementById('pushToggle').hidden")
+            const gone=await session('/execute/async',{args:[],script:"const done=arguments[0]; navigator.serviceWorker.getRegistration('/connection-push/').then(r=>r.pushManager.getSubscription()).then(s=>done(!s),()=>done(false))"})
+            if(!gone||seen||actions.join()!=='subscribe,status,unsubscribe')throw Error()
+            console.log('PASS Edge confirmed removal. No production write, message or credential.')
+          }catch{
+            console.error('Failed at',stage,'provider',service)
+            if(sid){
+              try{
+                const diagnostic=await evaluate("return [Notification.permission,typeof PushManager,!!document.getElementById('pushState')?.hasAttribute('data-error')]")
+                if(Array.isArray(diagnostic)&&['granted','denied','default'].includes(diagnostic[0]))console.log('permission',diagnostic[0],'push API',diagnostic[1]==='function','UI error',!!diagnostic[2])
+              }catch{}
             }
-          }
-          async function profile() {
-            const r=await get(api+"/api/profile",{method:"POST",headers:{"Content-Type":"application/json",Origin:origin},body:'{"op":"top"}'});
-            if(r.headers.get("access-control-allow-origin")!==origin||!Array.isArray((await r.json()).top))throw Error("Profile read failed");
-          }
-          const rows=[];
-          async function probe(label,fn,limit=3) {
-            for(let attempt=1;attempt<=limit;attempt++) {
-              const start=performance.now();
-              let ok=false;
-              try {await fn();ok=true;} catch {}
-              const ms=Math.round(performance.now()-start);
-              const result=ok?"OK":"FAILED";
-              console.log(label+" "+result+" attempt="+attempt+" ms="+ms);
-              rows.push("| "+label+" | "+attempt+" | "+result+" | "+ms+" |");
-              if(ok)return;
-              if(attempt<limit)await delay(12000);
+            process.exitCode=1
+          }finally{
+            if(sid){
+              try{await session('/execute/async',{args:[],script:"const done=arguments[0]; navigator.serviceWorker.getRegistration('/connection-push/').then(r=>r?.pushManager.getSubscription()).then(s=>s?.unsubscribe()).then(()=>done(true),()=>done(false))"})}catch{}
+              try{await wd('DELETE','/session/'+sid)}catch{}
             }
-            console.error("::error::"+label+" unavailable");
-            process.exitCode=1;
+            driver?.kill()
+            local.closeAllConnections()
+            local.close()
           }
-          await Promise.all([
-            probe("GitHub Pages",club),
-            probe("GitHub Pages legacy",()=>site(main+"legacy-0.6.4.html",api)),
-            probe("Cloudflare client",()=>site(api+"/","same-origin")),
-            probe("Room service",rooms),probe("Leaderboard",profile),
-            probe("Browser invitation direct",()=>missing(api,origin,newCode())),
-            probe("Android invitation direct",()=>missing(api,server,newCode())),
-            probe("Browser invitation relay",()=>missing(server,origin,newCode())),
-            probe("Android invitation relay",()=>missing(server,server,newCode()))
-          ]);
-          if(process.env.RUN_LIFECYCLE==="true")
-            await probe("Create, resume and close temporary lobby",lifecycle,1);
-          if(process.env.GITHUB_STEP_SUMMARY)
-            appendFileSync(process.env.GITHUB_STEP_SUMMARY,[
-              "## Iron Joker "+version,"","| Check | Attempt | Result | ms |",
-              "| --- | ---: | --- | ---: |",...rows,""
-            ].join("\n"));
-          JS
+          '@ | Set-Content -Encoding utf8 ./check-edge.mjs
+          node ./check-edge.mjs
