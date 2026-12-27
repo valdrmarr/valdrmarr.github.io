@@ -109,7 +109,8 @@
   }
   #game .status-dock #status { font-size: clamp(.73rem,1.5vw,.93rem); }
   #game .status-dock #set-help.deal-lights {
-    position: static;
+    position: relative;
+    inset: auto;
     order: -1;
     transform: none;
     flex: none;
@@ -121,6 +122,11 @@
     align-content: center;
     padding: 0;
     border-right: 1px solid var(--line);
+  }
+  #game .status-dock #set-help.deal-lights:focus-visible::after {
+    inset: 5px;
+    height: auto;
+    border-radius: 7px;
   }
   #game .status-dock #set-help.deal-lights::before { display: none; }
   #game .status-dock #set-help.deal-lights span { top: 0; transform: none; }

@@ -78,7 +78,14 @@ for (const [width, height, trump, theme] of [[414,921,2,"club"], [921,414,1,"clu
   });
   assert.deepEqual(fit.felt,[0,0,width]);
   assert.deepEqual(fit.blocked,[]);
-  if(width>height)assert.ok(fit.dock<15);
+  if(width>height){
+    assert.ok(fit.dock<15);
+    const contained=await page.evaluate(()=>{
+      const button=document.getElementById('set-help');
+      return getComputedStyle(button).position==='relative' && button.clientWidth<=44;
+    });
+    assert.ok(contained,'Deal focus must stay inside the small corner button');
+  }
   else assert.ok(fit.dock>height/2);
   assert.ok(fit.gap>0 && fit.bottom>0,JSON.stringify(fit));
   await page.locator("#decision .undo").click();
