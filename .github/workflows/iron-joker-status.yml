@@ -1,8 +1,5 @@
 name: Iron Joker availability
 on:
-  schedule:
-    # Offset from the UTC hour to avoid peak scheduling traffic.
-    - cron: '2,7,12,17,22,27,32,37,42,47,52,57 * * * *'
   workflow_dispatch:
     inputs:
       lifecycle:
@@ -10,8 +7,6 @@ on:
         type: boolean
         required: false
         default: false
-  push:
-    branches: ['qa/iron-joker-status-*']
 permissions: {}
 concurrency:
   group: iron-joker-availability
@@ -31,7 +26,7 @@ jobs:
           import {randomBytes} from "node:crypto";
           import {appendFileSync} from "node:fs";
           const server="https://iron-joker.youngcarp32.chatgpt.site";
-          const version="0.7.16";
+          const version="0.7.17";
           const api="https://iron-joker-playtest.vesternblack.workers.dev";
           const main="https://valdrmarr.github.io/iron-joker/";
           const origin=new URL(main).origin;

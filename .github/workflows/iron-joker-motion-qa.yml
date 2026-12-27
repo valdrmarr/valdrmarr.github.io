@@ -1,7 +1,7 @@
 name: Iron Joker · Motion checks
 on:
   push:
-    branches: [qa/iron-joker-motion-0715, qa/iron-joker-motion-0716]
+    branches: [qa/iron-joker-motion-0715, qa/iron-joker-motion-0716, qa/iron-joker-motion-0717]
 permissions:
   contents: read
 jobs:
