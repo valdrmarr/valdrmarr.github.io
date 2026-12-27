@@ -349,14 +349,14 @@ async function firstTurn({time,store,clients,check}) {
   return clients[store.match.game.turn];
 }
 
-test('uncommitted move disappears with the network, timeout plays once, seat comes back',{skip},async t=>{
+test('unconfirmed move waits offline, timeout plays once, seat comes back without replay',{skip},async t=>{
   const f=await tableFixture(t);
   const {time,store,check,clients}=f;
   const actor=await firstTurn(f);
   const {gameRevision,due}=store.match;
   const move=actor.move();
   actor.online(false); // Radio fails while the command is still in flight.
-  await time.run(move,'cancel the local pending action');
+  assert.equal(actor.state.pending,true);
   await time.wait(200);
   assert.equal(store.match.gameRevision,gameRevision);
   assert.equal(store.match.due,due);
@@ -368,7 +368,9 @@ test('uncommitted move disappears with the network, timeout plays once, seat com
   assert.equal(store.match.game.players[actor.index].hand.length,8);
   assert.equal(store.match.game.trick.length,1);
   for(const b of clients)if(b!==actor)assert.equal(b.automatic,1);
+  assert.equal(actor.state.pending,true);
   actor.online(true);
+  await time.run(move,'reconcile after server timeout');
   await time.until(actor.connected,'restore after a missed deadline');
   await check();
   assert.equal(actor.requests.filter(x=>x.p.op==='act' && x.p.revision===gameRevision).length,1);

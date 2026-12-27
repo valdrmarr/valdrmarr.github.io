@@ -59,7 +59,7 @@ window.ClubTransport=(()=>{
     const alternate=routes[0].href!==routes[1].href;
     const since=Date.now(), preferred=alternate && since<preferRelayUntil?1:0;
     return new Promise((resolve,reject)=>{
-      let done=false,second=false,failed=0,alarm,backup,lastError;
+      let done=false,second=false,failed=0,alarm,backup,lastError,backoff;
       const live=[];
       function complete(value,err,index){
         if(done)return;
@@ -94,7 +94,12 @@ window.ClubTransport=(()=>{
           if(done)return;
           // An edge may return HTML or no body, even for a valid Retry-After.
           const header=retryHeader(response);
-          if(response.status===429||response.status===503 && header!==null)clearTimeout(backup);
+          const throttled=response.status===429 || response.status===503 && header!==null;
+          if(throttled){
+            clearTimeout(backup);
+            // This deadline applies to all requests even if the body never arrives.
+            if(header!==null)backoff=limited(code,response.status,header);
+          }
           let data;
           try { data=await response.json(); } catch {}
           if(done)return;
@@ -104,8 +109,8 @@ window.ClubTransport=(()=>{
           // Only a matching service response can promise a paused game clock.
           const paused=response.status===503 && data?.status===503 && data.pausedService===true &&
             data.rid===payload.rid && !!payload.rid;
-          if(paused || response.status===429 || response.status===503 && header!==null){
-            const delay=header===null?hint:Math.max(header,hint??0);
+          if(paused || throttled){
+            const delay=header===null?hint:(hint??0);
             const error=limited(code,response.status,delay,paused);
             const q=data?.queue;
             if(response.status===429 && op==="create" && payload.rid && data?.rid===payload.rid &&
@@ -137,7 +142,10 @@ window.ClubTransport=(()=>{
           next();
         }
       }
-      alarm=setTimeout(()=>complete(null,lastError||failure()),timeout);
+      alarm=setTimeout(()=>{
+        if(backoff)backoff.retryAfterMs=retryIn(code);
+        complete(null,backoff||lastError||failure());
+      },timeout);
       // Read and idempotent admissions may overlap a stalled transport.
       // For a move, send a second request only after a failure, using its
       // original command ID and game revision.

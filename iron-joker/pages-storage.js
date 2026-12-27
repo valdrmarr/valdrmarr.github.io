@@ -23,6 +23,7 @@ const ClubStore = (() => {
     getItem:k=>localStorage.getItem(prefix()+k),
     setItem:(k,v)=>localStorage.setItem(prefix()+k,v),
     removeItem:k=>localStorage.removeItem(prefix()+k),
+    keys:()=>keys().map(k=>k.slice(prefix().length)),
     get length(){return keys().length},
     key:i=>keys()[i]?.slice(prefix().length)??null,
     eraseProfile(){if(id)for(const k of keys())localStorage.removeItem(k)},

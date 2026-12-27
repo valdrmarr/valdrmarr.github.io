@@ -98,8 +98,8 @@ window.TableRooms = ((legacy) => {
   function listSeats() {
     const codes = [];
     try {
-      for (let i = 0; i < ClubStore.length; i++) {
-        const key = ClubStore.key(i);
+      const keys = ClubStore.keys?.() ?? Array.from(ClubStore, (_,i) => ClubStore.key(i));
+      for (const key of keys) {
         if (key?.startsWith(prefix)) codes.push(key.slice(prefix.length));
       }
     } catch {}
@@ -338,6 +338,8 @@ window.TableRooms = ((legacy) => {
     const {seq,seat,id,at,match,eventId}=signal;
     if (!s.token || latest.status!=="ready" || !Number.isInteger(seat) || seat<1 || seat>3 || !legacy.reactionIds.includes(id)) return;
     if (s.code[0]==="J") {
+      // Hidden clients cannot paint. Let the next sync replay still-live events.
+      if (document.hidden || s.background) return;
       // The server clock can differ from the phone's clock. A corrupt future
       // timestamp must never advance a seat's cursor past all later events.
       if (!Number.isSafeInteger(match) || match!==latest.room.matchNumber ||
@@ -349,27 +351,21 @@ window.TableRooms = ((legacy) => {
         if (typeof eventId!=="string" || !/^[0-9a-f]{32}$/.test(eventId)) return;
         const key=seat+":"+eventId, seen=s.reactionEvents;
         if (seen.has(key)) return;
-        if (seen.size>=32) seen.delete(seen.values().next().value);
-        seen.add(key);
-      }
-      s.reactionAt[seat]=at;
-      // When a push was lost, two still-live messages from this seat may
-      // arrive in one frame. Advance the dedup cursor immediately but let
-      // the first bubble be painted before replacing it with the second.
-      if (eventId && !document.hidden) {
-        const scope=s.reactionAt, epoch=s.epoch;
-        const delay=s.reactionUntil[seat]-Date.now();
-        if (delay>0 && delay<=1200) {
+        // A recovered pair must be shown separately. Mark the second seen
+        // only when displayed, so interruption cannot swallow its replay.
+        const delay=s.reactionUntil[seat]-ticks();
+        if (delay>0) {
+          const scope=s.reactionAt, epoch=s.epoch;
           setTimeout(()=>{
-            if (active!==s || s.paused || s.epoch!==epoch || s.reactionAt!==scope ||
-                scope[seat]!==at || !latest.room?.reactions || latest.status!=="ready" || document.hidden) return;
-            s.reactionUntil[seat]=Date.now()+1200;
-            notify(reactions,{seat,id});
-          },delay);
+            if (s.epoch===epoch && s.reactionAt===scope) receiveReaction(s,signal);
+          },Math.ceil(delay));
           return;
         }
-        s.reactionUntil[seat]=Date.now()+1200;
+        if (seen.size>=32) seen.delete(seen.values().next().value);
+        seen.add(key);
+        s.reactionUntil[seat]=ticks()+1200;
       }
+      s.reactionAt[seat]=at;
     } else {
       if (!(seq > (s.lastReaction || 0))) return;
       s.lastReaction = seq;
@@ -614,14 +610,14 @@ window.TableRooms = ((legacy) => {
     if (payload.op==="react") return 1400;
     if (payload.op!=="act" && payload.op!=="sync") return 1900;
     const r=link(s);
-    if (!r || r.rows.length<3) return 1900;
+    const {wait,median}=r?.rows.length>=3 ? r : {wait:1900,median:0};
     // Reserve time for the same-ID HTTP replay near the server's cutoff.
     const turn=latest.room?.turnClock;
     if (payload.op==="act" && turn?.revision===payload.revision && Number.isFinite(turn?.until)) {
-      const remaining=turn.until-Date.now(), reserve=Math.max(750,r.median+250);
-      return Math.max(700,Math.min(r.wait,Math.floor(remaining-reserve)));
+      const remaining=turn.until-Date.now(), reserve=Math.max(750,median+250);
+      return Math.max(700,Math.min(wait,Math.floor(remaining-reserve)));
     }
-    return r.wait;
+    return wait;
   }
   function detach(s) {
     const socket = s.ws;
@@ -905,7 +901,7 @@ window.TableRooms = ((legacy) => {
     const syncingSocket = s.syncProbeHTTP ? null : s.ws;
     const probe=s.probe=new AbortController();
     const full = s.needFull || fresh || !!recovery;
-    let replaying=false, startError;
+    let replaying=false, startError, snapshot;
     s.needFull = false;
     try {
       const data=request(s,"sync",fresh ? {fresh:1} : null,full);
@@ -942,6 +938,7 @@ window.TableRooms = ((legacy) => {
           replaying=true;
           if (start) held.retries++;
           const move=held.data.tab===tab ? held.data : {...held.data,tab,seq:++s.seq};
+          snapshot=packet;
           packet=await send(s,move,{signal:probe.signal});
           if (active!==s || s.paused || epoch!==s.epoch || tab!==s.tab || s.syncRound!==round || recovery!==s.recovery)return;
         }
@@ -952,6 +949,8 @@ window.TableRooms = ((legacy) => {
         return;
       }
       receive(s, packet);
+      // A move reply replaces the sync packet, but only the sync carries reactions.
+      if (snapshot?.reactions && s.reactionAt===scope) receiveLateReactions(s,snapshot);
       const resolution=s.held?.data.op==="act" ? (replaying?"retry":"changed") : undefined;
       if (recovery) {
         if (latest.status!=="ready")throw networkError();
@@ -965,6 +964,15 @@ window.TableRooms = ((legacy) => {
         }
       }
       recovered(s,packet,resolution);
+      // Reconcile one interrupted tap only after a fresh snapshot of the same seat.
+      const pending=s.pendingReaction;
+      if (pending && pending.epoch!==s.epoch && !document.hidden && !s.background) {
+        s.pendingReaction=null;
+        if (pending.scope===s.reactionAt && pending.payload.tab===s.tab &&
+            pending.payload.match===latest.room.matchNumber && latest.room.reactions &&
+            Date.now()<pending.until)
+          deliverReaction(s,pending.payload,pending.until);
+      }
       s.failures = 0;
       // Only a valid sync on this socket confirms its subscription. An
       // HTTPS response racing an upgrade must not clear the retry backoff.
@@ -1291,7 +1299,7 @@ window.TableRooms = ((legacy) => {
       s.starting=controller;
     }
     const seat=latest.room.seat;
-    const job=s.command={controller,data,seat};
+    const job=s.command={controller,data,seat,lobby};
     cachePlay(s,data,seat);
     emit({pending:true, error:s.storageError});
     try {
@@ -1371,38 +1379,44 @@ window.TableRooms = ((legacy) => {
     signalAway(active);
     finish(active);
   }
-  async function deliverReaction(s,payload) {
-    const scope=s.reactionAt, epoch=s.epoch;
+  async function deliverReaction(s,payload,retryUntil) {
+    const scope=s.reactionAt, epoch=s.epoch, until=retryUntil ?? Date.now()+4000;
+    s.pendingReaction={scope,epoch,payload,until};
     s.reactionRid=payload.rid;
     const current=()=>active===s && !s.paused && s.epoch===epoch && s.tab===payload.tab &&
       scope===s.reactionAt && latest.room?.reactions && s.reactionRid===payload.rid;
     let refused=false;
     try {
-      let reply=await send(s,payload);
+      let reply=await (retryUntil ? postReaction(s,payload) : send(s,payload));
       if (!current()) return;
       const delay=reply.retryAfterMs;
       if (reply.ok===false && reply.reactionStatus==="rate_limited" &&
-          Number.isInteger(delay) && delay>0 && delay<=2400) {
+          Number.isInteger(delay) && delay>0 && delay<=2400 && Date.now()+delay+30<until) {
         // Jitter can compress two valid clicks at the server. Retry once
         // over HTTPS so a delayed WS refusal cannot own the new attempt.
         await new Promise(resolve=>setTimeout(resolve,delay+30));
         if (!current()) return;
-        if (latest.status==="ready" && navigator.onLine!==false) reply=await postReaction(s,payload);
+        if (latest.status==="ready" && navigator.onLine!==false && Date.now()<until) reply=await postReaction(s,payload);
       }
       if (reply.ok===true && [undefined,"accepted","duplicate"].includes(reply.reactionStatus)) return;
       refused=reply.ok===false;
     } catch (error) {
       if (error.pausedService && current()) {beginRecovery(s,error);return;}
       refused=error.confirmed && error.status<500;
+    } finally {
+      if (current()) s.pendingReaction=null;
     }
     if (current()) notify(reactionErrors,refused ? "Реплика не отправлена" : "Стол не подтвердил реплику");
+  }
+  function reactionWait() {
+    return Math.max(0,Math.ceil((active?.reactionAfter||0)-ticks()));
   }
   function react(id) {
     const s = active;
     if (!s) return legacy.react(id);
     if (!s.token || latest.status !== "ready" || !latest.room?.reactions ||
-        !legacy.reactionIds.includes(id) || Date.now() < s.reactionAfter) return false;
-    s.reactionAfter = Date.now() + legacy.reactionDelay;
+        !legacy.reactionIds.includes(id) || reactionWait()>0) return false;
+    s.reactionAfter = ticks() + legacy.reactionDelay;
     const payload=request(s,"react",{id});
     if (s.code[0]==="J") deliverReaction(s,payload);
     else send(s,payload).catch(() => {});
@@ -1421,12 +1435,12 @@ window.TableRooms = ((legacy) => {
     s.tailProbe?.abort();
     s.tailProbe=s.probe=null;
     // A lifecycle interruption does not tell us whether the table
-    // committed the move. Transfer ownership before cancelling the I/O.
+    // committed the command. Transfer ownership before cancelling the I/O.
     // finish() is a deliberate exit and never takes this path.
     const job=s.command;
-    if (job?.data.op==="act" && s.code[0]==="J" && !s.held) {
+    if ((job?.data.op==="act" || job?.lobby) && s.code[0]==="J" && !s.held) {
       job.handover=new Promise((resolve,reject)=>{
-        s.held={data:job.data,seat:job.seat,resolve,reject};
+        s.held={data:job.data,seat:job.seat,resolve,reject,lobby:job.lobby,retries:0};
       });
       // Keep any existing service backoff. On wake, sync() checks a full
       // snapshot of the seat, match and revision before any replay.
@@ -1462,7 +1476,7 @@ window.TableRooms = ((legacy) => {
   }
   function wake(event) {
     const s=active;
-    if (!s || document.hidden) return;
+    if (!s || document.hidden || navigator.onLine===false) return;
     const network=event?.type==="online" || event?.type==="ij-network";
     const changed=s.paused || s.background || network;
     if (!changed && latest.status==="ready" && event?.type==="focus")return;
@@ -1514,7 +1528,7 @@ window.TableRooms = ((legacy) => {
       wake({type:"ij-network",routeChanged:true});
   });
 
-  return Object.freeze({...legacy, on, onReaction, onReactionError, react, inspect, socketDiagnostics, saved, create, join, watch, resume, leave,
+  return Object.freeze({...legacy, on, onReaction, onReactionError, react, reactionWait, inspect, socketDiagnostics, saved, create, join, watch, resume, leave,
     start:() => active ? command("start") : legacy.start(),
     setSeat:seat => active ? command("seat",{seat}) : legacy.setSeat(seat),
     releaseOffline:seat => active ? command("release",{seat}) : legacy.releaseOffline(seat),

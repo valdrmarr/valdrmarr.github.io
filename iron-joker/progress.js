@@ -98,8 +98,7 @@ window.ClubProgress = function({api,owner,menu,refresh,blocked}) {
  }
  function capture(id){
   const seats={};
-  for(let i=0;i<ClubStore.length;i++){
-   const k=ClubStore.key(i);
+  for(const k of ClubStore.keys()){
    if(k?.startsWith(seatPrefix)&&isCode(k.slice(seatPrefix.length))){
     const seat=obj(k);if(seat.code===k.slice(seatPrefix.length)&&seat.confirmed!==false)seats[seat.code]=seat
    }

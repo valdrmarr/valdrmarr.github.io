@@ -112,8 +112,7 @@
  // does a player copy their existing confirmed club places into the account.
  function guestPlaces(){
   const seats=[];
-  for(let i=0;i<ClubStore.length;i++){
-   const k=ClubStore.key(i);
+  for(const k of ClubStore.keys()){
    if(!/^iron-joker\.server-seat\.v1\.J[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(k))continue;
    const seat=obj(k);
    if(k===prefix+'server-seat.v1.'+seat.code&&seat.confirmed!==false&&seat.seen>Date.now()-86400000&&/^[a-f0-9]{64}$/.test(seat.token))seats.push([k,get(k)])

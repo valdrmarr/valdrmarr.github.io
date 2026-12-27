@@ -124,12 +124,40 @@ function readSave() {
     return saved ? JokerGame.restore(JSON.parse(saved)) : null;
   } catch { return null; }
 }
-function storeGame() {
+function storeGame(newId) {
+  if (!state || online || state.online) return false;
+  const warning = $("solo-save-warning");
   try {
     const raw = JSON.stringify(state);
     ClubStore.setItem(saveKey, raw);
+    if (newId) {
+      try { ClubStore.setItem("iron-joker.club-solo", newId); }
+      catch (error) {
+        // Keep the previous match and its identity together.
+        if (lastSoloSave === null) ClubStore.removeItem(saveKey);
+        else ClubStore.setItem(saveKey, lastSoloSave);
+        throw error;
+      }
+    }
     lastSoloSave = raw;
-  } catch {}
+  } catch {
+    if (!warning) {
+      const box = make("div","menu-links");
+      box.id = "solo-save-warning";
+      const message = make("p","","Партия не сохранена. Если закрыть игру, последние ходы могут потеряться.");
+      message.setAttribute("role","alert");
+      box.append(message);
+      button(box,"Повторить сохранение", () => {
+        if (storeGame()) $("rules").close();
+        else message.textContent = "Партия всё ещё не сохранена. Освободите место и повторите попытку.";
+      });
+      $("menu-online").after(box);
+      if (!$("rules").open) openDialog("rules");
+    }
+    return false;
+  }
+  warning?.remove();
+  return true;
 }
 const nicknameKey = "iron-joker.nickname";
 function savedPlayerName() {
@@ -198,6 +226,7 @@ function enterGame() {
 }
 function lobby() {
   botTurns.close();
+  $("solo-save-warning")?.remove();
   window.TableReactions?.reset();
   window.ScoreExport?.remember(null);
   cardGesture?.cancel();
@@ -1707,6 +1736,7 @@ document.querySelectorAll("dialog").forEach(d => {
 document.addEventListener("visibilitychange",scheduleAdvance);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && botTurns.busy) botTurns.close();
+  if (!document.hidden && !online && state && !state.online && !$("game").hidden) botTurns.prepare();
   if (!document.hidden && online && !playingFrames) paintTurnClock();
 });
 $("lobby-deck").append(
