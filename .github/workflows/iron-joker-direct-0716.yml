@@ -1,0 +1,67 @@
+name: Iron Joker 0.7.16 · Android direct preflight
+on:
+  push:
+    branches: [qa/iron-joker-direct-0716]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.repository == 'valdrmarr/valdrmarr.github.io' && github.ref == 'refs/heads/qa/iron-joker-direct-0716'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            iron-joker
+            mobile/club-android
+      - name: Verify published direct APK and the original certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          if [[ ! -x "$tools/apksigner" || ! -x "$tools/zipalign" || ! -x "$tools/aapt" ]]; then
+            sdkmanager "build-tools;36.0.0"
+          fi
+          echo "$tools" >> "$GITHUB_PATH"
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 --max-time 120 \
+            'https://github.com/valdrmarr/valdrmarr.github.io/releases/download/iron-joker-v0.7.15/Iron-Joker-0.7.15-direct.apk' -o previous.apk
+          echo 'f825f583a2ac65c5b844d0ad16750ed90a6c85550a059cc08aac5576b836f61b  previous.apk' | sha256sum -c -
+          "$tools/apksigner" verify --verbose --print-certs previous.apk > certificate.txt
+          grep -Fx 'Number of signers: 1' certificate.txt
+          grep -Fx 'Verified using v2 scheme (APK Signature Scheme v2): true' certificate.txt
+          grep -Fx 'Verified using v3 scheme (APK Signature Scheme v3): true' certificate.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: c912485ed06003bfc1e7006f5b9949495872dc889a42691d3e9c0a86e528df87' certificate.txt
+      - name: Reproduce both clients from the reviewed sources and check package compatibility
+        shell: bash
+        run: |
+          set -euo pipefail
+          for entry in iron-joker/index.html iron-joker/game/index.html; do
+            grep -F 'name="application-version" content="0.7.16"' "$entry"
+            grep -F '/themes/velvet.js?v=0.7.16"' "$entry"
+          done
+          python3 -I mobile/club-android/build_0716.py "$RUNNER_TEMP/previous.apk" iron-joker "$RUNNER_TEMP/candidate.apk"
+          cd "$RUNNER_TEMP"
+          zipalign -c -P 16 4 candidate.apk
+          aapt dump badging candidate.apk > manifest.txt
+          grep -F "package: name='io.github.valdrmarr.ironjoker.direct' versionCode='7016' versionName='0.7.16'" manifest.txt
+          grep -Fx "sdkVersion:'24'" manifest.txt
+          grep -Fx "targetSdkVersion:'36'" manifest.txt
+          grep -F "launchable-activity: name='io.github.valdrmarr.ironjoker.MainActivity'" manifest.txt
+          if grep -q '^application-debuggable' manifest.txt; then exit 1; fi
+      - name: Confirm availability of the direct signing configuration before release
+        env:
+          # The preflight only needs a boolean. Do not pass any credentials to a runner.
+          CONFIGURED: ${{ secrets.DIRECT_KEYSTORE != '' || vars.DIRECT_KEYSTORE != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$CONFIGURED" != true ]]; then
+            echo "The build is reproducible. Direct signing is not configured on this runner. Publication is blocked." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "Signing configuration present. A verified signature is still required for release." >> "$GITHUB_STEP_SUMMARY"
