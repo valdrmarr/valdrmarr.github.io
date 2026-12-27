@@ -21,9 +21,9 @@ jobs:
     timeout-minutes: 22
     env:
       MODE: ${{ matrix.mode }}
-      SIGNED_SHA: 'f6ebed2e728a433e81e7717988d25ca81b2d12fce1556c00d62bcbac7b90734c'
+      SIGNED_SHA: 'f825f583a2ac65c5b844d0ad16750ed90a6c85550a059cc08aac5576b836f61b'
       ORIGINAL_SHA: '2936f00fca0d72a072e00668882202fa94a15f08542f6d5e798ff5a802cc09e4'
-      PATCH_SHA: 'b0452043ffdc1ccc5e144cc2124776a97775e7c7ffa1c86962934ba892687eea'
+      PATCH_SHA: 'c26a4a5642874d61f3a64b50f5bb9e8aea075ca3bb92e43b8eb52ce6b2d09120'
       NOTICE_SHA: 'dec329da2d47f4a09481d2871eb7abd20bf0a597b6037162bc47a68a3e5620c9'
       DISPLAY: ':99'
       LIBGL_ALWAYS_SOFTWARE: '1'
@@ -98,7 +98,7 @@ jobs:
               files=[n for n in names if not n.startswith('META-INF/')]
               assert len(files)==214
               contents=hashlib.sha256(b''.join(n.encode()+b'\0'+hashlib.sha256(z.read(n)).digest() for n in files))
-              assert contents.hexdigest()=='81237d9f4b9b526dfa410f19a56764e2dbd332d1b123de87ecb293b560ab06f0', 'APK contents differ from the reviewed build'
+              assert contents.hexdigest()=='a7cfe50458ec700389860f164910fefa614d787b0a0f4cd33f4d038e198b355a', 'APK contents differ from the reviewed build'
           print('PASS all 214 payload entries match the reviewed direct release')
           PY
 
@@ -196,7 +196,17 @@ jobs:
           def bounds(n):
               return tuple(map(int,re.findall(r'-?\d+',n.get('bounds',''))))
           def app_nodes():
-              return [n for n in nodes() if n.get('package')==pkg]
+              view=nodes()
+              # The stock API 35 launcher can stall on cold AVD boot. Handle only
+              # its own wait dialog. Game crashes and ANRs must always fail QA.
+              if any(n.get('package')=='android' and 'pixel launcher isn' in label(n) and 'responding' in label(n) for n in view):
+                  wait=next((n for n in view if n.get('package')=='android' and n.get('resource-id')=='android:id/aerr_wait' and label(n)=='wait'),None)
+                  if wait is not None:
+                      print('Waiting for the emulator launcher',flush=True)
+                      press(wait)
+                      time.sleep(2)
+                      view=nodes()
+              return [n for n in view if n.get('package')==pkg]
           def controls(view, text, edit=False):
               choices=[]
               for n in view:
