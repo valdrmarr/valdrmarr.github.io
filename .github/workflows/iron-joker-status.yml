@@ -156,3 +156,26 @@ jobs:
               "| --- | ---: | --- | ---: |",...rows,""
             ].join("\n"));
           JS
+      - name: Verify 0.7.13 public HTML and script bytes against the tested build
+        if: always()
+        run: |
+          node --input-type=module <<'JS'
+          import {createHash} from 'node:crypto';
+          import {setTimeout as wait} from 'node:timers/promises';
+          const expected = {"iron-joker/account.js": "e24011f872d358a36c2a4010a1b1a01f0b06d805b83f0aefd2bd0facd5571e7a", "iron-joker/download/index.html": "bf1956e28f4f2b7e81db02a51602ff258491c2fd4cdc00599da3bdc2230fe0ba", "iron-joker/game/app.js": "b79668e30d19ba58b7ee745a6d0d115c7bb552babb092cf6f26de1b3e2821f8d", "iron-joker/game/game-bridge.js": "daf7e00f46617a6a2e7741a2b5294bd6640db6b7281a38be8b619957b5e960da", "iron-joker/game/index.html": "db2728159dc46d86e84881842f4d691c495791011b86db66fcc437e411eb75de", "iron-joker/game/reactions.js": "4ccf5ab35c358051d21fd6cc38d82babe7ccebdb4528924a99dff047e5423f06", "iron-joker/game/server-rooms.js": "2512fc4a31405cd5e8550e73e4390433e9723141e64d49223cdedc713892ce74", "iron-joker/index.html": "30787a06df342f1e9716124f31099ab31d43f162e7e1c2e962e958217652dbb5", "iron-joker/menu.js": "9753207ceff659d958afa27f7c0799033ac810319205e64d10eecdeadbd6ef98", "iron-joker/pages-storage.js": "19269d8f784d30a0e108090a37f02e69ce0d9614cf8982152b0f37ab5c735f51", "iron-joker/progress.js": "be1f286f5a3e8c3a5236e277d39e026fb101e83a782d770d533b44048e0dc1f1", "iron-joker/transport.js": "4f074c80f75c00fefe87bda9e24997b9fcade366614d8ee4dc718bf5f8337f87"};
+          const base = 'https://valdrmarr.github.io/';
+          const missing = new Set(Object.keys(expected));
+          for (const pause of [0, 12, 22, 30]) {
+            if (!missing.size) break;
+            await wait(pause*1000);
+            await Promise.all([...missing].map(async path => {
+              try {
+                const url = base + path.replace(/index[.]html$/, '') + '?v=0.7.13';
+                const r = await fetch(url,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(9500)});
+                if (r.ok && createHash('sha256').update(Buffer.from(await r.arrayBuffer())).digest('hex')===expected[path]) missing.delete(path);
+              } catch {}
+            }));
+            console.log('Verified', Object.keys(expected).length-missing.size,'of',Object.keys(expected).length);
+          }
+          if (missing.size) throw new Error('Unverified files '+Array.from(missing).join(', '));
+          JS
