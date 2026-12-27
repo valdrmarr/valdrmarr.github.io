@@ -34,7 +34,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
-          name: verified-direct-${{ github.sha }}-${{ github.run_attempt }}
+          pattern: verified-direct-${{ github.sha }}-*
+          merge-multiple: true
           path: ${{ runner.temp }}/incoming
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
         with:
@@ -184,7 +185,17 @@ jobs:
               # in airplane mode. Assert that the test app has no egress.
               for tool in ('iptables','ip6tables'):
                   assert shell(tool,'-w','-C','OUTPUT',*deny)==''
+          def wait_for_launcher():
+              # AVD-only recovery. An ANR in the tested app is never dismissed.
+              focus=next((x for x in shell('dumpsys','window','windows').splitlines() if 'mCurrentFocus=' in x),'')
+              if 'Application Not Responding: com.google.android.apps.nexuslauncher' in focus or 'Application Not Responding: com.android.launcher3' in focus:
+                  print('Waiting for Pixel Launcher on cold AVD boot',flush=True)
+                  shell('input','keyevent','KEYCODE_BACK')
+                  time.sleep(3)
+                  return True
+              return False
           def capture(name):
+              wait_for_launcher()
               data = adb('exec-out','screencap','-p')
               assert data.startswith(b'\x89PNG\r\n\x1a\n') and len(data)>4000
               (shots/(name+'.png')).write_bytes(data)
@@ -210,6 +221,7 @@ jobs:
           def bounds(n):
               return tuple(map(int,re.findall(r'-?\d+',n.get('bounds',''))))
           def app_nodes():
+              wait_for_launcher()
               view=nodes()
               # The stock API 35 launcher can stall on cold AVD boot. Handle only
               # its own wait dialog. Game crashes and ANRs must always fail QA.
@@ -361,6 +373,9 @@ jobs:
           shell('wm','density','280')
           shell('settings','put','system','accelerometer_rotation','0')
           rotate(0)
+          # Let the cold AVD finish launcher work after density and size changes.
+          time.sleep(12)
+          wait_for_launcher()
           check_installed(first_code)
           network_policy()
           shell('logcat','-c')
@@ -431,7 +446,19 @@ jobs:
               def touch(x,y):
                   shell('input','tap',x,y)
                   time.sleep(2)
-              first=wait_image('01-welcome-from-github',is_modal)
+              for attempt in range(3):
+                  try:
+                      first=wait_image('01-welcome-from-github',is_modal,timeout=50)
+                      break
+                  except RuntimeError:
+                      healthy()
+                      if attempt==2 or not is_home(grab('retry-home')): raise
+                      print('Waiting for live news on a cold network, relaunch 7011',flush=True)
+                      shell('am','force-stop',pkg)
+                      time.sleep(3)
+                      assert 'Status: ok' in shell('am','start','-W','-n',activity)
+                      pid=shell('pidof','-s',pkg)
+                      assert pid.isdigit()
               verify_announcement(first, True)
               print('PASS welcome note arrived on a clean 7011 installation',flush=True)
               touch(360,1070)
@@ -489,7 +516,13 @@ jobs:
               tap('Авто',scroll=True)
               shell('input','keyevent','KEYCODE_BACK')
               screen('04-home-back',('играть',))
-          tap('Играть')
+          # Only retry when an interrupted tap left the unmodified home screen.
+          for retry in range(3):
+              tap('Играть')
+              current=app_nodes()
+              if controls(current,'Начать с ботами') or not controls(current,'Играть'): break
+              healthy()
+              print('Tap interrupted on home screen, rechecking focus',flush=True)
           # Both 0.7.15 and 0.7.16 use the new game hall button.
           bot_label='Начать с ботами'
           hall=screen('05-mode',(bot_label.lower(),))
