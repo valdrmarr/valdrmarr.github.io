@@ -20,10 +20,14 @@ window.ClubVelvet=(()=>{
  function drive(tracks,done,reverse=()=>false){
   const length=tracks[0].effect.getTiming().duration;
   let frame=0,last=null,elapsed=0,cadence=1000/60,slowSamples=0,stopped=false;
+  let watch=0,travel=0,native=false;
+  const started=performance.now();
   for(const a of tracks){a.pause();a.currentTime=0}
   function cancel(){
    stopped=true;
+   clearTimeout(watch);
    cancelAnimationFrame(frame);
+   tracks[0].onfinish=null;
    document.removeEventListener('visibilitychange',visibility);
   }
   function advance(time){
@@ -31,12 +35,39 @@ window.ClubVelvet=(()=>{
    for(const a of tracks)a.currentTime=elapsed;
   }
   function finish(){
+   if(stopped)return;
    advance(reverse()?0:length);
    cancel();done()
   }
   function visibility(){if(document.hidden)finish()}
-  function tick(now){
+  // One missed frame should not advance the fabric by a screenful. When
+  // callbacks stay throttled, let the compositor complete the remaining
+  // distance at the original speed instead of waiting for dozens of ticks.
+  function resumeNative(){
    if(stopped)return;
+   native=true;
+   cancelAnimationFrame(frame);
+   clearTimeout(watch);
+   const pos=tracks[0].currentTime??elapsed,rate=reverse()?-1:1;
+   const remaining=rate<0?pos:length-pos;
+   if(remaining<=0){finish();return}
+   for(const a of tracks){
+    a.playbackRate=rate;
+    a.currentTime=pos;
+    a.play();
+   }
+   tracks[0].onfinish=()=>{if(tracks[0].playState==='finished')finish()};
+   // Some suspended WebViews deliver neither animation events nor frames.
+   watch=setTimeout(finish,remaining+230);
+  }
+  function checkPace(){
+   if(stopped||native)return;
+   if(performance.now()-started-travel>180)resumeNative();
+   else watch=setTimeout(checkPace,100);
+  }
+  cancel.redirect=()=>{if(native)resumeNative()};
+  function tick(now){
+   if(stopped||native)return;
    const dt=last===null?0:Math.max(0,now-last);last=now;
    if(dt>=5&&dt<48){
     if(dt<cadence*1.45){cadence+=.24*(dt-cadence);slowSamples=0}
@@ -44,11 +75,13 @@ window.ClubVelvet=(()=>{
    }
    const direction=reverse()?-1:1;
    const step=Math.min(dt,cadence*1.24,40);
+   travel+=step;
    const next=elapsed+step*direction;
    if(next>=length||direction<0&&next<=0){finish();return}
    advance(next);frame=requestAnimationFrame(tick)
   }
   document.addEventListener('visibilitychange',visibility);
+  watch=setTimeout(checkPace,200);
   frame=requestAnimationFrame(tick);
   if(document.hidden)queueMicrotask(()=>{if(!stopped)finish()});
   return cancel;
@@ -135,7 +168,6 @@ window.ClubVelvet=(()=>{
    for(const a of effects){
     a.playbackRate=1;
     a.currentTime=0;
-
    }
    return effects;
   }

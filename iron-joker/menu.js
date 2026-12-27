@@ -641,7 +641,7 @@ function reverseTo(r,plane){
  if(plane===app)return;
  deactivate(app);activate(plane);
  r.backwards=plane===r.a;
- if(r.curtain)return;
+ if(r.curtain){r.cancelClock?.redirect?.();return}
  for(const effect of r.effects){
   if(!effect.currentTime&&r.backwards)effect.currentTime=.01;
   const rate=r.backwards?-1:1;

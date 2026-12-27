@@ -185,3 +185,37 @@ for (const [width,height,theme,reduced] of [[390,844,'club',false], [844,390,'fa
     await tap(tab('home'), 'home', slide);
   });
 }
+
+test('throttled frames · hand off from the current pose, reverse and release the menu', {timeout:20000}, async t => {
+  const page = await openMenu(t, 390, 844, 'club', false);
+  await page.waitForFunction(() => document.querySelector('.ij-velvet'));
+  await page.evaluate(async () => {
+    const texture = new Image();
+    texture.src = '/iron-joker/themes/velvet/club.webp';
+    await texture.decode();
+    // Simulate a WebView that delivers JS frames only every 200 ms.
+    window.requestAnimationFrame = callback => setTimeout(() => callback(performance.now()), 200);
+    window.cancelAnimationFrame = id => clearTimeout(id);
+  });
+  for (const reverse of [true, false]) {
+    const start = await page.evaluate(selector => {
+      const t = performance.now();
+      document.querySelector(selector).dispatchEvent(new MouseEvent("click",{detail:1,bubbles:true}));
+      return t;
+    }, main('play'));
+    await page.waitForFunction(() => {
+      const tracks = [...document.querySelectorAll('.drape i')].map(i => i.getAnimations()[0]);
+      return tracks.length === 10 && tracks.every(a => a.playState === 'running' && a.currentTime > 170);
+    }, null, {polling:30, timeout:3500});
+    const result = await page.evaluate(reverse => {
+      const tracks = [...document.querySelectorAll('.drape i')].map(i => i.getAnimations()[0]);
+      const times = tracks.map(a => a.currentTime);
+      if (reverse) document.querySelector('#clubNav [data-a="go:home"]').dispatchEvent(new MouseEvent("click",{detail:1,bubbles:true}));
+      return {skew:Math.max(...times) - Math.min(...times), direction:tracks[0].playbackRate};
+    }, reverse);
+    assert.ok(result.skew < 1);
+    assert.equal(result.direction, reverse ? -1 : 1);
+    await settled(page, reverse ? 'home' : 'play', 'home');
+    assert.ok(await page.evaluate(t => performance.now()-t < 3000, start));
+  }
+});
