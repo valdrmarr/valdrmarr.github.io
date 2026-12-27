@@ -1,0 +1,38 @@
+name: Iron Joker · sign Android direct
+on:
+  workflow_call:
+  workflow_dispatch:
+  push:
+    branches: ['qa/iron-joker-direct-*']
+
+permissions:
+  contents: read
+
+jobs:
+  sign:
+    if: github.repository == 'valdrmarr/valdrmarr.github.io'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: |
+            iron-joker
+            mobile/club-android
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build, sign through the offline provider, verify direct APK
+        run: bash mobile/club-android/sign-direct.sh
+      - name: Save verified APK and checksum for upgrade tests
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: verified-direct-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/verified/Iron-Joker-*-direct.apk
+            ${{ runner.temp }}/verified/Iron-Joker-*-direct.apk.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
