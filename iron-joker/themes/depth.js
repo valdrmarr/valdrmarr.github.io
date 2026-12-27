@@ -640,7 +640,9 @@ function mount(host,theme,returning=false){
  }
  let request=0,last=0,elapsed=returning?2.5:0,scene=null,closed=false,gl=null;
  // Freeze in place for the short page exit. Dispose only after the fade.
- exit.pause=()=>{closed=true;stop()};
+ let sleeping=false;
+ exit.pause=()=>{sleeping=true;stop()};
+ exit.resume=()=>{sleeping=false;sync()};
  let aimX=0,aimY=0,x=0,y=0,press=null,dragged=false,hover=false;
  let replayAt=0,activeUntil=0,slowUntil=0,tick=0,stalls=0,carry=0;
  const wake=()=>{activeUntil=performance.now()+1250};
@@ -665,14 +667,14 @@ function mount(host,theme,returning=false){
   scene=null;gl=null;
  }
  function sync(){
-  if(!scene||closed)return;
+  if(!scene||closed||sleeping)return;
   if(media.matches||gl.isContextLost()){reset();standby();return}
   if(document.hidden){reset();stop();return}
   host.disabled=false;
   if(!request)request=requestAnimationFrame(draw)
  }
  function draw(now){
-  if(closed||!scene)return;
+  if(closed||!scene||sleeping)return;
   request=requestAnimationFrame(draw);
   // Measure RAF delivery, not the intentional gaps between idle renders.
   // Back off only during sustained stalls, without reallocating the canvas.

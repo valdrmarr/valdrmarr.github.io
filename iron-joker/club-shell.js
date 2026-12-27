@@ -37,18 +37,22 @@ window.ClubShell = (() => {
  function cancel(){
   clearTimeout(cleanup);
   delete root.dataset.depart;
+  delete root.dataset.velvet;
   try{ClubTab.removeItem(travel)}catch{}
  }
  function depart(target){
   if(quiet())return;
   // Do not wait for an animation before starting the actual navigation.
   try{ClubTab.setItem(travel,JSON.stringify({target,at:Date.now()}))}catch{}
-  root.dataset.depart=target;
-  cleanup=setTimeout(cancel,4200);
+  if(target==='friends')root.dataset.velvet='close';
+  else root.dataset.depart=target;
+  cleanup=setTimeout(()=>{cancel();window.ClubVelvet?.clear()},6500);
  }
  try{
   const hop=JSON.parse(ClubTab.getItem(travel));
   ClubTab.removeItem(travel);
+  if(!quiet()&&hop?.target==='friends'&&Date.now()-hop.at<9000&&new URLSearchParams(location.search).get('club')==='friends')
+   root.dataset.velvet='open';
   if(!quiet()&&hop&&Date.now()-hop.at<9000&&['table','home'].includes(hop.target))
    root.dataset.arrival=hop.target;
  }catch{}

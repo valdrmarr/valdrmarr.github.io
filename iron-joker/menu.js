@@ -1,7 +1,8 @@
 (()=>{
 'use strict';
 const $=id=>document.getElementById(id);
-const app=$('app'),box=$('overlay'),game=$('game');
+let app=$('app');
+const box=$('overlay'),game=$('game');
 const icons={
 sound:'M3 9h4l6-6v18l-6-6H3z M17 7q5 5 0 10M20 4q7 8 0 16',
 mute:'M3 9h4l6-6v18l-6-6H3z M17 9l6 6M23 9l-6 6',
@@ -205,9 +206,9 @@ const line=rail.firstElementChild,glide='cubic-bezier(.2,.8,.2,1)';
 const drawer='cubic-bezier(.32,.72,0,1)', easeOut='cubic-bezier(.23,1,.32,1)';
 let keyboard=false;
 const canAnimate=()=>!keyboard&&!document.hidden&&typeof app.animate==='function';
-const pageTiming=()=>ClubShell.quiet()?{duration:140,easing:'linear'}:{duration:220,easing:glide};
+const pageTiming=()=>ClubShell.quiet()?{duration:140,easing:'linear'}:{duration:600,easing:glide};
 function updateRail(){
- const parent=view==='medals'?'profile':rootTab(view)>=0?view:trail.find(entry=>rootTab(entry.id)>=0)?.id||'home';
+ const parent=view==='medals'?'profile':rootTab(view)>=0?view:trail.slice().reverse().find(entry=>rootTab(entry.id)>=0)?.id||'home';
  const next=String(rootTab(parent));
  const previous=rail.style.getPropertyValue('--tab');
  if(previous!==next){
@@ -298,7 +299,8 @@ function lobby(){
 // Artwork and buttons share the same design coordinates. The header and navigation
 // use the physical safe area, including the game's manually selected orientation.
 function sizeHome(){
- const safe=app.querySelector('.homeSafe');
+ const safe=homePlane?.querySelector('.homeSafe');
+ if(homePlane?.hidden)return;
  if(!safe)return;
  const w=safe.clientWidth,h=safe.clientHeight;
  const wide=w>=h*1.12;
@@ -322,35 +324,6 @@ function themePicker(){
  }).join('');
  dialog('Темы','<div class="themeOptions">'+choices+'</div>'+info('Выбери тему, чтобы открыть главное меню. Оформление игрового стола останется прежним.'));
  box.querySelector('.pop').classList.add('themeDialog');
-}
-
-function paint(returning){
- releaseDepth?.();releaseDepth=null;
- homeSize?.disconnect();
- setOrient();
- ClubShell.apply(state.theme,state.reduced);
- updateRail();
- game.dataset.page=view;
- if(view==='home'){
-  app.innerHTML=lobby();
-  sizeHome();
-  homeSize?.observe(app.querySelector('.homeSafe'));
-  const stage=app.querySelector('.depthStage');
-  if(stage){
-   if(returning){
-    stage.classList.remove('pending');
-    // Keep the poster visible. Do not compile shaders while the page moves.
-    requestAnimationFrame(async()=>{
-     await Promise.all(stage.closest('.lobby')?.getAnimations?.().map(a=>a.finished.catch(()=>{}))||[]);
-     if(app.contains(stage)&&typeof ClubDepth!=='undefined')releaseDepth=ClubDepth.mount(stage,state.theme,true)
-    });
-   }else if(typeof ClubDepth!=='undefined')releaseDepth=ClubDepth.mount(stage,state.theme);
-   else stage.classList.remove('pending')
-  }
-  return
- }
- const [title,content]=pages[view]();
- app.innerHTML='<div class="scene"></div><div class="page section v-'+view+'"><div class="panel"><div class="bar">'+ib('back','back','Назад','circle')+'<h1>'+title+'</h1>'+(view==='settings'?ib('home','go:home','На главную','circle'):ib('settings','go:settings','Настройки','circle'))+'</div><div class="scroll" id="scroll">'+content+'</div></div></div>'
 }
 
 // Settings change from one column to two. The old scroll offset can put
@@ -382,7 +355,7 @@ function restore(saved){
  app.querySelectorAll('.rules details').forEach((section,i)=>section.open=saved.open[i]);
  if($('scroll'))$('scroll').scrollTop=saved.scroll
 }
-function refresh(){const saved=remember();render();restore(saved)}
+function refresh(){if(run){refreshPending=true;return}const saved=remember();render();restore(saved)}
 function dialog(title,content){
  clearTimeout(toastTimer);$('toast').className='';
  const nested=!!modal;
@@ -537,7 +510,7 @@ function play(){
   (saved?'Вернуться к текущей раздаче':settingsLine())+'</small></span>'+ico('arrow'),'choice startMatch');
  const configure=btn('setup',ico('settings')+'<span>Настроить партию</span>'+ico('chev'),'matchOptions','aria-haspopup="dialog"');
  const help=btn('go:rules',ico('book')+'Правила игры','readRules');
- return ['Выбор игры',two(master('Сыграем?', 'Закажи столько взяток, сколько сможешь взять. Точный заказ приносит больше очков.'),
+ return ['Игровой зал',two(master('Сыграем?', 'Закажи столько взяток, сколько сможешь взять. Точный заказ приносит больше очков.'),
   '<div class="playModes">'+primary+(saved?mode('Новая партия с ботами',settingsLine(),'add','launch:bots'):'')+
   configure+friendsGame()+'</div>'+help)];
 }
@@ -556,109 +529,245 @@ function volumeStyle(){
 mixer.addEventListener('input',volumeStyle);
 mixer.addEventListener('click',volumeStyle);
 document.addEventListener('DOMContentLoaded',volumeStyle);
-function render(returning=false){
- // Keep the actual controls bound by the shared 0.6.4 mixer across page changes.
- audioParking.append(speaker,mixer);
- paint(returning);
- $('soundSlot')?.replaceWith(speaker);
- if(view==='settings')window.ClubScreen?.paint();
- if($('mixerSlot')){ $('mixerSlot').replaceWith(mixer);ClubMusic.tell(ClubMusic.message) }
- volumeStyle();
+// Keep the expensive card canvas attached. Other pages are rebuilt from the
+// latest game, profile and saved-seat data whenever they become active.
+let homePlane=null,homeStamp='',run=null,queued=null,refreshPending=false;
+const travel='cubic-bezier(.25,.36,.33,1)';
+function sizeStage(){
+ const space=game.clientHeight-rail.offsetTop;
+ if(space>0)game.style.setProperty('--rail-space',space+'px');
 }
-// Keep one inert, non-interactive layer. Capture the rendered pose, not the
-// destination, if another tap interrupts a slide. A never-shown intermediate
-// tab should not flash for a frame when taps arrive in the same frame.
-let departure=null,entry=null;
-function retire(){
- if(!departure)return;
- const {node,animation,dispose}=departure;
- departure=null;
- animation.cancel();
- node.remove();
- dispose?.();
+function homeKey(){
+ return JSON.stringify([state.theme,state.nickname,state.face,state.flag,ClubShell.quiet()]);
 }
-function pose(node){
- const css=getComputedStyle(node);
- return {opacity:Number(css.opacity),transform:css.transform}
-}
-function leavePage(){
- const old=app.querySelector('.page,.lobby');
- if(!old||!canAnimate()){retire();return null}
- const progress=entry?.effect.getComputedTiming().progress??1;
- if(departure&&progress<.45){
-  const {node,animation,dispose}=departure;
-  const from=pose(node);
-  departure=null;
-  animation.cancel();
-  entry.cancel();
-  return {node,from,dispose,interrupted:true}
- }
- const from=pose(old),size=getComputedStyle(old).fontSize;
- retire();
- entry?.cancel();
- const scroll=$('scroll')?.scrollTop||0;
- for(const control of [speaker,mixer]){
-  if(old.contains(control))control.replaceWith(control.cloneNode(true));
- }
- // Preserve the actual last WebGL frame, even when the cards are spread.
- const dispose=releaseDepth;
- releaseDepth=null;
- dispose?.pause?.();
- old.inert=true;
- old.setAttribute('aria-hidden','true');
- old.querySelectorAll('[id]').forEach(node=>node.removeAttribute('id'));
- old.style.fontSize=size;
- old.classList.add('outgoing');
- app.after(old);
- if(scroll)old.querySelector('.scroll').scrollTop=scroll;
- return {node:old,from,dispose,interrupted:progress<1}
-}
-function enterPage(old,direction,stack){
- if(!old)return;
- const incoming=app.querySelector('.page,.lobby');
- const {node,from}=old;
- const still=ClubShell.quiet();
- // A nested page covers its parent and uncovers it on Back. Peer tabs
- // share the navigation rail and travel only a short distance.
- const push=stack&&!still&&!old.interrupted&&game.clientWidth<=game.clientHeight;
- const returning=push&&direction<0;
- const timing=push?{duration:280,easing:drawer}:pageTiming();
- const slide=x=>'translate3d('+x+',0,0)';
- const nudge=sign=>slide('calc('+sign+' * min(10%, 64px))');
- node.classList.toggle('onTop',returning);
- let out={opacity:0},start={opacity:0},end={opacity:1};
- if(still)delete from.transform;
- else{
-  out.transform=nudge(-direction);
-  start.transform=nudge(direction);
-  end.transform='none';
-  if(push){
-   out=returning?{opacity:1,transform:slide('100%')}:{opacity:.4,transform:slide('-18%')};
-   start=returning?{opacity:.4,transform:slide('-18%')}:{opacity:1,transform:slide('100%')};
+function fillPlane(returning){
+ setOrient();
+ ClubShell.apply(state.theme,state.reduced);
+ app.className='ij-screen';
+ app.pageKey=view;
+ if(view==='home'){
+  releaseDepth?.();releaseDepth=null;
+  homeSize?.disconnect();
+  homePlane=app;homeStamp=homeKey();
+  app.innerHTML=lobby();
+  app.querySelector('#soundSlot').replaceWith(speaker);
+  const stage=app.querySelector('.depthStage');
+  sizeHome();
+  homeSize?.observe(app.querySelector('.homeSafe'));
+  if(stage){
+   if(typeof ClubDepth!=='undefined'&&!ClubShell.quiet())releaseDepth=ClubDepth.mount(stage,state.theme,returning);
+   else stage.classList.remove('pending')
+  }
+ }else{
+  const [title,content]=pages[view]();
+  app.innerHTML='<div class="page section v-'+view+'"><div class="panel"><div class="bar">'+ib('back','back','Назад','circle')+'<h1>'+title+'</h1>'+(view==='settings'?ib('home','go:home','На главную','circle'):ib('settings','go:settings','Настройки','circle'))+'</div><div class="scroll" id="scroll">'+content+'</div></div></div>';
+  if(view==='settings'){
+   window.ClubScreen?.paint();
+   if($('mixerSlot')){$('mixerSlot').replaceWith(mixer);ClubMusic.tell(ClubMusic.message)}
+   volumeStyle();
   }
  }
- const animation=node.animate([from,out],{...timing,fill:'forwards'});
- departure={...old,animation};
- animation.onfinish=animation.oncancel=()=>{if(departure?.animation===animation)retire()};
- entry=incoming.animate([start,end],timing)
+ const shade=document.createElement('div');shade.className='ij-shade';app.append(shade);
 }
-function show(to,back=false,saved){
- if(!Object.hasOwn(pages,to)&&to!=='home')return;
- hideModal();nextMode='';
- if(to===view){
-  $('scroll')?.scrollTo?.({top:0,behavior:ClubShell.quiet()?'instant':'smooth'});
-  return
- }
- const was=view, from=rootTab(was), dest=rootTab(to);
- if(to==='home'||dest>=0&&!back)trail=[];
- else if(!back)trail.push(remember());
- const old=leavePage();
+function deactivate(plane){
+ plane.removeAttribute('id');
+ plane.inert=true;
+ plane.setAttribute('aria-hidden','true');
+ plane.classList.add('outgoing');
+ plane.ids=[...plane.querySelectorAll('[id]')].map(el=>[el,el.id]);
+ for(const [el] of plane.ids)el.removeAttribute('id')
+}
+function restoreIds(plane){
+ for(const [el,id] of plane.ids||[])el.id=id;
+ plane.ids=null;
+}
+function activate(plane){
+ app=plane;app.id='app';restoreIds(app);
+ app.inert=false;app.removeAttribute('aria-hidden');app.hidden=false;
+ app.classList.remove('outgoing');
+ view=app.pageKey;
+ game.dataset.page=view;
+ updateRail();
+}
+function retire(plane){
+ if(!plane)return;
+ if(plane.contains(mixer))audioParking.append(mixer);
+ restoreIds(plane);
+ if(plane===homePlane){
+  plane.classList.remove('outgoing');
+  plane.hidden=true;
+ }else plane.remove();
+}
+function render(returning=false){
+ if(run)finishRun();
+ fillPlane(returning);
+ activate(app);
+ sizeStage();window.ClubVelvet?.warm(game,state.theme);
+}
+function makePlane(to){
  view=to;
- render(to==='home');
+ if(to==='home'&&homePlane&&homeStamp===homeKey()){
+  activate(homePlane);
+  sizeHome();updateReturnButton();
+  return;
+ }
+ if(to==='home'&&homePlane){
+  homePlane.remove();homePlane=null;
+ }
+ app=document.createElement('div');app.id='app';rail.before(app);
+ fillPlane(to==='home');activate(app);
+ window.ClubVelvet?.warm(game,state.theme);
+}
+function settle(r){
+ if(run!==r)return;
+ run=null;
+ const next=queued;queued=null;
+ r.cancelClock?.();
+ for(const a of r.effects){a.onfinish=null;a.oncancel=null;a.cancel()}
+ if(r.curtain)window.ClubVelvet.stop();
+ r.a.style.zIndex=r.b.style.zIndex='';
+ game.removeAttribute('data-crossing');
+ retire(app===r.a?r.b:r.a);
+ if(refreshPending){refreshPending=false;refresh()}
+ if(next&&next[0]!==view)show(...next);
+ else if(view==='home'&&!ClubShell.quiet())releaseDepth?.resume?.();
+}
+function finishRun(){
+ queued=null;
+ if(run)settle(run)
+}
+function reverseTo(r,plane){
+ queued=null;
+ if(plane===app)return;
+ deactivate(app);activate(plane);
+ r.backwards=plane===r.a;
+ if(r.curtain)return;
+ for(const effect of r.effects){
+  if(!effect.currentTime&&r.backwards)effect.currentTime=.01;
+  const rate=r.backwards?-1:1;
+  if(effect.updatePlaybackRate)effect.updatePlaybackRate(rate);
+  else effect.playbackRate=rate;
+  if(effect.playState==='finished')effect.play();
+ }
+}
+function sequence(a,b,dir,id){
+ const folds=id===2&&!ClubShell.quiet()?window.ClubVelvet?.play():null;
+ const quiet=ClubShell.quiet()||id===2&&!folds;
+ const ms=quiet?140:id===0?640:id===1?780:window.ClubVelvet.duration;
+ const r=run={id,a,b,effects:[],backwards:false,curtain:!!folds};
+ game.dataset.crossing=folds?'velvet':'slide';
+ // All tracks share one document timeline and reverse in place.
+ const fx=(el,attr,points)=>{
+  if(!el)return;
+  const frames=points.map(([offset,v,easing='linear'])=>({offset,[attr]:v,easing}));
+  if(frames[0].offset>0)frames.unshift({...frames[0],offset:0,easing:'linear'});
+  if(frames[frames.length-1].offset<1)frames.push({...frames[frames.length-1],offset:1});
+  const anim=el.animate(frames,{duration:ms,fill:'both',easing:'linear'});
+  r.effects.push(anim);return anim
+ };
+ const two=(el,attr,start,end,easing=glide,startAt=0,endAt=1)=>fx(el,attr,[[startAt,start,easing],[endAt,end]]);
+ const tr=(el,...args)=>two(el,'transform',...args);
+ const alpha=(el,...args)=>two(el,'opacity',...args);
+ const child=(el,s)=>el.querySelector(s);
+ a.style.zIndex=1;b.style.zIndex=2;
+ if(quiet){
+  alpha(b,0,1,'linear')
+ }else if(id===0){
+  // Fade the type independently from the backgrounds. Labels on the two planes
+  // never occupy the same spot at a legible opacity, even at slow speed.
+  const distance=Math.min(60,app.clientWidth*.125);
+  const slide=(x,y=0)=>'translate3d('+x.toFixed(2)+'px,'+y+'px,0)';
+  const group=el=>child(el,'.homeSafe,.panel');
+  const oldContent=group(a),nextContent=group(b);
+  const dx=distance*dir;
+  // The panel background stays in place: translate its children, not the panel itself.
+  for(const [groupEl,out] of [[oldContent,true],[nextContent,false]]){
+   const targets=groupEl.matches('.panel')?[...groupEl.children]:[groupEl];
+   for(const el of targets){
+    if(out){
+     tr(el,slide(0),slide(-dx*.87),'cubic-bezier(.28,.31,.52,1)',0,.56);
+     alpha(el,1,0,'cubic-bezier(.38,.05,.62,.97)',.06,.50);
+    }else{
+     tr(el,slide(dx),slide(0),travel,.22,1);
+     alpha(el,0,1,'ease',.195,.765);
+    }
+   }
+  }
+  alpha(b,0,1,'ease',.107,.675);
+ }else if(id===1){
+  // One vertically layered transition. Art, heading, then actions settle in order.
+  // Transforming these groups keeps the existing transforms on the themed artwork intact.
+  const drift=shift=>'translate3d(0,'+shift+'px,0)';
+  const rise=Math.min(64,app.clientHeight*.079)*dir;
+  const parts=(el)=>{
+   const home=child(el,'.homeSafe');
+   if(home)return [[child(home,'header'),.0],[child(home,'.heading'),.06],[child(home,'.homeArt'),.04],[child(home,'.summary'),.12],[child(home,'.startButtons'),.17]];
+   const top=child(el,'.bar'),body=child(el,'.scroll'),hero=child(body,'.guide,.passport,.prize'),details=child(body,'.right');
+   return hero&&details?[[top,0],[hero,.06],[details,.17]]:[[top,0],[body,.09]];
+  };
+  for(const [el,offset] of parts(a)){
+   tr(el,drift(0),drift(-rise*(.6+offset)),travel,0,.54+offset*.35);
+   alpha(el,1,0,'cubic-bezier(.38,.12,.58,1)',.03,.5+offset*.4);
+  }
+  alpha(b,0,1,'ease',.145,.735);
+  for(const [el,offset] of parts(b)){
+   const enter=.134+offset*.84;
+   tr(el,drift(rise*(.72+offset)),drift(0),glide,enter,.81+offset);
+   alpha(el,0,1,'ease',enter+.055,.74+offset);
+  }
+ }else{
+  // The screens stay still behind the drapes. The only change between them
+  // is a short dissolve entirely hidden by the overlap of the leading hems.
+  alpha(b,.001,1,'linear',.463,.487);
+  alpha(child(a,'.ij-shade'),0,.46,'ease',0,.45);
+  alpha(child(b,'.ij-shade'),.37,0,'ease',.485,.945);
+  r.effects.push(...folds);
+ }
+ if(folds)r.cancelClock=ClubVelvet.drive(r.effects,()=>settle(r),()=>r.backwards);
+ else r.effects[0].onfinish=()=>settle(r);
+
+}
+function transitionFor(to,origin,back,saved){
+ if(back)return saved?.via??app.via??0;
+ if(to==='friends'||to==='play')return 2;
+ if(origin==='rail')return 0;
+ return ['profile','rules','settings','medals'].includes(to)||origin==='top'?1:0;
+}
+function show(to,back=false,saved,origin='menu'){
+ if(!Object.hasOwn(pages,to)&&to!=='home'||launching)return;
+ hideModal();nextMode='';
+ if(run){
+  if(keyboard)finishRun();
+  else{
+   const plane=[run.a,run.b].find(el=>el.pageKey===to);
+   if(plane){
+    if(origin==='rail'||to==='home')trail=[];
+    else if(plane!==app&&!back)trail.push({...remember(),via:run.id});
+    reverseTo(run,plane);
+   }else queued=[to,back,saved,origin];
+   return
+  }
+ }
+ if(to===view){
+  $('scroll')?.scrollTo?.({top:0,behavior:ClubShell.quiet()?'instant':'smooth'});return
+ }
+ const via=transitionFor(to,origin,back,saved);
+ const from=rootTab(view),dest=rootTab(to);
+ if(to==='home'||origin==='rail'||to==='rank'&&!back)trail=[];
+ else if(!back)trail.push({...remember(),via});
+ const old=app;
+ releaseDepth?.pause?.();
+ deactivate(old);
+ makePlane(to);
+ if(!back)app.via=via;
  restore(saved);
- enterPage(old,back||to==='home' ? -1 : from>=0&&dest>=0 ? Math.sign(dest-from) : 1,from<0||dest<0);
- if(keyboard&&!rail.contains(document.activeElement)){
-  (app.querySelector('.bar button,.homeProfile'))?.focus({preventScroll:true})
+ if(canAnimate()){
+  const direction=back||to==='home'?-1:from>=0&&dest>=0?Math.sign(dest-from):1;
+  sequence(old,app,direction,via);
+ }else{
+  retire(old);
+  if(view==='home')releaseDepth?.resume?.();
+  if(keyboard&&!rail.contains(document.activeElement))app.querySelector('.bar button,.homeProfile')?.focus({preventScroll:true});
  }
 }
 function back(){
@@ -685,10 +794,16 @@ async function launch(mode){
    const wait=setTimeout(()=>toast('Открываем стол…'),300);
    try{await ClubAccount.flush()}finally{clearTimeout(wait)}
   }
-  ClubShell.depart('table');
+  if(run)finishRun();
+  let curtains=false;
+  if(mode==='friends'&&!ClubShell.quiet()&&window.ClubVelvet){
+   releaseDepth?.pause?.();
+   try{curtains=await ClubVelvet.closeRoom()}catch{ClubVelvet.clear()}
+  }
+  ClubShell.depart(curtains?'friends':'table');
   location.assign('/iron-joker/game/?club='+mode+(code?'&room='+code:''))
  }catch{
-  launching=false;ClubShell.cancel();
+  launching=false;ClubShell.cancel();window.ClubVelvet?.clear();if(view==='home')releaseDepth?.resume?.();
   toast('Не удалось открыть стол. Повтори попытку.')
  }
 }
@@ -860,7 +975,6 @@ function saveProfile(){
 function actions(a,k){
  switch(a){
   case 'account':ClubAccount.act(k);break;
-  case 'go':show(k);break;
   case 'launch':launch(k);break;
   case 'resume':launch('resume');break;
   case 'back':case 'close':back();break;
@@ -903,7 +1017,8 @@ function actions(a,k){
    if(themes.some(t=>t.id===k)){
     state.theme=k;
     save();
-    show('home');
+    finishRun();
+    show('home',false,null,'top');
     app.querySelector('[data-a="go:settings"]')?.focus({preventScroll:true})
    }
    break;
@@ -920,7 +1035,11 @@ game.addEventListener('click',e=>{
  const item=e.target.closest('[data-a]');
  if(!item||item.disabled||item.closest('[inert]'))return;
  keyboard=e.detail===0;
- try{actions(...item.dataset.a.split(':'))}finally{keyboard=false}
+ try{
+  const [kind,key]=item.dataset.a.split(':');
+  if(kind==='go')show(key,false,null,rail.contains(item)?'rail':item.closest('.bar,header')?'top':'menu');
+  else actions(kind,key)
+ }finally{keyboard=false}
 });
 box.addEventListener('click',e=>{if(modal&&e.target===box)back()});
 document.addEventListener('keydown',e=>{
@@ -932,7 +1051,9 @@ document.addEventListener('keydown',e=>{
  }finally{keyboard=false}
 });
 window.addEventListener('tablemotionchange',()=>{
- for(const node of [game.querySelector('.outgoing'),app.querySelector('.page,.lobby'),line,box,box.firstElementChild]){
+ finishRun();
+ window.ClubVelvet?.warm(game,state.theme);
+ for(const node of [line,box,box.firstElementChild]){
   node?.getAnimations?.().forEach(a=>a.finish())
  }
  if(view==='home')refresh()
@@ -952,6 +1073,10 @@ const invitation=new URLSearchParams(location.search).get('room')?.trim().toUppe
 if(invitation&&(invitation.startsWith("J")||["0.7.0","0.7.1","0.7.2","0.7.3","0.7.4","0.7.5","0.7.6","0.7.7","0.7.8","0.7.9","0.7.10","0.7.11","0.7.12","0.7.13","0.7.14","0.7.15"].includes(new URLSearchParams(location.search).get("v")))&&/^[JSR][ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(invitation))location.replace('/iron-joker/game/?room='+encodeURIComponent(invitation));
 else {
  render();
+ if(typeof ResizeObserver==='function'){
+  const observer=new ResizeObserver(sizeStage);
+  observer.observe(game);observer.observe(rail);
+ }else window.addEventListener('resize',sizeStage);
  window.addEventListener('online',checkSeats);
  window.addEventListener('storage',e=>{if(!e.key||e.key.includes(seatPrefix))checkSeats()});
  document.addEventListener('visibilitychange',checkSeats);

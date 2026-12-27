@@ -42,9 +42,12 @@ const snapshots=async(p)=>p.evaluate(()=>{
     document.querySelector('#clubNav [data-a="go:'+id+'"]').dispatchEvent(new MouseEvent('click',{bubbles:true,detail:1}));
   }
   go('rank');go('friends');go('profile');go('friends');
-  const results=['#app .page','#clubNav i','.outgoing'].map(s=>{
-    const a=document.querySelector(s).getAnimations().find(a=>a.constructor===Animation);
-    return {duration:a.effect.getTiming().duration, moved:a.effect.getKeyframes().some(f=>!!f.transform)};
+  // A newer tap can queue during the active slide. Check the three running
+  // surfaces now, then the last selected tab after the queue has settled.
+  const results=['#app','#clubNav i','.outgoing'].map(s=>{
+    const animations=document.querySelector(s).getAnimations({subtree:true}).filter(a=>a.constructor===Animation);
+    return {duration:animations[0]?.effect.getTiming().duration??0,
+      moved:animations.some(a=>a.effect.getKeyframes().some(f=>!!f.transform))};
   });
   return {results,old:document.querySelectorAll('.outgoing').length,
     unsafe:document.querySelectorAll('.outgoing:not([inert]), .outgoing [id]').length};
@@ -54,7 +57,7 @@ for (const [theme,w,h] of [['club',390,844],['fan',844,390],['flight',360,720],[
   test(theme+' '+w+'×'+h+' · interrupted navigation, settings and modal focus', async t=>{
     const p=await menu(t,theme,w,h);
     const snap=await snapshots(p);
-    assert.deepEqual(snap,{results:Array(3).fill({duration:220,moved:true}),old:1,unsafe:0});
+    assert.deepEqual(snap,{results:[640,600,640].map(duration=>({duration,moved:true})),old:1,unsafe:0});
     await finished(p);
     assert.equal(await current(p),'go:friends');
     assert.equal(await p.locator('#app h1').textContent(),'Друзья');
@@ -142,7 +145,7 @@ test('rules keep open sections and scroll position across settings',async t=>{
 test('system and player reduction stay independent; no slide or dialog travel',async t=>{
   const p=await menu(t,'club',390,844,'reduce');
   const snap=await snapshots(p);
-  assert.deepEqual(snap.results,Array(3).fill({duration:140,moved:false}));
+  assert.deepEqual(snap.results,[140,140,0].map(duration=>({duration,moved:false})));
   await finished(p);
   await act(p,'go:settings');
   await finished(p);
@@ -163,34 +166,32 @@ test('system and player reduction stay independent; no slide or dialog travel',a
 
 test('outgoing screen keeps geometry, speaker and current pose on a rapid reversal',async t=>{
   const p=await menu(t,'club',390,844);
+  await act(p,'go:play');
+  assert.equal(await p.locator('.outgoing [data-speaker] svg:visible').count(),1);
+  await finished(p);
   const frames=await p.evaluate(()=>{
     const go=target=>document.querySelector(target).dispatchEvent(new MouseEvent('click',{detail:1,bubbles:true}));
-    const visibleSound=()=>Array.from(document.querySelectorAll('.outgoing [data-speaker] svg')).filter(el=>el.getClientRects().length).length;
-    go('#app [data-a="go:play"]');
-    const icons=visibleSound();
-    for(const animation of document.querySelectorAll('.outgoing,#app .page')){
-      for(const effect of animation.getAnimations())effect.finish();
-    }
     const play=document.querySelector('#app .page');
-    const rect=()=>[...play.querySelectorAll('.bar,.startMatch,.readRules')].map(el=>[el.offsetTop,el.offsetHeight,getComputedStyle(el).fontSize]);
+    const rect=()=>[...play.querySelectorAll('.bar,.startMatch,.readRules')].map(el=>[el.getBoundingClientRect().top,el.offsetHeight,getComputedStyle(el).fontSize]);
     const before=rect();
     go('#app [data-a="go:settings"]');
     const after=rect();
-    for(const el of document.querySelectorAll('.outgoing,#app .page')){
-      const animation=el.getAnimations()[0];
-      animation.pause();animation.currentTime=110;
-    }
-    const next=document.querySelector('#app .page');
-    const pos=()=>[next.getBoundingClientRect().x,getComputedStyle(next).opacity];
+    const next=document.querySelector('#app');
+    const body=next.querySelector('.bar');
+    const effects=document.querySelector('#game').getAnimations({subtree:true}).filter(a=>a.constructor===Animation);
+    for(const animation of effects)animation.currentTime=320;
+    const pos=()=>[new DOMMatrix(getComputedStyle(body).transform).m42,getComputedStyle(next).opacity];
     const partial=pos();
-    go('#clubNav [data-a="go:friends"]');
-    return {before,after,partial,retarget:pos(),icons,
+    go('#app [data-a="back"]');
+    const retarget=pos();
+    const detail={before,after,partial,retarget,
       old:document.querySelectorAll('.outgoing').length,
       role:document.querySelector('.outgoing [data-mute-toggle]')?.getAttribute('role')};
+    go('#clubNav [data-a="go:friends"]');
+    return detail;
   });
-  assert.equal(frames.icons,1);
   assert.deepEqual(frames.before,frames.after);
-  assert.ok(frames.partial[0]>0 && frames.partial[0]<195);
+  assert.ok(frames.partial[0]>0 && frames.partial[0]<64);
   assert.ok(Math.abs(frames.partial[0]-frames.retarget[0])<.1);
   assert.equal(frames.partial[1],frames.retarget[1]);
   assert.equal(frames.old,1);

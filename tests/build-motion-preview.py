@@ -8,6 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1] / 'iron-joker'
 FILES = [
+    'themes/velvet/grain.png', *[f'themes/velvet/{theme}.webp' for theme in ('club','fan','flight','trick')],
     'Lora.ttf', 'Nunito.ttf', 'mountain.svg', 'master.webp', 'lodge.webp', 'flags.webp',
     'themes/Oswald.ttf', 'themes/noise.svg', 'game/art/ballpoint.svg',
     'game/art/reactions/crown.svg', 'game/audio/card-play.mp3', 'game/audio/joker-hit.mp3',
@@ -23,7 +24,7 @@ FILES = [
 LICENSES = ['Lora-OFL.txt', 'Nunito-OFL.txt', 'themes/Oswald-OFL.txt',
             'game/fonts/OFL-inter.txt', 'game/fonts/OFL-cormorant-garamond.txt',
             'flag-icons-LICENSE.txt', 'AB-notice.txt']
-MIME = {'ttf':'font/ttf','woff2':'font/woff2','svg':'image/svg+xml','webp':'image/webp',
+MIME = {'png':'image/png','ttf':'font/ttf','woff2':'font/woff2','svg':'image/svg+xml','webp':'image/webp',
         'jpg':'image/jpeg','mp3':'audio/mpeg'}
 OMIT = {'music.js', 'progress.js', 'account.js', 'transport.js', 'game/server-rooms.js',
         'game/watch.js', 'game/rooms-ui.js', 'game/reactions.js'}
@@ -112,6 +113,8 @@ const previewAsset=path=>parent.previewURLs[path];
         src = once(src, 'location.replace("/iron-joker/");', 'parent.showPreview("menu");')
         src = re.sub(r'      if \(screen\(\) === "game" && !state\?\.online\) \{.*?\n      \}', '', src, flags=re.S)
         src = once(src, '"/iron-joker/faces/" + id.slice(4) + ".jpg"', 'previewAsset("faces/" + id.slice(4) + ".jpg")')
+    elif path == 'themes/velvet.js':
+        src = once(src, "'/iron-joker/themes/velvet/'+theme+'.webp'", "parent.previewURLs['themes/velvet/'+theme+'.webp']")
     elif path == 'themes/depth.js':
         src = once(src, "'/iron-joker/themes/'+sources[key]+'.webp'", "previewAsset('themes/'+sources[key]+'.webp')")
     elif path == 'game/mode.js':
