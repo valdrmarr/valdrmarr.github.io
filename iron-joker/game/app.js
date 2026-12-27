@@ -1070,7 +1070,20 @@ function paintOrders(view) {
   setAttr(balance,"title","Заказано " + ordered + " · в сдаче " + view.count);
   if (balance.textContent !== label) balance.textContent = label;
 }
-function seatOrderStats(stat, bid, won) {
+// A repaint or a restored match is not a new order, trick or score.
+function accentNumber(node) {
+  if (document.hidden || !node.animate) return;
+  if (TableMotionPrefs.reduced()) {
+    node.animate([{opacity:.4}, {opacity:1}], 140);
+    return;
+  }
+  node.animate([
+    {opacity:.25, transform:"scale(1)"},
+    {opacity:1, transform:"scale(1.23)", offset:.46},
+    {opacity:1, transform:"scale(1)"}
+  ], 160);
+}
+function seatOrderStats(stat, bid, won, eventType) {
   const result = won < bid ? "under" : won === bid ? "exact" : "over";
   if (!stat.classList.contains("order-stats")) {
     const ordered = make("span","","Заказ: ");
@@ -1082,8 +1095,14 @@ function seatOrderStats(stat, bid, won) {
   }
   const ordered = stat.firstElementChild.lastElementChild;
   const taken = stat.lastElementChild.lastElementChild;
-  if (ordered.textContent !== String(bid)) ordered.textContent = bid;
-  if (taken.textContent !== String(won)) taken.textContent = won;
+  if (ordered.textContent !== String(bid)) {
+    ordered.textContent = bid;
+    if (eventType === "bid") accentNumber(ordered);
+  }
+  if (taken.textContent !== String(won)) {
+    taken.textContent = won;
+    if (eventType === "trick" || eventType === "sweep") accentNumber(taken);
+  }
   if (taken.dataset.result !== result) taken.dataset.result = result;
 }
 function paintSeats(view, event) {
@@ -1122,7 +1141,7 @@ function paintSeats(view, event) {
     if (lottery || p.bid === null) {
       stat.classList.toggle("order-stats",false);
       setText(stat,lottery ? (view.dealer === i ? "Сдающий" : "За столом") : countText(count));
-    } else seatOrderStats(stat,p.bid,p.won);
+    } else seatOrderStats(stat,p.bid,p.won,event?.seat === i ? event.type : null);
     setAttr(stat,"title",p.bid === null ? "" : "Взято " + p.won + " · заказано " + p.bid);
     setHidden(hiddenHand,lottery || !count);
     const fanCount = Math.min(5,count);
@@ -1263,6 +1282,10 @@ function paint(view, event) {
   const scores = [view.phase,view.format,view.round,view.set,view.count,view.history.length,
     ...view.players.flatMap(p => [p.bid,p.won,p.points])].join("/");
   const scoreChanged = scores !== previousScores;
+  const totals = scoreChanged && event?.type === "score"
+    ? (view.format === "pairs" ? [$("team-us-points"), $("team-them-points")] : [$("sheet-total")])
+    : null;
+  const priorTotals = totals?.map(node => node.textContent);
   if (scoreChanged) {
     previousScores = scores;
     TableFormat.paint(view);
@@ -1293,6 +1316,9 @@ function paint(view, event) {
   setHidden($("player-hand"),lottery);
   $("last-open").toggleAttribute("disabled",!view.lastTrick);
   setText($("sheet-total"),String(view.players[0].points).replace("-", "−"));
+  totals?.forEach((node,i) => {
+    if (node.textContent !== priorTotals[i]) accentNumber(node);
+  });
   setAttr($("sheet-open"),"aria-label", view.format === "pairs" ? "Открыть лист счёта пар и игроков" : "Лист счёта. У вас " + view.players[0].points + " очков");
   document.querySelector("[data-deck]").classList.toggle("empty", !lottery && !view.remaining.length);
   if (scoreChanged) {

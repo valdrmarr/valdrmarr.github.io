@@ -12,11 +12,11 @@ const TableMotion = (() => {
   }
   const easeOut = "cubic-bezier(.333333,1,.666667,1)";
   const easeInExpo = "cubic-bezier(.95,.05,.795,.035)";
-  const travel = "cubic-bezier(.3,.06,.22,1)";
   let active;
 
   // Animation timings share a clock. Thinking time is in real milliseconds.
-  const gameDuration = milliseconds => milliseconds * 1.5;
+  const pace = 1.5;
+  const gameDuration = milliseconds => milliseconds * pace;
   // Only the opening draw for the first ace runs 1.5× faster. Keep its
   // shuffle, flip, resting face and winner cue on the same clock, including
   // when motion is reduced. Normal deals and turn timers use their own pace.
@@ -44,7 +44,10 @@ const TableMotion = (() => {
     active?.abort();
   }
 
-  window.addEventListener("tablemotionchange", () => { checkClockAgain = true; });
+  window.addEventListener("tablemotionchange", () => {
+    checkClockAgain = true;
+    if (reduced()) cancel();
+  });
   window.addEventListener("pagehide", cancel);
   document.addEventListener("visibilitychange", () => { if (document.hidden) { checkClockAgain = true; cancel(); } });
 
@@ -517,8 +520,15 @@ const TableMotion = (() => {
       ];
       easing = "linear";
     } else if (via) {
-      path = [{transform:pose(from)}, {transform:pose(via), offset:.48}, {transform:pose(to)}];
-      easing = travel;
+      // Keep every printed face visible as the pile forms. Only fade when
+      // the gathered cards reach the winner, including a face-down joker.
+      path = [
+        {transform:pose(from), opacity:1},
+        {transform:pose(via), offset:.4, opacity:1},
+        {opacity:1, offset:.77},
+        {transform:pose(to), opacity:0}
+      ];
+      easing = "cubic-bezier(.77,0,.175,1)";
     } else {
       const distance = Math.hypot(to.x - from.x, to.y - from.y);
       // The pack is southeast of the table card. Curve the two long
@@ -584,7 +594,7 @@ const TableMotion = (() => {
     // A cold preview may have to run in JS. Don't delay all replies behind
     // a separate blurred shadow while the native clock is still unavailable.
     const compact = (preview && verifiedClock !== "native") ||
-      (opponent && (limited || verifiedClock === "frames" || performance.now() < compactUntil));
+      ((opponent || via) && (limited || verifiedClock === "frames" || performance.now() < compactUntil));
     const body = backs?.pop() || flightBody(face,flip,flipAxis,compact);
     const {object, planes, shadow} = body;
     object.style.width = width + "px";
@@ -939,7 +949,7 @@ const TableMotion = (() => {
   async function collect(winner, layer, signal) {
     const seat = seatFor(winner);
     const measure = measureGroup();
-    const target = measure(playerAnchor(seat));
+    const target = measure(seat?.querySelector(".avatar") || playerAnchor(seat));
     const pile = [...document.querySelectorAll("#seats .slot .card")]
       .map(face => ({face, from:measure(face)})).filter(item => item.from)
       .sort((a,b) => Number(a.face.parentElement.style.zIndex) - Number(b.face.parentElement.style.zIndex));
@@ -950,10 +960,10 @@ const TableMotion = (() => {
     const cy = pile.reduce((sum, item) => sum + item.from.y, 0) / pile.length;
     await Promise.all(pile.map(async ({face, from}, index) => {
       const show = temporaryHide(face);
-      const via = {x:cx + index * 1.7,y:cy - index * 1.8,w:from.w*.9,h:from.h*.9,r:-7 + index * 2};
-      const end = at(target, from.w * .3, from.h * .3, (Number(seat.dataset.seat) - 2) * 8);
-      try { await fly(layer, from, end, {face, origin, size:from,
-        flip:face.classList.contains("card-back") ? null : "hide", via, duration:510}, signal); }
+      const offset = index - (pile.length - 1) / 2;
+      const via = {x:cx + offset * 2,y:cy - offset * 2,w:from.w*.94,h:from.h*.94,r:offset * 6};
+      const end = at(target, from.w * .31, from.h * .31, -9);
+      try { await fly(layer, from, end, {face, origin, size:from, via, duration:400 / pace}, signal); }
       finally { show(); }
     }));
   }
@@ -967,7 +977,7 @@ const TableMotion = (() => {
   // Deal number and bid order are shared by all viewers, even when seat IDs
   // are rotated. Keep the same pace online without using the shuffle RNG.
   const bidPauses = [2250, 2570, 2360, 2650, 2100, 2480, 2190];
-  async function showBid(event, paint, signal, still) {
+  async function showBid(event, paint, signal) {
     const {seat, state} = event;
     if (!event.automatic && !state.humanSeats.includes(seat)) {
       // The engine has recorded the bid and may already be in the play phase.
@@ -982,9 +992,8 @@ const TableMotion = (() => {
     }
     paint(event);
     TableFeedback.bid(event.bid);
-    // Same short confirmation with or without audio, 270 ms in either mode.
-    if (still) await waitReal(270, signal);
-    else await accent(seatFor(seat)?.querySelector("[data-bid], small, .avatar"), 180, signal);
+    // The number accents independently. Preserve the original decision pace.
+    await waitReal(270, signal);
   }
 
   async function run(frames, paint, {collectSeat = null, holdOpenTrump = false, release = null} = {}) {
@@ -1015,11 +1024,15 @@ const TableMotion = (() => {
       }
       if (signal.aborted) return;
       if (still) {
-        if (Number.isInteger(collectSeat)) TableFeedback.collect();
+        if (Number.isInteger(collectSeat)) {
+          TableFeedback.collect();
+          const pile = [...document.querySelectorAll("#seats .slot .card")];
+          await Promise.all(pile.map(card => animateArtwork(card, [{opacity:1}, {opacity:0}], {duration:140}, signal)));
+        }
         for (const event of frames) {
           if (signal.aborted) break;
           if (event.type === "bid") {
-            await showBid(event, paint, signal, still);
+            await showBid(event, paint, signal);
             continue;
           }
           paint(event);
@@ -1067,7 +1080,7 @@ const TableMotion = (() => {
           await deal(frames.slice(i, next), paint, layer, signal);
           i = next - 1;
         } else if (event.type === "bid") {
-          await showBid(event, paint, signal, still);
+          await showBid(event, paint, signal);
         } else if (event.type === "sweep") {
           await sweep(event, paint, layer, signal);
         } else if (event.type === "play" || event.type === "lottery") {

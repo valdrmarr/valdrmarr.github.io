@@ -1,0 +1,21 @@
+name: Iron Joker · Motion checks
+on:
+  push:
+    branches: [qa/iron-joker-motion-0714]
+permissions:
+  contents: read
+jobs:
+  motion:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Run offline browser tests on the bundled Chrome
+        env:
+          CHROMIUM: /usr/bin/google-chrome
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ij" --ignore-scripts --no-save --no-audit --no-fund playwright@1.56.1
+          export NODE_PATH="$RUNNER_TEMP/ij/node_modules"
+          node --test --test-reporter=spec tests/ij-connection.test.mjs tests/ij-*-motion.spec.cjs

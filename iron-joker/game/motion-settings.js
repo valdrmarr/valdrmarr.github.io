@@ -11,14 +11,11 @@ window.TableMotionPrefs = (() => {
     else if (saved === "auto") ClubStore.setItem(key, "full");
   } catch {}
 
-  const reduced = () => choice === "reduced";
+  const reduced = () => ClubShell.quiet();
 
   function apply() {
-    const root = document.documentElement;
-    const changed = root.dataset.motion && root.dataset.motion !== choice;
-    root.dataset.motion = choice;
+    ClubShell.setMotion(choice === "reduced");
     for (const control of controls) control.value = choice;
-    if (changed) window.dispatchEvent(new Event("tablemotionchange"));
   }
 
   function select(value) {

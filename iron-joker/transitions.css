@@ -11,15 +11,18 @@ html:root{background-color:var(--ij-curtain)}
 @keyframes ij-home-reveal{from{opacity:0;transform:scale(1.018)}to{opacity:1;transform:none}}
 @keyframes ij-unveil{from{opacity:1}to{opacity:0}}
 @keyframes ij-leave{from{opacity:0}to{opacity:.94}}
-@keyframes ij-dialog-in{from{opacity:0;transform:translateY(9px) scale(.98)}to{opacity:1;transform:none}}
+@keyframes ij-dialog-in{from{opacity:0;transform:translateY(17px) scale(.985)}to{opacity:1;transform:none}}
+@keyframes ij-fade-in{from{opacity:0}}
+@keyframes ij-menu-in{from{opacity:.08;transform:translateX(var(--offset,15%))}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:no-preference){
  :root:not([data-motion=reduced])::view-transition-old(root){animation:ij-dissolve .2s ease-out both;mix-blend-mode:normal}
  :root:not([data-motion=reduced])::view-transition-new(root){animation:ij-reveal .34s cubic-bezier(.18,.75,.22,1) both;mix-blend-mode:normal}
  :root:has(#clubNav):not([data-motion=reduced])::view-transition-new(root){animation-name:ij-home-reveal}
- :root:not([data-motion=reduced]) #overlay:not([hidden]) .pop,
- :root:not([data-motion=reduced]) dialog[open]:not([id*="order"]):not([id*="bid"]){
-  animation:ij-dialog-in .195s cubic-bezier(.19,.8,.25,1)
+ :root:not([data-motion=reduced]) dialog[open]:not(#sheet):not([id*="order"]):not([id*="bid"]){
+  animation:ij-dialog-in .2s cubic-bezier(.32,.72,0,1)
  }
+ :root[data-motion=full] #rules[open] [data-menu-page]:not([hidden]){animation:ij-menu-in .22s cubic-bezier(.2,.8,.2,1)}
+ #rules [data-menu-page=main]{--offset:-15%}
  :root:not([data-motion=reduced]):is([data-depart],[data-arrival])::after{
   content:"";position:fixed;inset:0;z-index:2147483600;pointer-events:none;background-color:var(--ij-curtain);
   animation:ij-unveil .31s cubic-bezier(.23,.82,.22,1) both
@@ -28,6 +31,8 @@ html:root{background-color:var(--ij-curtain)}
   animation:ij-leave .23s ease-in both
  }
 }
+:root[data-motion=reduced] dialog[open]:not(#sheet),
+:root[data-motion=reduced] #rules[open] [data-menu-page]:not([hidden]){animation:ij-fade-in 140ms linear!important}
 :root[data-motion=reduced]::view-transition-group(*),:root[data-motion=reduced]::view-transition-new(*),:root[data-motion=reduced]::view-transition-old(*){animation-duration:0s!important}
 @media(prefers-reduced-motion:reduce){
  ::view-transition-group(*),::view-transition-new(*),::view-transition-old(*){animation-duration:0s!important}

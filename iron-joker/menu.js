@@ -201,9 +201,22 @@ const navs=[['home','Главная'],['rank','Рейтинг'],['friends','Др
 const rootTab=id=>navs.findIndex(([tab])=>tab===id);
 const rail=$('clubNav');
 rail.innerHTML='<i aria-hidden="true"></i>'+navs.map(([id,n])=>btn('go:'+id,ico(id==='rank'?'cup':id)+'<span>'+n+'</span>','railButton')).join('');
+const line=rail.firstElementChild,glide='cubic-bezier(.2,.8,.2,1)';
+let keyboard=false;
+const canAnimate=()=>!keyboard&&!document.hidden&&typeof app.animate==='function';
+const pageTiming=()=>ClubShell.quiet()?{duration:140,easing:'linear'}:{duration:220,easing:glide};
 function updateRail(){
  const parent=view==='medals'?'profile':rootTab(view)>=0?view:trail.find(entry=>rootTab(entry.id)>=0)?.id||'home';
- rail.style.setProperty('--tab',String(rootTab(parent)));
+ const next=String(rootTab(parent));
+ const previous=rail.style.getPropertyValue('--tab');
+ if(previous!==next){
+  // Sample an interrupted slide before retargeting it, even on a quick reversal.
+  const moving=previous!==''&&canAnimate();
+  const from=moving&&!ClubShell.quiet()?getComputedStyle(line).transform:null;
+  line.getAnimations?.().forEach(a=>a.cancel());
+  rail.style.setProperty('--tab',next);
+  if(moving)line.animate(from?[{transform:from},{}]:[{opacity:0},{opacity:1}],pageTiming());
+ }
  for(const button of rail.querySelectorAll('button')){
   if(button.dataset.a==='go:'+parent)button.setAttribute('aria-current',view===parent?'page':'location');
   else button.removeAttribute('aria-current')
@@ -211,7 +224,34 @@ function updateRail(){
 }
 function toast(text){$('toast').textContent=text;$('toast').className='on';clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').className='',2600)}
 function setOrient(){game.className=window.ClubScreen?.followViewport||state.orient==='auto'?'':state.orient}
-function hideModal(){modal='';box.hidden=true;box.innerHTML='';app.inert=rail.inert=false}
+let opener;
+function moveDialog(opening){
+ const panel=box.firstElementChild;
+ const still=ClubShell.quiet();
+ const duration=still?(opening?140:100):(opening?200:160);
+ const frames=still?[{opacity:0},{opacity:1}]:
+  [{opacity:0,transform:'translateY(17px) scale(.985)'},{opacity:1,transform:'none'}];
+ box.animate({opacity:opening?[0,1]:[1,0]},{duration,fill:'backwards'});
+ return panel.animate(opening?frames:frames.reverse(),{duration,
+  easing:still?'linear':opening?'cubic-bezier(.32,.72,0,1)':glide});
+}
+function hideModal(){
+ if(!modal)return;
+ modal='';app.inert=rail.inert=false;
+ const panel=box.firstElementChild;
+ box.inert=true;
+ if(opener?.isConnected)opener.focus({preventScroll:true});
+ opener=null;
+ function clear(){
+  if(!modal&&panel===box.firstElementChild){box.hidden=true;box.replaceChildren()}
+ }
+ if(canAnimate()){
+  box.getAnimations().forEach(a=>a.cancel());
+  panel.getAnimations().forEach(a=>a.cancel());
+  const exit=moveDialog(false);
+  exit.onfinish=exit.oncancel=clear;
+ }else clear()
+}
 
 const peak='<img class="peak" alt="" src="/iron-joker/mountain.svg">';
 let releaseDepth=null;
@@ -238,7 +278,7 @@ function lobby(){
  const title='<div class="heading"><div class="badge"><i></i>'+peak+'<span>Горный клуб</span><i></i></div><h1>Ирон <em>Джокер</em></h1></div>';
  const summary=homeSummary(active),primary=homePrimary(active);
  const secondary=btn('launch:friends',ico('friends')+'<span>С друзьями</span>'+ico('arrow','arrow'),'invite');
- return '<div class="lobby '+state.theme+(state.reduced?'':' live')+(active?' hasMatch':'')+'" data-theme="'+state.theme+'">'+
+ return '<div class="lobby '+state.theme+(ClubShell.quiet()?'':' live')+(active?' hasMatch':'')+'" data-theme="'+state.theme+'">'+
   '<div class="homeSafe"><header>'+profile+tools+'</header>'+
   '<div class="homeStage"><div class="homeArt">'+themeArt()+'</div>'+title+
   '<div class="summary">'+summary+'</div><div class="startButtons">'+primary+secondary+'</div></div>'+
@@ -316,16 +356,43 @@ function revealScreenChoice(){
   setTimeout(()=>query.removeEventListener?.('change',reveal),8000);
  }
 }
-function refresh(){let top=$('scroll')?.scrollTop||0;render();if($('scroll'))$('scroll').scrollTop=top}
+function remember(){
+ return {id:view,scroll:$('scroll')?.scrollTop||0,
+  open:Array.from(app.querySelectorAll('.rules details'),section=>section.open)}
+}
+function restore(saved){
+ if(!saved||saved.id!==view)return;
+ app.querySelectorAll('.rules details').forEach((section,i)=>section.open=saved.open[i]);
+ if($('scroll'))$('scroll').scrollTop=saved.scroll
+}
+function refresh(){const saved=remember();render();restore(saved)}
 function dialog(title,content){
  clearTimeout(toastTimer);$('toast').className='';
+ if(!modal)opener=document.activeElement;
+ box.getAnimations?.().forEach(a=>a.cancel());
+ box.inert=false;
  modal=title;app.inert=rail.inert=true;box.innerHTML='<section class="pop" role="dialog" aria-modal="true" aria-label="'+title+'"><div class="bar"><h2>'+title+'</h2>'+ib('x','close','Закрыть','circle')+'</div><div class="poptext">'+content+'</div></section>';box.hidden=false;
+ if(canAnimate())moveDialog(true);
  const first=box.querySelector('input:not([readonly])');
  if(first&&first.id!=='nickname'&&(first.id!=='flagQuery'||matchMedia('(pointer:fine)').matches))first.focus();
  else box.querySelector('.sel, .bar button')?.focus({preventScroll:true})
 }
 function confirm(title,desc,yes,act,no='close',decline='Отмена'){dialog(title,'<p>'+desc+'</p><div class="actions">'+btn(act,yes,'goldbtn')+btn(no,decline)+'</div>')}
-const segments=(which,items,index)=>'<div class="tabs">'+items.map((s,i)=>btn(which+':'+i,s,i===index?'pressed':'','aria-pressed="'+(i===index)+'"')).join('')+'</div>';
+function segments(which,items,index){
+ const row=items.map((s,i)=>btn(which+':'+i,s,i===index?'pressed':'','aria-pressed="'+(i===index)+'"')).join('');
+ if(which==='achieve')return '<div class="tabs">'+row+'</div>';
+ return '<div class="tabs segmented" style="--parts:'+items.length+';--choice:'+index+'"><i aria-hidden="true"></i>'+row+'</div>'
+}
+function selectSegment(root,action,index){
+ const target=root.querySelector('[data-a="'+action+':'+index+'"]');
+ if(!target)return;
+ const row=target.parentElement;
+ row.style.setProperty('--choice',index);
+ for(const button of row.querySelectorAll('button')){
+  button.classList.toggle('pressed',button===target);
+  button.setAttribute('aria-pressed',String(button===target))
+ }
+}
 const one=(title,desc,icon,act,extra='')=>btn(act,'<span class="symbol">'+ico(icon)+'</span><span class="desc"><strong>'+title+'</strong><small>'+desc+'</small></span>'+(extra||ico('chev')),'choice');
 const master=(title,text)=>'<aside class="guide"><div class="gmsg"><div class="kicker">Мастер игры</div><h2>'+title+'</h2><p>'+text+'</p></div></aside>';
 const info=s=>'<p class="hint">'+s+'</p>';
@@ -473,7 +540,42 @@ function render(){
  if($('mixerSlot')){ $('mixerSlot').replaceWith(mixer);ClubMusic.tell(ClubMusic.message) }
  volumeStyle();
 }
-function show(to,back=false,scroll=0){
+// Retain just the departing view. It is never a second interactive page.
+function leavePage(){
+ game.querySelector('.outgoing')?.remove();
+ const old=app.querySelector('.page,.lobby');
+ if(!old||!canAnimate())return null;
+ const scroll=$('scroll')?.scrollTop||0;
+ // The live mixer and speaker are moved by render(). Keep their old footprint.
+ for(const control of [speaker,mixer]){
+  if(old.contains(control))control.replaceWith(control.cloneNode(true));
+ }
+ old.inert=true;
+ old.setAttribute('aria-hidden','true');
+ old.querySelectorAll('[id]').forEach(node=>node.removeAttribute('id'));
+ const stage=old.querySelector('.depthStage');
+ if(stage){
+  stage.querySelector('canvas').hidden=true;
+  stage.querySelector('img').hidden=false;
+  stage.classList.remove('pending');
+ }
+ old.classList.add('outgoing');
+ app.after(old);
+ if(scroll)old.querySelector('.scroll').scrollTop=scroll;
+ return old
+}
+function enterPage(old,direction){
+ if(!old)return;
+ const incoming=app.querySelector('.page,.lobby');
+ const timing=pageTiming();
+ const still=ClubShell.quiet();
+ const out=old.animate(still?[{opacity:1},{opacity:0}]:
+  [{opacity:1,transform:'none'},{opacity:.14,transform:'translateX('+(-10*direction)+'%)'}],timing);
+ out.onfinish=out.oncancel=()=>old.remove();
+ incoming.animate(still?[{opacity:0},{opacity:1}]:
+  [{opacity:.08,transform:'translateX('+(15*direction)+'%)'},{opacity:1,offset:.63},{opacity:1,transform:'none'}],timing)
+}
+function show(to,back=false,saved){
  if(!Object.hasOwn(pages,to)&&to!=='home')return;
  hideModal();nextMode='';
  if(to===view){
@@ -482,18 +584,21 @@ function show(to,back=false,scroll=0){
  }
  const was=view, from=rootTab(was), dest=rootTab(to);
  if(to==='home'||dest>=0&&!back)trail=[];
- else if(!back)trail.push({id:view,scroll:$('scroll')?.scrollTop||0});
+ else if(!back)trail.push(remember());
+ const old=leavePage();
  view=to;
  render();
- const panel=$('scroll');
- if(panel&&scroll)panel.scrollTop=scroll;
- ClubShell.enter(app,back||to==='home' ? -1 : from>=0&&dest>=0 ? Math.sign(dest-from) : 1);
+ restore(saved);
+ enterPage(old,back||to==='home' ? -1 : from>=0&&dest>=0 ? Math.sign(dest-from) : 1);
+ if(keyboard&&!rail.contains(document.activeElement)){
+  (app.querySelector('.bar button,.homeProfile'))?.focus({preventScroll:true})
+ }
 }
 function back(){
  if(ClubAccount.back())return;
  if(modal){closeDialog();if(!modal)nextMode='';return}
  const previous=trail.pop();
- show(previous?.id||'home',true,previous?.scroll)
+ show(previous?.id||'home',true,previous)
 }
 function changeProfile(mode=''){
  nextMode=mode;editAvatar=state.face;draftName=state.nickname;draftFlag=myFlag();edit()
@@ -665,14 +770,19 @@ function actions(a,k){
   case 'setup':setupMatch();break;
   case 'ai':case 'penalty':case 'pairs':
    state[a]=a==='penalty'?penalties[+k]:a==='pairs'?!!+k:+k;
-   save();refresh();setupMatch();break;
+   save();selectSegment(box,a,k);
+   for(const label of app.querySelectorAll('[data-a="setup"] small'))label.textContent=settingsLine();
+   break;
   case 'achieve':achieve=+k;render();break;
   case 'flip':
    if(['vibe','hints','reduced'].includes(k)){
-    state[k]=!state[k];save();refresh();if(k==='vibe'&&state.vibe)navigator.vibrate?.(25)
+    state[k]=!state[k];save();
+    app.querySelector('[data-a="flip:'+k+'"]').setAttribute('aria-checked',String(state[k]));
+    if(k==='reduced')ClubShell.setMotion(state.reduced);
+    if(k==='vibe'&&state.vibe)navigator.vibrate?.(25)
    }
    break;
-  case 'orient':state.orient=orientations[+k];window.ClubScreen?.choose(state.orient,false);save();refresh();revealScreenChoice();break;
+  case 'orient':state.orient=orientations[+k];window.ClubScreen?.choose(state.orient,false);save();setOrient();selectSegment(app,a,k);revealScreenChoice();break;
   case 'musicList':musicPicker();break;
   case 'track':pickTrack(k);break;
   case 'themes':themePicker();break;
@@ -695,13 +805,24 @@ function actions(a,k){
 }
 game.addEventListener('click',e=>{
  const item=e.target.closest('[data-a]');
- if(item&&!item.disabled)actions(...item.dataset.a.split(':'))
+ if(!item||item.disabled||item.closest('[inert]'))return;
+ keyboard=e.detail===0;
+ try{actions(...item.dataset.a.split(':'))}finally{keyboard=false}
 });
-box.addEventListener('click',e=>{if(e.target===box)back()});
+box.addEventListener('click',e=>{if(modal&&e.target===box)back()});
 document.addEventListener('keydown',e=>{
  if(e.isComposing)return;
- if(e.key==='Escape'){e.preventDefault();back()}
- if(e.key==='Enter'&&e.target.id==='nickname'){e.preventDefault();saveProfile()}
+ keyboard=true;
+ try{
+  if(e.key==='Escape'){e.preventDefault();back()}
+  if(e.key==='Enter'&&e.target.id==='nickname'){e.preventDefault();saveProfile()}
+ }finally{keyboard=false}
+});
+window.addEventListener('tablemotionchange',()=>{
+ for(const node of [game.querySelector('.outgoing'),app.querySelector('.page,.lobby'),line,box,box.firstElementChild]){
+  node?.getAnimations?.().forEach(a=>a.finish())
+ }
+ if(view==='home')refresh()
 });
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
 window.addEventListener('clubprogress',()=>{

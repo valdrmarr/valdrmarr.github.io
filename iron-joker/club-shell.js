@@ -5,11 +5,25 @@ window.ClubShell = (() => {
  const colors={club:'#061c16',fan:'#190610',trick:'#080605',flight:'#f0dfc0'};
  const tint=document.querySelector('meta[name=theme-color]');
  const motion=window.matchMedia?.('(prefers-reduced-motion: reduce)');
- const quiet=()=>motion?.matches||root.dataset.motion==='reduced';
+ let requested=false;
+ const quiet=()=>root.dataset.motion==='reduced';
+ function setMotion(reduced){
+  requested=reduced;
+  const before=root.dataset.motion;
+  root.dataset.motion=requested||motion?.matches?'reduced':'full';
+  if(before&&before!==root.dataset.motion){
+   if(quiet())cancel();
+   window.dispatchEvent(new Event('tablemotionchange'));
+  }
+ }
+ // The OS can reduce motion temporarily without overwriting the player's choice.
+ const systemChanged=()=>setMotion(requested);
+ if(motion?.addEventListener)motion.addEventListener('change',systemChanged);
+ else motion?.addListener?.(systemChanged);
  function apply(id,reduced){
   const theme=Object.prototype.hasOwnProperty.call(colors,id)?id:'club';
   root.dataset.theme=theme;
-  root.dataset.motion=reduced?'reduced':'full';
+  setMotion(reduced);
   if(tint)tint.content=colors[theme];
  }
  let prefs,reduced=false;
@@ -18,17 +32,6 @@ window.ClubShell = (() => {
   reduced=ClubStore.getItem('iron-joker.card-motion')==='reduced';
  }catch{}
  apply(prefs?.theme,reduced);
- function enter(container,direction){
-  if(quiet())return;
-  const panel=container.querySelector('.panel');
-  const el=panel||container.querySelector('.homeSafe');
-  if(!el?.animate)return;
-  // Never animate the live table's geometry. Its controller measures card
-  // positions during play. Local panel transitions leave navigation stationary.
-  const transform=panel?'translate3d('+direction*14+'px,0,0)':'translate3d(0,5px,0) scale(.989)';
-  el.animate([{opacity:.42,transform},{opacity:1,transform:'none'}],
-   {duration:panel?225:310,easing:'cubic-bezier(.2,.8,.2,1)'});
- }
  let cleanup=0;
  const travel='iron-joker.navigation';
  function cancel(){
@@ -60,5 +63,5 @@ window.ClubShell = (() => {
  window.addEventListener('DOMContentLoaded',()=>{
   if(root.dataset.arrival)setTimeout(()=>{delete root.dataset.arrival},530);
  },{once:true});
- return {apply,enter,depart,cancel,quiet};
+ return {apply,setMotion,depart,cancel,quiet};
 })();

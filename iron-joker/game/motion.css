@@ -190,3 +190,21 @@
 }
 #hand button.card.dragging { will-change: transform; }
 html[data-motion="reduced"] #hand .card { transition: none; }
+
+/* Preserve the felt's centring transform and the positions of every control. */
+html[data-motion="full"] #decision:is([data-panel="bid"],[data-panel="joker"]):not([hidden]) {
+  animation: ij-paper-in 220ms cubic-bezier(.23,1,.32,1);
+}
+html[data-motion="full"] #decision[data-panel="joker"]:not([hidden]) { animation-duration: 290ms; }
+@keyframes ij-paper-in {
+  from { opacity: 0; translate: -9px 24px; rotate: -2deg; }
+  to { opacity: 1; translate: 0 0; rotate: 0deg; }
+}
+html[data-motion] .joker-call:not([hidden]),
+html[data-motion="reduced"] #decision[data-panel]:not([hidden]) {
+  animation: appear 140ms linear;
+}
+/* The table reset disables all CSS movement in reduced mode. Keep only the fade. */
+html[data-motion="reduced"] #decision[data-panel]:not([hidden]),
+html[data-motion="reduced"] .joker-call:not([hidden]) { animation-duration: 140ms !important; }
+.order-stats b, .team-points b { display: inline-block; }
