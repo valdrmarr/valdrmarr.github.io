@@ -1,4 +1,4 @@
-name: Iron Joker availability
+name: Iron Joker 0.7.14 · verify connection dashboard
 on:
   schedule:
     # Offset from the UTC hour to avoid peak scheduling traffic.
@@ -14,145 +14,37 @@ on:
     branches: ['qa/iron-joker-status-*']
 permissions: {}
 concurrency:
-  group: iron-joker-availability
+  group: iron-joker-dashboard-probe
   cancel-in-progress: false
 jobs:
   availability:
     runs-on: ubuntu-24.04
     timeout-minutes: 4
     steps:
-      - name: Check both clients, online rooms and the profile database
-        shell: bash
-        env:
-          RUN_LIFECYCLE: ${{ github.event_name == 'workflow_dispatch' && inputs.lifecycle }}
+      - name: Check the deployed dashboard, private report and anonymous ingestion boundaries
+        if: always()
         run: |
           node --input-type=module <<'JS'
-          import {setTimeout as delay} from "node:timers/promises";
-          import {randomBytes} from "node:crypto";
-          import {appendFileSync} from "node:fs";
-          const server="https://iron-joker.youngcarp32.chatgpt.site";
-          const version="0.7.13";
-          const api="https://iron-joker-playtest.vesternblack.workers.dev";
-          const main="https://valdrmarr.github.io/iron-joker/";
-          const origin=new URL(main).origin;
-          async function get(url,options={}) {
-            const r=await fetch(url,{cache:"no-store",signal:AbortSignal.timeout(9000),...options});
-            if(!r.ok)throw Error("HTTP "+r.status);
-            return r;
+          import {createHash} from 'node:crypto';
+          import assert from 'node:assert/strict';
+          const api='https://iron-joker-playtest.vesternblack.workers.dev';
+          const probe=(path,o={})=>fetch(api+path,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000),...o});
+          const view=await probe('/connection');
+          console.log('Dashboard',view.status);
+          assert.equal(view.status,200);
+          const raw=Buffer.from(await view.arrayBuffer());
+          assert.equal(createHash('sha256').update(raw).digest('hex'),'94066893c0fb86f812b829e1b28a8a07753811fa12428216f5db8add4b5cac64');
+          const report=await probe('/api/connection/report');
+          console.log('No credential',report.status);
+          assert.equal(report.status,401);
+          assert.match(report.headers.get('cache-control')||'',/no-store/i);
+          assert.deepEqual(await report.json(),{});
+          for (const origin of ['https://valdrmarr.github.io','https://iron-joker.youngcarp32.chatgpt.site','https://localhost']) {
+            const result=await probe('/api/table/JNETSTATS',{method:'POST',headers:{Origin:origin,'Content-Type':'text/plain;charset=UTF-8'},body:'{}'});
+            console.log('Invalid input rejected',origin,result.status);
+            assert.equal(result.status,400);
+            assert.equal(result.headers.get('access-control-allow-origin'),origin);
+            assert.deepEqual(await result.json(),{});
           }
-          async function site(url,expected) {
-            const html=await (await get(url)).text();
-            if(!html.includes('data-relay="'+expected+'"') || !html.includes('id="profile-open"'))throw Error("Unexpected client");
-            const src=html.match(/src="(profile\.js\?v=[0-9.]+)"/)?.[1];
-            if(!src||!(await (await get(new URL(src,url))).text()).includes("/api/profile"))throw Error("Missing profile script");
-          }
-          async function club() {
-            const [menu,game]=await Promise.all([get(main),get(main+"game/")]);
-            if(!(await menu.text()).includes('name="application-version" content="'+version+'"') ||
-               !(await game.text()).includes('data-relay="'+server+'"'))throw Error("Club client missing");
-            await Promise.all(['club-shell.js','transport.js','game/server-rooms.js','themes/sections.css','game/table-themes.css','game/motion.js',
-              'game/deal-lights.js','game/bot-turn.js','game/reactions.js','game/portrait-fit.css'].map(async asset=>{
-              const r=await get(main+asset+'?v='+version);
-              const type=asset.endsWith('.js')?'javascript':'css';
-              if(!r.headers.get('content-type')?.includes(type))throw Error("Missing "+asset);
-            }));
-            const response=await get(server+"/api/account/me",{
-              method:"POST",headers:{"Content-Type":"application/json",Origin:origin},body:"{}"
-            });
-            if(response.headers.get("access-control-allow-origin")!==origin ||
-               (await response.json()).account!==null)throw Error("Club account API unavailable");
-          }
-          async function rooms() {
-            const h=await (await get(api+"/health")).json();
-            if(h.rooms!==1||h.authoritative!==1||h.profiles!==1)throw Error("Missing room or profile binding");
-          }
-          // Use an unused code and a fresh ID for each read-only probe. The
-          // expected structured 404 proves the authoritative handler answered.
-          const alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-          const newCode=()=>"J"+Array.from(randomBytes(8),n=>alphabet[n%32]).join("");
-          const id=()=>randomBytes(16).toString("hex");
-          async function table(host,from,code,body) {
-            const r=await fetch(host+"/api/table/"+code,{
-              method:"POST",headers:{Origin:from,"Content-Type":"text/plain;charset=UTF-8"},
-              body:JSON.stringify(body),credentials:"omit",redirect:"error",cache:"no-store",
-              signal:AbortSignal.timeout(9000)
-            });
-            const p=await r.json();
-            if((host!==from && r.headers.get("access-control-allow-origin")!==from) ||
-               p?.rid!==body.rid)throw Error("Invalid table response");
-            if(r.status===404 && p.status===404 && typeof p.error==="string")return null;
-            if(r.status!==200 || p.error)throw Error("Table request failed");
-            return p;
-          }
-          async function missing(host,from,code) {
-            if(await table(host,from,code,{op:"inspect",rid:id()})!==null)
-              throw Error("Expected an unused table code");
-          }
-          // Manual opt-in only. No account, game, players or permanent secrets.
-          // Keep all identifiers in memory. Never log requests or error bodies.
-          async function lifecycle() {
-            const code=newCode(), token=randomBytes(32).toString("hex"), tab=id();
-            await missing(api,origin,code);
-            const command=(op,seq)=>({op,seq,token,tab,live:1,rid:id()});
-            function hostSeat(packet) {
-              const r=packet?.room;
-              if(r?.code!==code || r.seat!==0 || !r.host || r.started || r.seats.filter(Boolean).length!==1)
-                throw Error("Unexpected lobby");
-            }
-            try {
-              hostSeat(await table(api,origin,code,{...command("create",1),name:"Availability"}));
-              hostSeat(await table(server,origin,code,command("resume",2)));
-            } finally {
-              const leave=command("leave",3);
-              let closed=false;
-              for(const host of [api,server]) {
-                try {
-                  const p=await table(host,origin,code,leave);
-                  if(p!==null && !p.ok)continue;
-                  await missing(host,origin,code);
-                  closed=true;
-                  break;
-                } catch {}
-              }
-              if(!closed)console.error("::error::Temporary lobby cleanup could not be confirmed");
-              if(!closed)throw Error("Cleanup failed");
-            }
-          }
-          async function profile() {
-            const r=await get(api+"/api/profile",{method:"POST",headers:{"Content-Type":"application/json",Origin:origin},body:'{"op":"top"}'});
-            if(r.headers.get("access-control-allow-origin")!==origin||!Array.isArray((await r.json()).top))throw Error("Profile read failed");
-          }
-          const rows=[];
-          async function probe(label,fn,limit=3) {
-            for(let attempt=1;attempt<=limit;attempt++) {
-              const start=performance.now();
-              let ok=false;
-              try {await fn();ok=true;} catch {}
-              const ms=Math.round(performance.now()-start);
-              const result=ok?"OK":"FAILED";
-              console.log(label+" "+result+" attempt="+attempt+" ms="+ms);
-              rows.push("| "+label+" | "+attempt+" | "+result+" | "+ms+" |");
-              if(ok)return;
-              if(attempt<limit)await delay(12000);
-            }
-            console.error("::error::"+label+" unavailable");
-            process.exitCode=1;
-          }
-          await Promise.all([
-            probe("GitHub Pages",club),
-            probe("GitHub Pages legacy",()=>site(main+"legacy-0.6.4.html",api)),
-            probe("Cloudflare client",()=>site(api+"/","same-origin")),
-            probe("Room service",rooms),probe("Leaderboard",profile),
-            probe("Browser invitation direct",()=>missing(api,origin,newCode())),
-            probe("Android invitation direct",()=>missing(api,server,newCode())),
-            probe("Browser invitation relay",()=>missing(server,origin,newCode())),
-            probe("Android invitation relay",()=>missing(server,server,newCode()))
-          ]);
-          if(process.env.RUN_LIFECYCLE==="true")
-            await probe("Create, resume and close temporary lobby",lifecycle,1);
-          if(process.env.GITHUB_STEP_SUMMARY)
-            appendFileSync(process.env.GITHUB_STEP_SUMMARY,[
-              "## Iron Joker "+version,"","| Check | Attempt | Result | ms |",
-              "| --- | ---: | --- | ---: |",...rows,""
-            ].join("\n"));
+          console.log('Confirmed dashboard bytes, private read and three submission origins without inserting any samples');
           JS
