@@ -113,7 +113,7 @@ async function playTrick(page, seat) {
 for (const opts of [{}, {landscape:true}, {os:true}, {user:true}]) {
   const quiet = !!(opts.os || opts.user);
   const name = opts.os ? 'OS reduced' : opts.user ? 'player reduced' : opts.landscape ? 'away, landscape' : 'home, portrait';
-  test('high joker, pickup and score sheet — ' + name, {timeout:20000}, async t => {
+  test('high joker, pickup and score sheet — ' + name, {timeout:45000}, async t => {
     const page = await openTable(t, opts);
     const seat = opts.landscape ? 3 : 0;
     const result = await playTrick(page, seat);

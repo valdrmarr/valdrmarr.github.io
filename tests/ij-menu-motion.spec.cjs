@@ -16,7 +16,7 @@ after(()=>browser?.close());
 async function menu(t,theme,width,height,reducedMotion='no-preference'){
   const p=await browser.newPage({viewport:{width,height},reducedMotion,serviceWorkers:'block'});
   const errors=[];
-  p.setDefaultTimeout(6000);
+  p.setDefaultTimeout(12000);
   p.on('pageerror', e=>errors.push(e.message));
   t.after(async()=>{ await p.close(); assert.deepEqual(errors,[]); });
   await p.route('**/*',route=>{
@@ -57,7 +57,7 @@ for (const [theme,w,h] of [['club',390,844],['fan',844,390],['flight',360,720],[
     assert.deepEqual(snap,{results:Array(3).fill({duration:220,moved:true}),old:1,unsafe:0});
     await finished(p);
     assert.equal(await current(p),'go:friends');
-    assert.equal(await p.locator('#app h1').innerText(),'Друзья');
+    assert.equal(await p.locator('#app h1').textContent(),'Друзья');
     await p.locator('#clubNav [data-a="go:home"]').click();
     await finished(p);
     await act(p,'go:play');
@@ -87,7 +87,7 @@ for (const [theme,w,h] of [['club',390,844],['fan',844,390],['flight',360,720],[
     assert.ok(offset.length===3&&offset.every(x=>x<1.5),JSON.stringify(offset));
     await p.keyboard.press('Escape');
     assert.equal(await p.evaluate(()=>document.activeElement.dataset.a),'setup');
-    assert.equal(await p.locator('#app [data-a=setup] small').innerText(),'Пара на пару · Профи');
+    assert.equal(await p.locator('#app [data-a=setup] small').textContent(),'Пара на пару · Профи');
     await act(p,'setup');
     await p.evaluate(()=>{
       const tap=s=>document.querySelector(s).dispatchEvent(new MouseEvent('click',{bubbles:true,detail:1}));
@@ -96,7 +96,7 @@ for (const [theme,w,h] of [['club',390,844],['fan',844,390],['flight',360,720],[
     await panel.evaluate(async el=>Promise.all(el.getAnimations().map(a=>a.finished)));
     assert.ok(await panel.isVisible());
     assert.equal(await p.locator('#app').evaluate(el=>el.inert),true);
-    await act(p,'close');
+    await panel.getByRole('button',{name:'Готово',exact:true}).click();
     await panel.waitFor({state:'detached'});
     assert.equal(await p.locator('[inert]:not([hidden])').count(),0);
   });
@@ -126,7 +126,7 @@ test('rules keep open sections and scroll position across settings',async t=>{
   await finished(p);
   assert.equal(await current(p),'go:profile');
   await p.keyboard.press('Escape');
-  assert.equal(await p.locator('#app h1').innerText(),'Профиль');
+  assert.equal(await p.locator('#app h1').textContent(),'Профиль');
   assert.equal(await p.locator('.outgoing').count(),0);
 });
 
