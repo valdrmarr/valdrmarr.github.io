@@ -1,0 +1,61 @@
+#ij-download {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  min-height:44px;
+  min-width:44px;
+  box-sizing:border-box;
+  background:#ffe2a2;
+  color:#251708;
+  border:1px solid #fff3cc;
+  border-radius:12px;
+  text-decoration:none;
+  padding:0 12px;
+  font:800 14px/1.2 IJText,sans-serif;
+  text-align:center;
+  margin-bottom:12px;
+  touch-action:manipulation;
+}
+.lobby .homeTools #ij-download {
+  min-height:44px;
+  font-size:13px;
+  white-space:nowrap;
+  margin:0 4px 0 0;
+  padding:0 10px;
+}
+.lobby.flight #ij-download {background:#123d32;color:#fff4d5;border-color:#123d32}
+.lobby.trick #ij-download {background:#ff7149;color:#130b08;border-color:#ff8f6e;border-radius:6px}
+.lobby .has-update .homeProfile {overflow:hidden;flex:1}
+.lobby .has-update .homeProfile .ava {flex:none}
+@media (max-width:385px) {
+  .lobby .has-update .homeName {display:none}
+  .lobby .has-update .homeProfile {flex:0 0 44px}
+  .lobby .has-update .homeProfile .ava {max-width:42px}
+}
+@media (max-width:310px) {
+  .lobby .homeTools #ij-download {font-size:12px;padding:0 6px}
+}
+#ij-download {position:relative;cursor:pointer;flex-shrink:0}
+#ij-download.ij-new::after {
+  content:"";position:absolute;top:-3px;right:-2px;width:10px;height:10px;
+  background:#72ffd2;border:2px solid #10362c;border-radius:50%;
+}
+#ij-version {
+  box-sizing:border-box;width:min(354px,calc(100vw - 28px));max-height:90dvh;
+  margin:auto;padding:22px 20px;overflow:auto;color:#fff8e9;
+  background:linear-gradient(145deg,#173b32,#0b1c19 80%);border:1px solid #92794d;
+  border-radius:22px;box-shadow:0 18px 56px #0009;text-align:center;
+  font:500 15px/1.45 IJText,sans-serif;
+}
+#ij-version::backdrop {background:#030b0bbb}
+#ij-version h2 {font:600 23px/1.25 Georgia,serif;color:#ffe2a2;margin:0}
+#ij-version p {font:400 14px/1.45 IJText,sans-serif;margin:6px 0;color:#c7d6cf}
+#ij-version strong {display:block;margin:18px 0 10px;line-height:1.4}
+#ij-version p:empty,#ij-version [hidden] {display:none}
+#ij-version button,#ij-version a {
+  display:flex;align-items:center;justify-content:center;margin:12px 0 0;
+  box-sizing:border-box;min-height:46px;width:100%;border-radius:12px;
+  background:#ffe2a2;color:#251708;font:700 15px/1.25 IJText,sans-serif;
+  border:1px solid #fff3cc;text-decoration:none;touch-action:manipulation;
+}
+#ij-version button:last-child {background:#ffffff09;border-color:#ffffff40;color:#fff8e9}

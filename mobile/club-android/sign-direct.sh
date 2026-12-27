@@ -10,10 +10,10 @@ if [[ ! -x "$tools/apksigner" || ! -x "$tools/zipalign" || ! -x "$tools/aapt" ]]
 fi
 cd "$root/mobile/club-android"
 dir="$PWD"
-base_version='0.7.15'
-base_sha='f825f583a2ac65c5b844d0ad16750ed90a6c85550a059cc08aac5576b836f61b'
-version='0.7.16'
-code=7016
+base_version='0.7.16'
+base_sha='7528cbba2316663e2c1bff6201faa90bd693e99d2513e5e0d024b42ba44ceda6'
+version='0.7.17'
+code=7017
 v="${version//./}"
 receipt="$dir/direct-$v.txt"
 candidate_sha="$(sed -n '1p' "$receipt")"
@@ -27,6 +27,7 @@ echo "$base_sha  base.apk" | sha256sum -c -
 for page in index.html game/index.html; do
   grep -Fq "name=\"application-version\" content=\"$version\"" "$root/iron-joker/$page"
 done
+bash "$dir/direct/compile.sh"
 python3 -I "$dir/build_$v.py" base.apk "$root/iron-joker" candidate.apk
 echo "$candidate_sha  candidate.apk" | sha256sum -c -
 "$tools/zipalign" -c -P 16 4 candidate.apk
