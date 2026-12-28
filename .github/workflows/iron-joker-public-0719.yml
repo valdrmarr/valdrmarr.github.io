@@ -1,0 +1,86 @@
+name: Verify public Iron Joker 0.7.19 and Android downloads
+on:
+  push:
+    branches: ['qa/iron-joker-status-0719-live']
+permissions: {}
+jobs:
+  public:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Compare anonymously downloaded files with the tested release
+        run: |
+          node --input-type=module <<'JS'
+          import {createHash} from 'node:crypto';
+          import assert from 'node:assert/strict';
+          import {setTimeout as wait} from 'node:timers/promises';
+          const expected = {
+            "transitions.css": "3c38367e9a832365680aa4922efae0ea3792604ef280fc8165959162b05f0968",
+            "game/rooms-ui.js": "d2ca508a0867a56fbee22e0b6b5ec50e9ffeadf15e0fc6c35059b77b2bbb0ca4",
+            "game/game-bridge.js": "648c136b4a19c154221f9f5a6d5b4480d574df1dbef502d46c0aa988f34940eb",
+            "club-shell.js": "2fc9444bc6c14083eef3efb80c772225b501bd0e33e6771d515da8d10320a6e6",
+            "themes/depth.js": "912b8e0484b3b3ee1b1d763cfe385036200890d3bbf26af971d10885310cac99",
+            "themes/menu.css": "9acac755efed856d8bd67621b067a8f5189f589b6a54a0db5b082a22bb5ca69c",
+            "index.html": "ecdebbc0c0fd45b864ccb630f6fd14e4a7196dbe6eab74b1f093f26a1c364330",
+            "menu.js": "176564f7e104dbb065523fc60e11b8637c6580e53205a4a1954844fdcda9ebea",
+            "game/index.html": "7ea5bdc593d24d33c53a24494d9efd061058764fd63454ee80cfaea9d02beb98",
+            "game/app.js": "930f1da0420e9701bea5a69dc570db440e2a643a1d4e9a309a8bac9fe9b3dcc2",
+            "game/portrait-fit.css": "20f582c8e0d37d535855bff2b0766ba79a0eeebab0883bdd14efdd0feb4a559b",
+            "game/controls-fit.css": "b56bf9375e58cf81d86933fb87118142bb903acc8b7f8cb99ed2ce9f9e857cac",
+            "game/landscape-table.css": "8a7d8ee8051a04df9fc002447fd5de9c3bbc2f9eb5ede2c14a659fd805da2d57",
+            "game/hand-fit.css": "898e3a762241524dae070b1d65f98e1912ac7a7e476c7d2edfae8245cf34a2d2",
+            "game/declarations.css": "7f75a97b0049bd01bc6932042513be7e462fdf2d2605123f45510e5b1f5d952f",
+            "game/trump.css": "20096bed50f67a1e9e18f5378755cf984367e4f17140570120c03eaae6c8d0c6",
+            "themes/velvet.css": "f831e8fea1ad2a837514d805b9b02a7b890bf65d0ad5f8b62000baa35057c125",
+            "themes/velvet.js": "2a49ae89f3b6550b14e4728e9c8714082706b9e9832c0bffcfac3f9f5d79de05",
+            "download/index.html": "28ebe4cc323a56480b0feda24877c37a33013f8930f8acbad1bc9d0bd02f02da"
+          };
+          const apkHash = 'f93f4bf50897e6d54991a4d88450ec575c66a1f11528d6cead3e3d08f98b76a7';
+          const base = 'https://valdrmarr.github.io/iron-joker/';
+          const releases = 'https://github.com/valdrmarr/valdrmarr.github.io/releases/download/';
+          const apk = releases+'iron-joker-v0.7.19/Iron-Joker-0.7.19-direct.apk';
+          const latest = releases+'android-latest/Iron-Joker.apk';
+          async function read(url, digest) {
+            const r = await fetch(url, {cache:'no-store',signal:AbortSignal.timeout(60000)});
+            assert.equal(r.status,200,url);
+            const buf=Buffer.from(await r.arrayBuffer());
+            if(digest)assert.equal(createHash('sha256').update(buf).digest('hex'),digest,url);
+            return buf;
+          }
+          const check=async()=>{
+            for(const path of ['','game/','download/']) {
+              const doc=(await read(base+path+'?v=0.7.19',expected[path+'index.html'])).toString();
+              if(path==='download/'){
+                assert.ok(doc.includes('href="'+apk+'"') && doc.includes(apkHash) && doc.includes('href="'+base+'?v=0.7.19"'));
+              }else assert.ok(doc.includes('name="application-version" content="0.7.19"'));
+              if(path==='')assert.ok(doc.includes('"0.7.18","0.7.19"'));
+              console.log('PASS',base+path,'0.7.19');
+            }
+            for(const [asset,sha] of Object.entries(expected)){
+              if (asset.endsWith('.html'))continue;
+              await read(base+asset+'?v=0.7.19',sha);
+              console.log('PASS',asset,sha);
+            }
+            for(const url of [apk,latest]){
+              const file=await read(url,apkHash);
+              console.log('PASS',url,file.length,apkHash);
+            }
+            assert.equal((await read(apk+'.sha256')).toString().trim().split(/\s+/)[0],apkHash);
+            const info = JSON.parse((await read('https://api.github.com/repos/valdrmarr/valdrmarr.github.io/releases/tags/android-latest')).toString());
+            assert.equal(info.tag_name,'android-latest');
+            assert.ok(!info.draft && !info.prerelease);
+            const item = info.assets.find(a=>a.name==='Iron-Joker.apk');
+            assert.equal(item.state,'uploaded');
+            assert.equal(item.digest,'sha256:'+apkHash);
+            assert.equal(item.label,'Iron Joker 0.7.19 · Android (7019)');
+            assert.equal(item.browser_download_url,latest);
+            console.log('PASS browser, menu, table, release, checksum, latest, update metadata for installed 7015-7018');
+          };
+          for(let i=0;i<=14;i++){
+            try{await check();break;}catch(e){
+              console.log(e.message);
+              if(i===14) throw e;
+              await wait(15000);
+            }
+          }
+          JS
