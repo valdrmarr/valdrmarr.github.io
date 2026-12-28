@@ -10,10 +10,10 @@ if [[ ! -x "$tools/apksigner" || ! -x "$tools/zipalign" || ! -x "$tools/aapt" ]]
 fi
 cd "$root/mobile/club-android"
 dir="$PWD"
-base_version='0.7.16'
-base_sha='7528cbba2316663e2c1bff6201faa90bd693e99d2513e5e0d024b42ba44ceda6'
-version='0.7.17'
-code=7017
+base_version='0.7.17'
+base_sha='3d8a1b3a99bfbcba3916ee13af6cfc30eae2172cbb5ead132622293ab40a422f'
+version='0.7.18'
+code=7018
 v="${version//./}"
 receipt="$dir/direct-$v.txt"
 candidate_sha="$(sed -n '1p' "$receipt")"
