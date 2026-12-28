@@ -1,13 +1,13 @@
 name: Iron Joker · Motion checks
 on:
   push:
-    branches: [qa/iron-joker-motion-0715, qa/iron-joker-motion-0716, qa/iron-joker-motion-0717]
+    branches: [qa/iron-joker-motion-0715, qa/iron-joker-motion-0716, qa/iron-joker-motion-0717, qa/iron-joker-motion-0718]
 permissions:
   contents: read
 jobs:
   motion:
     runs-on: ubuntu-24.04
-    timeout-minutes: 6
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:

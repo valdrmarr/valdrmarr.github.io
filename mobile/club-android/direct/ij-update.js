@@ -3,35 +3,50 @@
   // Only the direct Android package loads this script. The download destination
   // never comes from a message or from the release description.
   const apk = 'https://github.com/valdrmarr/valdrmarr.github.io/releases/download/android-latest/Iron-Joker.apk';
-  const key = 'ij.direct.newer.7017';
-  const pattern = /^ij-direct:7017:([1-9][0-9]{0,9}):([0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5})$/;
-  let next = '', port, pending, sent, dialog, status, details, download, retry;
+  const key = 'ij.direct.newer.7018';
+  const pattern = /^ij-direct:7018:([1-9][0-9]{0,9}):([0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5})$/;
+  const ttl = 24 * 60 * 60 * 1000;
+  let next = '', confirmedAt = 0, expiry, port, pending, sent, dialog, status, details, download, retry;
 
   function paint() {
+    // The lobby may remain mounted across tabs or a long background pause.
+    clearTimeout(expiry);
+    if (next) {
+      const age = Date.now() - confirmedAt;
+      if (age < 0 || age >= ttl) {
+        next = '';
+        try { localStorage.removeItem(key); } catch {}
+      } else expiry = setTimeout(paint, ttl - age);
+    }
     const tools = document.querySelector('#app .lobby .homeTools');
     const settings = document.querySelector('#app .v-settings .settings section');
     if (!tools && !settings) return;
     let button = document.querySelector('#app #ij-download');
+    tools?.closest('header')?.classList.toggle('has-update', !!next);
+    if (tools && !next) {
+      button?.remove();
+      return;
+    }
     if (!button) {
       button = document.createElement('button');
       button.type = 'button';
       button.id = 'ij-download';
-      button.setAttribute('aria-label', 'Обновить');
       button.addEventListener('click', open);
       (tools || settings).prepend(button);
     }
-    tools?.closest('header')?.classList.add('has-update');
     button.classList.toggle('ij-new', !!next);
-    button.textContent = next && settings ? 'Обновить до ' + next : 'Обновить';
+    button.textContent = !next ? 'Проверить обновления' : settings ? 'Обновить до ' + next : 'Обновить';
+    button.setAttribute('aria-label', button.textContent);
   }
 
-  function apply(message, persist) {
+  function apply(message, persist, time = Date.now()) {
     const match = typeof message === 'string' && pattern.exec(message);
     if (!match || Number(match[1]) > 2147483647) return false;
-    next = Number(match[1]) > 7017 ? match[2] : '';
+    next = Number(match[1]) > 7018 ? match[2] : '';
+    confirmedAt = time;
     if (persist) {
       try {
-        if (next) localStorage.setItem(key, JSON.stringify({message, time: Date.now()}));
+        if (next) localStorage.setItem(key, JSON.stringify({message, time}));
         else localStorage.removeItem(key);
       } catch {}
     }
@@ -82,7 +97,7 @@
       return el;
     }
     add('h2', 'Обновление игры').id = 'ij-version-title';
-    add('p', 'Ирон Джокер · Android 0.7.17');
+    add('p', 'Ирон Джокер · Android 0.7.18');
     status = add('strong', '');
     status.setAttribute('role', 'status');
     details = add('p', '');
@@ -106,12 +121,14 @@
 
   try {
     const saved = JSON.parse(localStorage.getItem(key));
-    const age = Date.now() - saved?.time;
-    if (age >= 0 && age < 86400000) apply(saved.message, false);
+    if (Number.isSafeInteger(saved?.time)) apply(saved.message, false, saved.time);
   } catch {}
 
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) paint(); });
+  window.addEventListener('ij-resume', paint);
   window.addEventListener('message', event => {
-    if (event.source && event.source !== window) return;
+    if ((event.source && event.source !== window) ||
+        (event.origin && event.origin !== 'null' && event.origin !== location.origin)) return;
     if (event.data === 'ij-update-port' && event.ports?.length === 1) {
       port?.close();
       const channel = port = event.ports[0];
