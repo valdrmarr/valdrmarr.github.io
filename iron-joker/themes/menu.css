@@ -167,7 +167,9 @@
 .lobby .homeArt .depthStage:hover{filter:none}
 .lobby .depthStage:disabled{opacity:1;cursor:default;pointer-events:none}
 .lobby .depthStage img,.lobby .depthStage canvas{width:100%;height:100%;display:block;pointer-events:none}
-.lobby.live .depthStage.pending img{animation:waitStill .22s .38s backwards}
+/* The poster shows the end of the deal. Never flash it during shader startup.
+   Both the first live frame and the non-WebGL fallback remove pending. */
+.lobby.live .depthStage.pending img{visibility:hidden}
 /* When WebGL is unavailable, reveal the local artwork once, after the menu. */
 @media(prefers-reduced-motion:no-preference){
  .lobby.live .depthStage.poster-intro img{animation:ij-poster-arrive .68s cubic-bezier(.22,.75,.24,1) backwards}
@@ -178,8 +180,6 @@
  .lobby.live .depthStage.intro-held img{animation:none;opacity:0}
 }
 @keyframes ij-poster-arrive{from{opacity:0;transform:var(--entry)}to{opacity:1;transform:none}}
-@keyframes waitStill{from{opacity:0}to{opacity:1}}
-@media(prefers-reduced-motion:reduce){.lobby.live .depthStage.pending img{animation:none}}
 .lobby.club .depthStage{left:0;top:4.717%;width:100%;height:90.566%}
 .lobby.trick .depthStage{left:50%;top:49%;width:242px;height:219.17px;transform:translate(-50%,-50%)}
 .lobby.trick.ls .depthStage{top:50%;width:200px;height:181.13px}

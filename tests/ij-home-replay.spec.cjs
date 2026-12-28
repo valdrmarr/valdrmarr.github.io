@@ -42,6 +42,8 @@ async function prepare(t) {
   const probe = 'const scene=layout(mesh,theme,time,x,y,drift,control);';
   assert.equal(depth.split(probe).length, 2, 'Expected one WebGL layout call');
   const traced = depth.replace(probe, `
+    const poster = time===0 && document.querySelector('#app .depthStage.pending img');
+    if(poster) window.__posterAtStart.push(getComputedStyle(poster).visibility);
     window.__introFrames.push({theme,time,
       crossing:document.getElementById('game').hasAttribute('data-crossing'),
       revealing:window.__introRevealing || performance.now() < window.__introVeilUntil});
@@ -60,6 +62,7 @@ async function prepare(t) {
   await page.addInitScript(key => {
     localStorage.setItem(key+'iron-joker.nickname','Test');
     window.__introFrames = [];
+    window.__posterAtStart = [];
     window.__introRevealing = false;
     window.__introVeilUntil = 0;
     addEventListener('DOMContentLoaded', () => {
@@ -83,6 +86,8 @@ async function checkIntro(page, theme) {
   await page.locator('#app .lobby.' + theme + ' .depthStage canvas:not([hidden])').waitFor();
   await page.waitForFunction(() => window.__introFrames.some(f => f.time > .09 && !f.crossing && !f.revealing));
   const frames = await page.evaluate(() => window.__introFrames);
+  const posters = await page.evaluate(() => window.__posterAtStart.splice(0));
+  assert.deepEqual(posters,['hidden'], 'No finished poster while mounting ' + theme);
   assert.equal(frames[0].time, 0, theme + ' must begin at zero');
   assert.ok(frames.every(f => f.theme === theme), 'Only the selected theme can draw');
   // A static first frame can be drawn behind an incoming page. The timeline
