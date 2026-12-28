@@ -2,6 +2,7 @@
 window.ClubShell = (() => {
  'use strict';
  const root=document.documentElement;
+ if(window.Capacitor?.isNativePlatform?.())root.dataset.immersive='';
  const colors={club:'#061c16',fan:'#190610',trick:'#080605',flight:'#f0dfc0'};
  const tint=document.querySelector('meta[name=theme-color]');
  const motion=window.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -38,8 +39,21 @@ window.ClubShell = (() => {
   clearTimeout(cleanup);
   delete root.dataset.depart;
   delete root.dataset.velvet;
+  delete root.dataset.dive;
   try{ClubTab.removeItem(travel)}catch{}
  }
+ // Fire only once the controller has accepted a new match. Card motion and
+ // the server clock continue independently during the entrance.
+ function dive(){
+  if(quiet()||document.hidden||root.hasAttribute('data-dive'))return;
+  delete root.dataset.arrival;
+  root.dataset.dive='';
+ }
+ function finishDive(event){
+  if(event.animationName==='ij-dive')delete root.dataset.dive;
+ }
+ window.addEventListener('animationend',finishDive);
+ window.addEventListener('animationcancel',finishDive);
  function depart(target){
   if(quiet())return;
   // Do not wait for an animation before starting the actual navigation.
@@ -76,5 +90,5 @@ window.ClubShell = (() => {
   if(revealHome)setTimeout(()=>{revealHome?.();revealHome=null},250);
   if(root.dataset.arrival)setTimeout(()=>{delete root.dataset.arrival},530);
  },{once:true});
- return {apply,setMotion,depart,cancel,quiet,homeReady};
+ return {apply,setMotion,depart,cancel,dive,quiet,homeReady};
 })();

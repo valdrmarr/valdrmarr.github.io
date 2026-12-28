@@ -1,3 +1,25 @@
+/* On an immersive phone the camera and header share the same row. Keep
+   the centre clear, without reserving a second row for the full inset.
+   Browser status bars, dialogs and the centre player's safe area are
+   independent of the two controls in the corners. */
+@media (orientation: portrait) and (max-width: 760px) {
+  :root:is([data-immersive], :fullscreen) body:not([data-screen="game"]) main {
+    padding-top: 0;
+    --play-height: calc(var(--screen-height) - max(var(--header), var(--safe-top)) - var(--safe-bottom) - var(--foot));
+  }
+  :root:is([data-immersive], :fullscreen) body:not([data-screen="game"]) .top {
+    height: max(var(--header), var(--safe-top));
+  }
+  :root:is([data-immersive], :fullscreen) .top .brand {
+    font-size: min(1.27rem, 5.1vw);
+  }
+  :root[data-theme="trick"]:is([data-immersive], :fullscreen) .top .brand {
+    font-size: min(1.27rem, 4.8vw);
+  }
+  :root:is([data-immersive], :fullscreen) body[data-screen="game"] .top { top: 7px; }
+  :root:is([data-immersive], :fullscreen) #game #trump { margin-top: 0; }
+}
+
 /* A joining player's image can be taller than it is wide. Keep it out of
    grid track sizing, even before decoding or when a seat is reclaimed. */
 #room-seats, .watch-summary { --portrait-size: clamp(35px, 9.5vw, 40px); }
@@ -85,6 +107,9 @@
   #game .seat[data-seat="2"] .identity {
     top: max(11px, 2.5%);
     flex-direction: column;
+  }
+  :where(:root[data-immersive], :root:fullscreen) #game .seat[data-seat="2"] .identity {
+    top: max(5px, max(11px, 2.5%) - var(--safe-top));
   }
   #game .seat[data-seat="2"] .identity:has(.premium-crown:not([hidden])) {
     top: max(2.5%, var(--crown-room) + 5px);

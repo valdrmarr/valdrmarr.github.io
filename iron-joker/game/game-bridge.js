@@ -173,8 +173,13 @@
     });
     // The controller briefly switches to lobby when it opens a room.
     // Wait for that synchronous transition to finish before navigating.
+    let enteringBots = mode === "bots";
     function handleScreen() {
       if (screen() === "lobby" && !restart.open) return home();
+      if (enteringBots && screen() === "game" && !state?.online) {
+        enteringBots = false;
+        window.ClubShell?.dive?.();
+      }
       if (screen() === "game" && !state?.online) {
         const url = new URL(location.href);
         if (url.searchParams.get("club") !== "solo") {

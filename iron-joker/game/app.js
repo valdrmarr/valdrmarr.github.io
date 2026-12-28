@@ -1331,9 +1331,6 @@ function paint(view, event) {
     if ($("sheet").open) scoreSheet();
   }
   const visible = onFelt(view);
-  // Use the joker on the visible table, including an early play, never its declared suit.
-  hud.toggleAttribute("data-joker", suitKnown && ["play","trick"].includes(view.phase) &&
-    (pendingJoker !== null || visible.trick.some(e => e.card.suit === -1)));
   paintSeats(visible,event);
   paintHand(view,visible);
 }
