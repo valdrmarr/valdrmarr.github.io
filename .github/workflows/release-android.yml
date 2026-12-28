@@ -84,11 +84,21 @@ jobs:
         run: |
           set -euo pipefail
           qa_run="$(cat "$RUNNER_TEMP/qa-id")"
-          attempt="$(cat "$RUNNER_TEMP/sign-attempt")"
-          [[ "$attempt" =~ ^[1-9][0-9]*$ ]]
-          name="verified-direct-$QA_SHA-$attempt"
-          gh run download "$qa_run" --repo "$GH_REPO" --name "$name" --dir "$RUNNER_TEMP/incoming"
-          apk="$RUNNER_TEMP/incoming/Iron-Joker-0.7.19-direct.apk"
+          # A job copied into a partial rerun can carry the new attempt number
+          # without having uploaded a new artifact. Pin the verified CI archive
+          # and its producing run, then independently verify the inner APK.
+          test "$qa_run" = 52196219698
+          id=18009988541
+          zip_sha=9172d680aca5110f6f3ce17dcd4222d3b5117589f0404118a072416c1f076d83
+          endpoint="repos/$GH_REPO/actions/artifacts/$id"
+          gh api "$endpoint" | jq -e --argjson run "$qa_run" --arg sha "$QA_SHA" --arg hash "$zip_sha" '
+            .id == 18009988541 and .expired == false and .workflow_run.id == $run
+            and .workflow_run.head_sha == $sha and .digest == ("sha256:" + $hash)
+            and .name == ("verified-direct-" + $sha + "-1")'
+          gh api "$endpoint/zip" > "$RUNNER_TEMP/signed.zip"
+          echo "$zip_sha  $RUNNER_TEMP/signed.zip" | sha256sum -c -
+          apk="$RUNNER_TEMP/Iron-Joker-0.7.19-direct.apk"
+          unzip -p "$RUNNER_TEMP/signed.zip" Iron-Joker-0.7.19-direct.apk > "$apk"
           test -f "$apk" && test ! -L "$apk" || exit 1
           printf '%s  %s\n' "$SIGNED_SHA" "$apk" | sha256sum --check
           cp "$apk" "$RUNNER_TEMP/release-7019.apk"
