@@ -26,14 +26,6 @@
   font: 1.53rem/1 Georgia, serif;
 }
 #trump-hud:is([data-suit="1"],[data-suit="3"]) #trump-mark { color: #9e2a2b; }
-#trump-hud[data-joker] #trump {
-  border-color: #71ffe5;
-  box-shadow: inset 0 0 8px #1deeca35, 0 0 5px #26fbd690, 0 0 15px #11e8c150;
-}
-#trump-hud[data-joker] #trump-mark {
-  background: radial-gradient(circle at 50% 35%, #f3fffa, #8effe4 80%);
-  box-shadow: 0 0 2px 1px #c7fff2, 0 0 8px #20ffd39c;
-}
 .trump-copy { display: grid; align-content: center; gap: 1px; }
 .trump-copy small {
   color: #c4bdab;

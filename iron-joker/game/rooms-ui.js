@@ -481,6 +481,7 @@ window.TableRoomUI = (() => {
     const hadRoom = !!latest.room;
     const previousCode = latest.room?.code || inviteCode;
     const wasWatching = !!latest.room?.spectator;
+    const waiting = active && hadRoom && !wasWatching && !latest.room.started;
     if (next.status === "ready" && latest.status !== "ready") issue = "";
     latest = next;
     if (leaving) return;
@@ -496,6 +497,9 @@ window.TableRoomUI = (() => {
         return;
       }
       if (next.room.started && (next.view || !el("game").hidden)) {
+        // The host and each seated guest see the same accepted start. A
+        // retry, a restored seat and a clock-only update do not replay it.
+        if (waiting && next.room.code === previousCode && next.view) window.ClubShell?.dive?.();
         active = false;
         panel.hidden = true;
         return;

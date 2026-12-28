@@ -800,7 +800,7 @@ async function launch(mode){
    releaseDepth?.pause?.();
    try{curtains=await ClubVelvet.closeRoom()}catch{ClubVelvet.clear()}
   }
-  ClubShell.depart(curtains?'friends':'table');
+  ClubShell.depart(curtains?'friends':mode==='bots'?'bots':'table');
   location.assign('/iron-joker/game/?club='+mode+(code?'&room='+code:''))
  }catch{
   launching=false;ClubShell.cancel();window.ClubVelvet?.clear();if(view==='home')releaseDepth?.resume?.();
@@ -1029,7 +1029,7 @@ function actions(a,k){
   case 'deck':chooseDeck(+k);break;
   case 'language':toast(+k?'Перевод пока в работе':'Выбран русский язык');break;
   case 'about':
-   dialog('Горный клуб','<div class="brandmark">'+mark()+'</div>'+lead('Ирон Джокер','Версия 0.7.18. Для игры с друзьями и синхронизации профиля нужен интернет.')+
+   dialog('Горный клуб','<div class="brandmark">'+mark()+'</div>'+lead('Ирон Джокер','Версия 0.7.19. Для игры с друзьями и синхронизации профиля нужен интернет.')+
    info('Играй как гость или создай аккаунт в профиле. У гостя результаты хранятся только на этом устройстве. <a href="/iron-joker/club-privacy.html" target="_blank" rel="noopener noreferrer">Защита данных</a>')+
    '<div class="footlinks"><a href="/iron-joker/download/" target="_blank" rel="noopener">Скачать APK</a><a href="/iron-joker/support.html" target="_blank" rel="noopener noreferrer">Помощь</a><a href="/iron-joker/Nunito-OFL.txt" target="_blank" rel="noopener">Nunito</a><a href="/iron-joker/Lora-OFL.txt" target="_blank" rel="noopener">Lora</a><a href="/iron-joker/themes/Oswald-OFL.txt" target="_blank" rel="noopener">Oswald</a><a href="/iron-joker/game/fonts/OFL-cormorant-garamond.txt" target="_blank" rel="noopener">Cormorant</a><a href="/iron-joker/flag-icons-LICENSE.txt" target="_blank" rel="noopener">Флаги</a><a href="/iron-joker/AB-notice.txt" target="_blank" rel="noopener">Абхазия</a></div>'+btn('close','Готово','plainbtn wide'));break;
  }
@@ -1073,7 +1073,7 @@ window.addEventListener('clubprogress',()=>{
  refresh()
 });
 const invitation=new URLSearchParams(location.search).get('room')?.trim().toUpperCase();
-if(invitation&&(invitation.startsWith("J")||["0.7.0","0.7.1","0.7.2","0.7.3","0.7.4","0.7.5","0.7.6","0.7.7","0.7.8","0.7.9","0.7.10","0.7.11","0.7.12","0.7.13","0.7.14","0.7.15","0.7.16","0.7.17","0.7.18"].includes(new URLSearchParams(location.search).get("v")))&&/^[JSR][ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(invitation))location.replace('/iron-joker/game/?room='+encodeURIComponent(invitation));
+if(invitation&&(invitation.startsWith("J")||["0.7.0","0.7.1","0.7.2","0.7.3","0.7.4","0.7.5","0.7.6","0.7.7","0.7.8","0.7.9","0.7.10","0.7.11","0.7.12","0.7.13","0.7.14","0.7.15","0.7.16","0.7.17","0.7.18","0.7.19"].includes(new URLSearchParams(location.search).get("v")))&&/^[JSR][ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(invitation))location.replace('/iron-joker/game/?room='+encodeURIComponent(invitation));
 else {
  render();
  if(typeof ResizeObserver==='function'){

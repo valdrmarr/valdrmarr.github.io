@@ -77,27 +77,40 @@
   }
   #game #trump { margin-right: var(--safe-right); }
   #game:not([data-format="pairs"]) .felt-body { --floor: var(--safe-bottom); }
-  /* The live log now occupies the vacant upper-left corner. The deal
-     counter keeps a separate 44px hit area, away from the hand. */
+  /* Share the felt's grid row so team scores and system bars stay clear.
+     Keep the turn between the east player and the score buttons. */
   #game .game-shell .status-dock {
     position: absolute;
-    top: calc(var(--safe-top) + 7px);
-    left: calc(var(--safe-left) + var(--edge));
-    width: min(31% - var(--edge), var(--usable-width) * .31 - var(--edge), 400px);
-    height: clamp(44px, var(--usable-height) * .12, 60px);
-    gap: 6px;
-    padding: 0 8px 0 0;
+    grid-area: 1 / 1 / 2 / 2;
+    z-index: 2;
+    right: calc(var(--safe-right) + var(--edge));
+    bottom: calc(var(--safe-bottom) + max(101px, (100% - var(--safe-bottom)) * .30));
+    width: min(21% - var(--edge), var(--usable-width) * .21 - var(--edge), 295px);
+    height: clamp(46px, (100% - var(--safe-bottom)) * .18, 88px);
+    gap: 4px;
+    padding: 0 5px 0 0;
     border: 1px solid var(--line);
     border-radius: 11px;
-    background: #0a17148c;
+    background: #0a1714cc;
+  }
+  #game[data-format="pairs"] .game-shell .status-dock {
+    bottom: max(99px, 29%);
+    height: clamp(46px, 15%, 84px);
+    --log-leading: clamp(12px, 3.1vh, 17px);
+  }
+  #game:not(:has(#decision[data-panel])) .game-shell .status-dock {
+    width: min(25% - var(--edge), var(--usable-width) * .25 - var(--edge), 310px);
+  }
+  #game .game-shell .status-dock:has(#dock-actions:not(:empty)) {
+    width: min(28% - var(--edge), var(--usable-width) * .28 - var(--edge), 340px);
   }
   #game:has(:is(#set-intro,#reactions-menu):not([hidden])) .status-dock { visibility: hidden; }
   #game .status-dock .turn-dot { display: none; }
   #game .status-dock > div[aria-live] {
     display: block;
-    --line-height: clamp(14px, var(--usable-height) * .037, 18px);
+    --line-height: var(--log-leading, clamp(13px, var(--usable-height) * .034, 18px));
     line-height: var(--line-height);
-    max-height: calc(3 * var(--line-height));
+    max-height: calc(100% - 2px);
     margin: 0;
     scrollbar-width: none;
     touch-action: pan-y;
@@ -162,7 +175,7 @@
     --avatar-width: clamp(36px, 7.3vw, 82px);
     --hand-pad: 11px;
     --hand-space: min(calc(var(--usable-width) * .709), 1020px);
-    /* Reserve the tilted bottom corners even when nine cards are held. */
+    /* Keep the decision and trick calculations independent of hand depth. */
     --hand-bottom: 0px;
     --hand-card: min(var(--hand-width), calc(22 * var(--u)));
     --face: min(var(--face-width), calc(20 * var(--u)));
@@ -258,7 +271,13 @@
   #game .seat[data-seat="3"] .back-fan { top: 20%; }
   #game .seat[data-seat="1"] .back-fan { transform: rotate(81deg); }
   #game .seat[data-seat="3"] .back-fan { transform: rotate(-81deg); }
-  #game #player-hand { width: var(--hand-space); max-width: none; }
+  /* Lower only the hand, by 30% of the 100:146 card. Actual card bounds
+     remain the source of tap, drag and animation coordinates. */
+  #game .game-shell .felt-body { overflow: clip; }
+  #game #player-hand {
+    width: var(--hand-space); max-width: none;
+    bottom: calc(var(--hand-card) * -.438);
+  }
   #game #hand .card + .card {
     margin-left: calc(-1 * var(--hand-card) + min(var(--hand-card)*.81,(var(--hand-space) - var(--hand-card) - 14px) / var(--intervals)));
   }
@@ -336,4 +355,61 @@
   #game #seats .seat[data-seat="3"] .joker-call { right: calc(50% + 9vw); max-width: 15vw; }
   #game #seats .seat[data-seat="2"] .joker-call { max-width: 15vw; }
   #game #seats .seat[data-seat="0"] .joker-call { left: calc(50% + 12vw); max-width: 15vw; }
+}
+
+@media (orientation: landscape) and (min-aspect-ratio: 6/5) and (max-height: 900px) {
+  /* Use the two corners, keeping the middle free for the camera. */
+  :root[data-immersive] #game #seats { --corner-offset: var(--safe-left); }
+  #game #seats .seat:is([data-seat="0"],[data-seat="1"]) .identity {
+    left: calc(max(7vw, var(--avatar) * .5 + 12px, var(--corner-min, 55px)) - var(--corner-offset, 0px));
+  }
+  #game #seats .seat[data-seat="1"] .identity { top: max(11px, 3.5%); }
+  #game #seats .seat[data-seat="1"] .identity:has(.premium-crown:not([hidden])) {
+    top: calc(.37 * var(--avatar) + 4px);
+  }
+  #game #seats .seat[data-seat="0"] .identity {
+    flex-direction: column-reverse;
+    gap: 7px;
+    bottom: max(11px, 3.5%);
+  }
+  #game #seats .seat[data-seat="0"] .identity:has(.premium-crown:not([hidden])) {
+    gap: calc(.37 * var(--avatar) + 3px);
+  }
+  #game #seats .seat[data-seat="0"] .dealer-chip {
+    top: auto; bottom: calc(var(--avatar) - 14px);
+  }
+  #game #seats .seat[data-seat="0"] .joker-call { bottom: calc(100% + 4px); }
+}
+
+/* Compact toolbar: keep the full 44px targets in one row on short tables,
+   allowing a multi-line call below the right player's name. */
+@media (orientation: landscape) and (min-aspect-ratio: 6/5) and (max-height: 380px) {
+  #game .game-shell .status-dock {
+    bottom: calc(var(--safe-bottom) + max(54px, (100% - var(--safe-bottom)) * .27));
+    height: clamp(46px, (100% - var(--safe-bottom)) * .18, 65px);
+  }
+  #game[data-format="pairs"] .game-shell .status-dock {
+    bottom: max(53px, 26%);
+    height: clamp(46px, 17%, 59px);
+  }
+  #game .status-dock > div[aria-live] { --line-height: 12.5px; }
+  #game .status-dock > div[aria-live] > * { font-size: .65rem; }
+  #game .status-dock #status { font-size: .7rem; }
+  #game .game-shell .table-tools {
+    flex-direction: row; width: 91px; right: 6px; bottom: 5px; gap: 3px;
+  }
+  #game .game-shell .table-tools :is(#sheet-open,#last-open) {
+    width: 44px; height: 44px; gap: 2px;
+  }
+  #game .game-shell .table-tools :is(#sheet-open,#last-open) span { display: none; }
+  #game .game-shell .table-tools #sheet-open svg { width: 12px; flex: none; }
+  #game .game-shell .table-tools #sheet-open b { font-size: .71rem; }
+  #game .game-shell .table-tools #sheet-open:has(b:not(:empty)) { overflow: hidden; }
+  @container card-table (max-width: 684px) {
+    #game #seats .seat[data-seat="0"] .order-stats { flex-direction: column; gap: 0; }
+    #game #seats .seat[data-seat="0"] { --corner-min: 42px; }
+  }
+  @container card-table (max-width: 580px) {
+    #game #seats .seat[data-seat="0"] .identity { --avatar: 45px; }
+  }
 }
