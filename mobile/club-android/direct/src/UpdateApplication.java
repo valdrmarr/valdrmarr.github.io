@@ -39,6 +39,7 @@ public final class UpdateApplication extends Application implements Application.
     private long nextNoticeCheck;
     private long retryAt;
     private final ManualUpdates manual = new ManualUpdates();
+    private final TableRefreshRate refreshRate = new TableRefreshRate();
 
     @Override public void onCreate() {
         super.onCreate();
@@ -49,6 +50,7 @@ public final class UpdateApplication extends Application implements Application.
     @SuppressWarnings("deprecation")
     @Override public void onActivityResumed(Activity activity) {
         foreground = new WeakReference<>(activity);
+        refreshRate.resume(activity);
         int installed;
         try {
             installed = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
@@ -272,6 +274,8 @@ public final class UpdateApplication extends Application implements Application.
         } finally { c.disconnect(); }
     }
 
+    static View gameView(View root) { return webView(root); }
+
     private static WebView webView(View view) {
         if (view instanceof WebView) return (WebView) view;
         if (view instanceof ViewGroup) {
@@ -333,6 +337,7 @@ public final class UpdateApplication extends Application implements Application.
         });
     }
     @Override public void onActivityPaused(Activity a) {
+        refreshRate.pause(a);
         if (a == foreground.get()) {
             manual.pause();
             foreground.clear();
@@ -343,7 +348,7 @@ public final class UpdateApplication extends Application implements Application.
     }
     @Override public void onActivityCreated(Activity a, Bundle b) {}
     @Override public void onActivityStarted(Activity a) {}
-    @Override public void onActivityStopped(Activity a) {}
-    @Override public void onActivityDestroyed(Activity a) {}
+    @Override public void onActivityStopped(Activity a) { refreshRate.pause(a); }
+    @Override public void onActivityDestroyed(Activity a) { refreshRate.pause(a); }
     @Override public void onActivitySaveInstanceState(Activity a, Bundle b) {}
 }
