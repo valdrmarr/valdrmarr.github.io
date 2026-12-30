@@ -2,30 +2,31 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="application-version" content="0.7.19">
-<script src="/iron-joker/pages-storage.js?v=0.7.19"></script>
+<meta name="application-version" content="0.7.20">
+<script src="/iron-joker/pages-storage.js?v=0.7.20"></script>
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#101916">
-<script src="/iron-joker/club-shell.js?v=0.7.19"></script>
-<link rel="stylesheet" href="/iron-joker/transitions.css?v=0.7.19">
+<script src="/iron-joker/game/frames.js?v=0.7.20"></script>
+<script src="/iron-joker/club-shell.js?v=0.7.20"></script>
+<link rel="stylesheet" href="/iron-joker/transitions.css?v=0.7.20">
 <link rel="preload" href="art/round-1.webp" as="image" type="image/webp" fetchpriority="high">
 <link rel="preload" href="audio/card-play.mp3" as="fetch" crossorigin>
 <link rel="preload" href="audio/joker-hit.mp3" as="fetch" crossorigin>
-<script src="motion-settings.js?v=0.7.19"></script>
+<script src="motion-settings.js?v=0.7.20"></script>
 <meta name="robots" content="noindex,nofollow">
 <title>Ирон Джокер · Игровой стол</title>
 <link rel="icon" href="/iron-joker/mountain.svg">
 <link rel="stylesheet" href="fonts.css?v=0.7.0">
 <link rel="stylesheet" href="table.css?v=0.7.0">
-<link rel="stylesheet" href="cards.css?v=0.7.0">
+<link rel="stylesheet" href="cards.css?v=0.7.20">
 <link rel="stylesheet" href="mode.css?v=0.7.0">
-<link rel="stylesheet" href="score-sheet.css?v=0.7.19">
-<link rel="stylesheet" href="motion.css?v=0.7.19">
+<link rel="stylesheet" href="score-sheet.css?v=0.7.20">
+<link rel="stylesheet" href="motion.css?v=0.7.20">
 <link rel="stylesheet" href="rooms.css?v=0.7.0">
-<link rel="stylesheet" href="trump.css?v=0.7.19">
-<link rel="stylesheet" href="declarations.css?v=0.7.19">
+<link rel="stylesheet" href="trump.css?v=0.7.20">
+<link rel="stylesheet" href="declarations.css?v=0.7.20">
 <link rel="stylesheet" href="table-options.css?v=0.7.0">
 <link rel="stylesheet" href="avatars.css?v=0.7.0">
 <link rel="stylesheet" href="reactions.css?v=0.7.11">
@@ -38,20 +39,22 @@
 <link rel="stylesheet" href="watch.css?v=0.7.0">
 <link rel="stylesheet" href="orientation.css?v=0.7.9-screen.1">
 <link rel="stylesheet" href="landscape-screens.css?v=0.7.0">
-<link rel="stylesheet" href="landscape-table.css?v=0.7.19">
-<link rel="stylesheet" href="quick-menu.css?v=0.7.19">
+<link rel="stylesheet" href="landscape-table.css?v=0.7.20">
+<link rel="stylesheet" href="quick-menu.css?v=0.7.20">
 <link rel="stylesheet" href="game-bridge.css?v=0.7.9">
 <script src="viewport.js?v=0.7.9"></script>
 <link rel="stylesheet" href="/iron-joker/music.css">
 <link rel="stylesheet" href="table-themes.css?v=0.7.9-mobile.2">
 <link rel="stylesheet" href="deal-lights.css?v=0.7.9">
-<link rel="stylesheet" href="portrait-fit.css?v=0.7.19">
-<link rel="stylesheet" href="controls-fit.css?v=0.7.19">
-<link rel="stylesheet" href="hand-fit.css?v=0.7.19">
-<link rel="stylesheet" href="/iron-joker/themes/velvet.css?v=0.7.19">
+<link rel="stylesheet" href="portrait-fit.css?v=0.7.20">
+<link rel="stylesheet" href="controls-fit.css?v=0.7.20">
+<link rel="stylesheet" href="hand-fit.css?v=0.7.20">
+<link rel="stylesheet" href="/iron-joker/themes/velvet.css?v=0.7.20">
+<link rel="stylesheet" href="render.css?v=0.7.20">
+<link rel="stylesheet" href="perf.css?v=0.7.20">
 </head>
 <body>
-<script src="/iron-joker/themes/velvet.js?v=0.7.19"></script>
+<script src="/iron-joker/themes/velvet.js?v=0.7.20"></script>
 <template id="turn-light">
   <svg class="turn-ring" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
     <circle class="turn-base" cx="50" cy="50" r="50"/>
@@ -107,7 +110,7 @@
   <div class="lobby-content">
     <div class="eyebrow"><span class="lit-dot"></span> Игра с ботами</div>
     <h1 id="setup-title">Ирон Джокер</h1>
-    <p class="lobby-format">Версия 0.7.19</p>
+    <p class="lobby-format">Версия 0.7.20</p>
     <div class="match-facts"><span><b>4</b> игрока</span><span><b>20</b> раздач</span><span>по <b>9</b> карт</span></div>
     <div class="room-field solo-name player-profile">
         <button type="button" class="avatar-choice" data-choose-avatar aria-label="Выбрать аватар" aria-haspopup="dialog" aria-controls="avatar-catalog">
@@ -346,6 +349,16 @@
   <button type="button" class="orientation-full" hidden>Открыть на весь экран</button>
 </div>
 <label class="table-preference"><input type="checkbox" data-card-hints> Подсвечивать доступные карты</label>
+<label class="table-preference"><input id="gl-enabled" type="checkbox" aria-describedby="gl-note"> Ускорение раздачи WebGL 2</label>
+<p id="gl-note" role="status">Эксперимент для классической колоды в четвёртой и пятой пульках.</p>
+<label class="table-preference"><input id="fps-enabled" type="checkbox"> Показывать FPS и задержку кадров</label>
+<section id="perf-summary" hidden aria-labelledby="perf-title">
+  <h3 id="perf-title">Плавность на этом устройстве</h3>
+  <p>Замер идёт при закрытом меню игры. Время кадра измеряется по сигналам браузера.</p>
+  <table><thead><tr><th>Этап</th><th>FPS</th><th>P95, мс</th><th>Пик, мс</th><th>Дольше<br>50 мс</th></tr></thead><tbody id="perf-data"></tbody></table>
+  <p id="perf-extra"></p>
+  <button type="button" id="perf-reset">Начать замер заново</button>
+</section>
 </div>
 <div class="rule-copy" data-menu-page="book" hidden><h3>Пять пулек</h3><p>В каждой по четыре раздачи, всегда по девять карт. При начале партии за свободные места садятся случайные боты. Все занимают свои места до конца партии. При жеребьёвке первая карта ложится в центр стола. Даже если это туз, жеребьёвка продолжается. Игрок, первым получивший туза, сдаёт и заказывает последним. Дальше каждый сдаёт один раз за пульку. Ход идёт по часовой стрелке.</p>
 <ol><li><b>Показ козыря.</b> Когда у каждого по три карты, сдающий достаёт карту из середины колоды и показывает её всем. Её масть становится козырем. Если открыт джокер, играют без козыря. Сдающий возвращает карту в колоду рубашкой вверх и раздаёт ещё по шесть карт.</li>
@@ -417,31 +430,34 @@
 </dialog>
 <dialog id="last-dialog" aria-labelledby="last-title"><div class="modal-head"><h2 id="last-title">Последняя взятка</h2><button class="close" type="button" data-close aria-label="Закрыть последнюю взятку"><svg><use href="#i-close"/></svg></button></div><div id="last-cards"></div><p id="last-winner"></p></dialog>
 <script src="card-suits.js?v=0.7.0"></script>
-<script src="engine.js?v=0.7.0"></script>
+<script src="engine.js?v=0.7.20"></script>
 <script src="net-game.js?v=0.7.0"></script>
-<script data-stats="web" src="/iron-joker/transport.js?v=0.7.19"></script>
+<script data-stats="web" src="/iron-joker/transport.js?v=0.7.20"></script>
 <script data-relay="https://iron-joker.youngcarp32.chatgpt.site" data-invite="https://valdrmarr.github.io/iron-joker/game/" data-tables="https://iron-joker-playtest.vesternblack.workers.dev" src="rooms.js?v=0.7.9"></script>
-<script src="server-rooms.js?v=0.7.19"></script>
+<script src="server-rooms.js?v=0.7.20"></script>
 <script src="back-art.js?v=0.7.0"></script>
-<script src="cards.js?v=0.7.0"></script>
+<script src="cards.js?v=0.7.20"></script>
 <script src="foley.js?v=0.7.0"></script>
 <script src="/iron-joker/music.js"></script>
-<script src="feedback.js?v=0.7.19"></script>
-<script src="motion.js?v=0.7.19"></script>
-<script src="mode.js?v=0.7.0"></script>
+<script src="feedback.js?v=0.7.20"></script>
+<script src="gl-client.js?v=0.7.20"></script>
+<script src="motion.js?v=0.7.20"></script>
+<script src="mode.js?v=0.7.20"></script>
 <script src="deal-lights.js?v=0.7.9"></script>
-<script src="score-sheet.js?v=0.7.19"></script>
+<script src="score-sheet.js?v=0.7.20"></script>
 <script src="table-options.js?v=0.7.0"></script>
 <script src="avatars.js?v=0.7.0"></script>
-<script src="/iron-joker/progress.js?v=0.7.19"></script>
-<script src="/iron-joker/account.js?v=0.7.19"></script>
-<script src="game-bridge.js?v=0.7.19"></script>
-<script src="app.js?v=0.7.19"></script>
+<script src="/iron-joker/progress.js?v=0.7.20"></script>
+<script src="/iron-joker/account.js?v=0.7.20"></script>
+<script src="game-bridge.js?v=0.7.20"></script>
+<script src="app.js?v=0.7.20"></script>
 <script src="score-export.js?v=0.7.0"></script>
 <script src="watch.js?v=0.7.9"></script>
-<script src="rooms-ui.js?v=0.7.19"></script>
-<script src="reactions.js?v=0.7.19"></script>
+<script src="rooms-ui.js?v=0.7.20"></script>
+<script src="reactions.js?v=0.7.20"></script>
 <script src="orientation.js?v=0.7.9-screen.2"></script>
 
+<output id="fps-meter" aria-hidden="true" hidden></output>
+<script src="perf.js?v=0.7.20"></script>
 </body>
 </html>

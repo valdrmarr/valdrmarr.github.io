@@ -1,0 +1,45 @@
+/* The flight is measured once and positioned in viewport pixels. Its
+   absolutely positioned contents cannot affect the layout of the table.
+   Do not clip: the shadow extends beyond the card in every pose. */
+.card-flight { contain: size layout style; }
+.card-flight > .card-flight-planes > .card { contain: size layout style; }
+/* Opponent backs have absolute positions. Retain their original vector
+   layout while the empty fan is invisible, before the deal starts. They
+   stay hidden from sight, hit testing and the accessibility tree. */
+#game:is([data-phase="round"],[data-phase="dealing"]) #seats .back-fan[hidden] {
+  display: block !important;
+  visibility: hidden;
+  pointer-events: none;
+}
+#game:is([data-phase="round"],[data-phase="dealing"]) #seats .back-fan[hidden] > .card[hidden] {
+  display: inline-grid !important;
+  visibility: hidden;
+}
+/* The offscreen count still exposes text to assistive technology. Its
+   geometry is fixed independently of the number of characters. */
+#hand-count.sr { contain: strict; }
+/* The flight wrapper and opening fan already carry their own hints.
+   A flight shadow exists only between takeoff and cleanup. */
+.card-flight > .card-flight-shadow {
+  will-change: transform, opacity;
+}
+
+/* Non-flipping planes have exactly one face, no z offset or perspective.
+   Avoid a 3D surface there. Every flip retains its two original faces. */
+.card-flight > .card-flight-planes.flat-flight {
+  -webkit-transform-style: flat;
+  transform-style: flat;
+}
+.card-flight > .card-flight-planes.flat-flight > .card {
+  -webkit-backface-visibility: visible;
+  backface-visibility: visible;
+}
+
+/* The gesture ends on release or cancellation. The manual animation
+   clock can also mark individual moving cards and rotating planes. */
+#hand button.card.dragging,
+.card.raf-transform,
+.card-flight-planes.raf-transform {
+  will-change: transform;
+}
+

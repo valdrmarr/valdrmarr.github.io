@@ -7,6 +7,8 @@ const clamp=t=>Math.max(0,Math.min(1,t));
 const ease=t=>1-pow(1-clamp(t),3);
 const mix=(a,b,t)=>a+(b-a)*t;
 const camera=640;
+// Independent toggles for comparing either path against the original renderer.
+const instanceFan=true,receiverLast=true;
 const sources={joker:'joker',king:'ks',queen:'qh',ace:'as',engraved:'engraved',foil:'foil',case:'case'};
 const textureKeys=theme=>({
  club:['joker','king','case'],fan:['joker','engraved'],
@@ -16,19 +18,33 @@ const vertex=`#version 300 es
 layout(location=0) in vec3 position;
 layout(location=1) in vec2 coord;
 uniform mat4 frame;
+uniform highp int kind;
+#ifdef FAN_INSTANCES
+uniform mat4 fanFrames[19];
+uniform int edgeVertices;
+flat out highp int fanPart;
+#endif
 uniform vec3 eye;
 uniform vec2 lamp;
 uniform bool depthOnly;
 out vec3 p;
 out vec2 uv;
 void main(){
- p=(frame*vec4(position,1.)).xyz;
+ mat4 model=frame;
+#ifdef FAN_INSTANCES
+ fanPart=0;
+ if(kind==9){
+   model=fanFrames[gl_InstanceID];
+   fanPart=gl_VertexID<edgeVertices?7:(gl_InstanceID==0?2:9);
+ }
+#endif
+ p=(model*vec4(position,1.)).xyz;
  uv=coord;
  if(depthOnly){
    gl_Position=vec4((p.xy-p.z*lamp)/305.,-p.z/320.,1.);
  }else{
    float w=1.-p.z/eye.z;
-   gl_Position=vec4((p.xy-p.z*eye.xy/eye.z)/vec2(212.,192.),-p.z/340.,w);
+   gl_Position=vec4((p.xy-p.z*eye.xy/eye.z)/vec2(212.,192.),RECEIVER_LAST&&kind==10?w:-p.z/340.,w);
  }
 }`;
 const fragment=`#version 300 es
@@ -38,9 +54,11 @@ in vec3 p;
 in vec2 uv;
 uniform vec3 eye;
 uniform vec2 lamp;
-uniform bool fan;
-const bool club=CLUB, trick=TRICK;
-uniform int kind;
+const bool fan=FAN, club=CLUB, trick=TRICK;
+uniform highp int kind;
+#ifdef FAN_INSTANCES
+flat in highp int fanPart;
+#endif
 uniform sampler2D printMap,shadowMap;
 uniform float angle, stepAngle;
 uniform vec3 heroPos;
@@ -90,11 +108,10 @@ float shade(float incidence){
  }
  return occ/12.;
 }
+vec3 fanEdge(float diffuse,float r){
+ return (vec3(.72,.60,.47)*diffuse+r*.13)*vec3(1.12,.73,.68);
+}
 void main(){
- vec3 n=normalize(cross(dFdx(p),dFdy(p)));
- vec3 v=normalize(eye-p);
- vec3 l=normalize(vec3(lamp,1.));
- float ndl=max(0.,dot(n,l));
  if(kind==10){
    float dark=0.;
    if(club){
@@ -165,6 +182,11 @@ void main(){
    outColor=floorColor(fan?vec3(.055,.001,.012):vec3(.205,.092,.03),min(.96,dark)*fade.x*(1.-smoothstep(p.y<0.?165.:135.,191.,abs(p.y))));
    return;
  }
+ // The transparent receiver above has no normal or view-dependent material.
+ vec3 n=normalize(cross(dFdx(p),dFdy(p)));
+ vec3 v=normalize(eye-p);
+ vec3 l=normalize(vec3(lamp,1.));
+ float ndl=max(0.,dot(n,l));
  float sh=trick?0.:shade(ndl);
  float dz=heroPos.z-p.z;
  if(!club&&!trick&&dz>36.){
@@ -184,12 +206,21 @@ void main(){
  vec3 c;
  if(kind==1||kind==2||kind==9||kind==11){
    // Clipped corners are geometry. Extend paper to the very edge of the print.
-   vec4 col=texture(printMap,uv,-.25);
+   // Engraved backs use the inset ink texture. Only the lacquered
+   // variants also need the full-card sample for the gold highlight.
+   // Derivatives and mipmapped reads must precede the per-primitive edge branch.
+   vec2 weave=uv*vec2(207.,298.);
+   float weaveWidth=length(fwidth(weave));
+   vec4 col=vec4(0.);
+   if(club||trick||kind==1||kind==11)col=texture(printMap,uv,-.25);
    vec2 border=min(uv,1.-uv)*vec2(1.,1.46);
    float edge=min(border.x,border.y);
    if(kind==2||kind==9){
      vec2 st=(uv-.5)/vec2(.919,.944)+.5;
      float ink=texture(printMap,st,-.28).r;
+#ifdef FAN_INSTANCES
+     if(fanPart==7){outColor=vec4(fanEdge(diffuse,r),1.);return;}
+#endif
      vec3 line=fan?vec3(.99,.74,.57):vec3(.98,.78,.39);
      vec3 base=fan?vec3(.52,.018,.078):vec3(.028,.236,.193);
      if(trick){
@@ -252,7 +283,11 @@ void main(){
      c+=vec3(.53,.012,.074)*pow(clamp((-p.y+16.)/165.,0.,1.),3.);
      if(kind==2||kind==9){
       c+=vec3(.032,.009,.006);
+#ifdef FAN_INSTANCES
+      if(fanPart==9){
+#else
       if(kind==9){
+#endif
        vec2 loc=vec2(uv.x-.5,.5-uv.y)*vec2(104.,152.);
        vec2 next=rotate2(loc+vec2(0.,103.),stepAngle)-vec2(0.,103.);
        vec2 distanceTo=abs(next)-vec2(52.,76.);
@@ -266,8 +301,7 @@ void main(){
      c+=vec3(.012,.009,.005)*min(3.,max(0.,p.z/25.));
    }
    c+=rim*.24;
-   vec2 weave=uv*vec2(207.,298.);
-   c+=.014*sin(weave.x*6.28)*sin(weave.y*6.28)/(1.+length(fwidth(weave)));
+   c+=.014*sin(weave.x*6.28)*sin(weave.y*6.28)/(1.+weaveWidth);
    c-=.60*max(c-.933,vec3(0.));
  }else if(kind==3||kind==4||kind==8){
    // Metallic die stamp, adjacent dark bevel and irregular paper grain.
@@ -300,7 +334,7 @@ void main(){
    c=vec3(.98,.934,.839)*diffuse*(.87+.13*uv.y)+r*.085;
  }else{
    c=vec3(.72,.60,.47)*diffuse+r*.13;
-   if(fan)c*=vec3(1.12,.73,.68);
+   if(fan)c=fanEdge(diffuse,r);
    if(trick)c=vec3(1.,.68,.37)*(.68+.33*glint+r*.085);
  }
  outColor=vec4(c,1.);
@@ -309,16 +343,20 @@ const shadowFragment=`#version 300 es
 precision highp float;
 void main(){}`;
 
-function pose(x,y,z,rx=0,ry=0,rz=0){
+function pose(x,y,z,rx=0,ry=0,rz=0,out=new Float32Array(16)){
  const a=cos(rx*rad),b=sin(rx*rad),c=cos(ry*rad),d=sin(ry*rad),e=cos(rz*rad),f=sin(rz*rad);
- return new Float32Array([e*c-f*b*d,f*c+e*b*d,-a*d,0,-f*a,e*a,b,0,e*d+f*b*c,f*d-e*b*c,a*c,0,x,y,z,1]);
+ out[0]=e*c-f*b*d;out[1]=f*c+e*b*d;out[2]=-a*d;out[3]=0;
+ out[4]=-f*a;out[5]=e*a;out[6]=b;out[7]=0;
+ out[8]=e*d+f*b*c;out[9]=f*d-e*b*c;out[10]=a*c;out[11]=0;
+ out[12]=x;out[13]=y;out[14]=z;out[15]=1;
+ return out;
 }
 const point=(m,x,y,z)=>[0,1,2].map(i=>m[i+12]+x*m[i]+y*m[i+4]+z*m[i+8]);
 
 // Each mesh is uploaded once. Card corners and the bevel around the case
 // are rounded in object space so a tilt reveals an actual cut edge.
-function shapes(make,theme){
- function grid(nx,ny,fn){
+function shapes(make,theme,batchFan=false){
+ function grid(nx,ny,fn,upload=make){
   const vertices=[],indices=[];
   for(let j=0;j<=ny;j++)for(let i=0;i<=nx;i++){
    const u=i/nx,v=j/ny;
@@ -328,10 +366,10 @@ function shapes(make,theme){
     indices.push(a,b,b+1,a,b+1,a+1)
    }
   }
-  return make(vertices,indices);
+  return upload(vertices,indices);
  }
  const quad=(tl,tr,bl,br)=>grid(1,1,(u,v)=>[0,1,2].map(i=>mix(mix(tl[i],tr[i],u),mix(bl[i],br[i],u),v)));
- function card(w,h,bend){
+ function card(w,h,bend,merge=false){
   const H=h/2,W=w/2,R=w*.058;
   const ys=[-H,-H+.076*R,-H+.293*R,-H+.617*R,-H+R];
   const lines=ys.concat(Array.from({length:11},(_,i)=>(i-5)*(H-R)/6),ys.slice().reverse().map(y=>-y));
@@ -353,13 +391,20 @@ function shapes(make,theme){
   const edge=grid(loop.length,1,(u,v)=>{
    const [i,j]=loop[Math.round(loop.length*u)%loop.length];
    return field(i,j,-.68*v).slice(0,3)
-  });
+  },merge?(vertices,indices)=>({vertices,indices}):make);
+  if(merge){
+   // Keep the original edge then print triangle order for each instance,
+   // including coincident bevel samples on antialiased card corners.
+   const edgeVertices=edge.vertices.length/5;
+   const batch=make(edge.vertices.concat(top),edge.indices.concat(ix.map(i=>i+edgeVertices)));
+   return {batch,edgeVertices};
+  }
   return {face:make(top,ix),edge};
  }
  const floor=quad([-212,192,0],[212,192,0],[-212,-192,0],[212,-192,0]);
  if(theme==='club')return {floor,king:card(143,209,1.04),hero:card(133,194,1.38)};
  if(theme==='trick')return {floor,hero:card(148,216,1.65)};
- if(theme==='fan')return {floor,fan:card(104,152,.55),hero:card(106,155,2.1)};
+ if(theme==='fan')return {floor,fan:card(104,152,.55,batchFan),hero:card(106,155,2.1)};
  const flying=card(91,133,2.7);
  const box=[];
  const piece=(kind,mesh)=>box.push([mesh,kind]);
@@ -395,11 +440,26 @@ function orbit(time){
  const t=Math.max(0,time-1.08)*2*Math.PI/10.6;
  return t-.285*sin(2*t)
 }
-function layout(mesh,theme,time,x,y,drift,control={}){
+// Scratch space belongs to a single WebGL context. Both passes consume
+// every frame before its matrices and draw records can be reused.
+function layout(mesh,theme,time,x,y,drift,control={},scratch={}){
  const fan=theme==='fan';
- const objects=[];
- const shades=new Float32Array(18).fill(-512);
- const show=(m,k,tex,frame)=>objects.push({m,k,tex,frame});
+ const objects=scratch.objects??=[],entries=scratch.entries??=[],matrices=scratch.matrices??=[];
+ const shades=(scratch.shades??=new Float32Array(18)).fill(-512);
+ objects.length=0;
+ let cursor=0;
+ function nextMatrix(){
+  const i=cursor++;
+  return matrices[i]??=new Float32Array(16);
+ }
+ function matrix(x,y,z,rx,ry,rz){
+  return pose(x,y,z,rx,ry,rz,nextMatrix())
+ }
+ function show(m,k,tex,frame){
+  const item=entries[objects.length]??={};
+  item.m=m;item.k=k;item.tex=tex;item.frame=frame;
+  objects.push(item)
+ }
  function card(mesh,art,m){
   show(mesh.face,art==='engraved'?2:1,art,m);
   show(mesh.edge,7,null,m)
@@ -409,9 +469,9 @@ function layout(mesh,theme,time,x,y,drift,control={}){
   const opened=control.open||0,hover=control.hover||0;
   const landing=1-ease(time/.86),deal=1-ease((time-.09)/.91);
   const raise=hover*.66+opened*.34;
-  const rear=pose(60-40*opened-22*landing,35+2*opened-15*landing,
+  const rear=matrix(60-40*opened-22*landing,35+2*opened-15*landing,
      10+2*hover,1.5+y*1.65,-1.7+x*1.85,-3+13*opened+11*landing+x*.9);
-  const front=pose(83+5*x-2*opened-43*deal,1+3*y+2.4*sin(slow*1.18)+4*raise-13*opened-11*deal,
+  const front=matrix(83+5*x-2*opened-43*deal,1+3*y+2.4*sin(slow*1.18)+4*raise-13*opened-11*deal,
      25+14*raise+12*opened+deal*9,-1.1+y*(2+3*raise)+1.55*sin(slow*.87)+2.5*opened,
      2.8+x*(3.25+3*raise)+1.35*sin(slow*.61),-16+24*deal+5*opened+2.9*x+.63*sin(slow*.89));
   show(mesh.king.face,11,'king',rear);
@@ -430,7 +490,7 @@ function layout(mesh,theme,time,x,y,drift,control={}){
   const phase=(control.phase??orbit(slow))+.19*entrance;
   // Apply the decorative roll in card space, then spin about the screen's vertical Y axis.
   const roll=(-18-19*entrance+4*x+2.7*sin(slow*.88))*rad;
-  const m=pose(12*x+18*entrance+3.1*sin(slow*.89),9*y+28*entrance+6*sin(slow*1.37),
+  const m=matrix(12*x+18*entrance+3.1*sin(slow*.89),9*y+28*entrance+6*sin(slow*1.37),
     6+5*sin(slow*.91),0,phase/rad,0);
   for(let i=0;i<3;i++){
    const h=m[i],k=m[i+4];
@@ -438,35 +498,47 @@ function layout(mesh,theme,time,x,y,drift,control={}){
    m[i+4]=k*cos(roll)-h*sin(roll);
   }
   card(mesh.hero,'joker',m);
-  const back=m.slice();
+  const back=nextMatrix();back.set(m);
   back.set(point(m,0,0,-.68),12);
   show(mesh.hero.face,2,'engraved',back);
   return {objects,step:phase,shades,heroPos:m.subarray(12,15)}
  }
  if(fan){
   const spread=ease(time/1.16);
-  const stack=pose(0,-24,-53,7+y*5,-6+x*9,0);
+  const stack=matrix(0,-24,-53,7+y*5,-6+x*9,0);
+  const batch=mesh.fan.batch;
+  if(batch&&!scratch.views){
+   // Instance 0 is the topmost engraved card, without a neighbour above it.
+   const packed=scratch.packed=new Float32Array(19*16);
+   scratch.views=Array.from({length:19},(_,i)=>packed.subarray((18-i)*16,(19-i)*16));
+  }
   for(let i=0;i<19;i++){
    const a=mix(-76,101-i*10.65,spread)+x*3;
-   const p=pose(0,0,0,0,0,a);
-   const center=point(stack,p[4]*103,p[5]*103,i*1.6);
-   const frame=pose(...center);
+   // This rotation is around Z only. Match the Float32 rounding of
+   // the original pose before applying the shared fan transform.
+   const c=Math.fround(cos(a*rad)),s=Math.fround(sin(a*rad));
+   const frame=batch?scratch.views[i]:nextMatrix();
    for(let j=0;j<3;j++){
-    frame[j]=stack[j]*p[0]+stack[j+4]*p[1];
-    frame[j+4]=stack[j]*p[4]+stack[j+4]*p[5];
+    frame[j]=stack[j]*c+stack[j+4]*s;
+    frame[j+4]=stack[j]*-s+stack[j+4]*c;
     frame[j+8]=stack[j+8];
+    frame[j+12]=stack[j+12]+(-s*103)*stack[j]+(c*103)*stack[j+4]+(i*1.6)*stack[j+8];
    }
-   card(mesh.fan,'engraved',frame);
-   if(i<18)objects[objects.length-2].k=9;
+   frame[3]=frame[7]=frame[11]=0;frame[15]=1;
+   if(!batch){
+    card(mesh.fan,'engraved',frame);
+    if(i<18)objects[objects.length-2].k=9;
+   }
   }
+  if(batch)show(batch,9,'engraved',scratch.packed);
   const jump=ease((time-.06)/1.22);
   const rise=sin(slow*.94)*4;
-  const front=pose(-3+7*x,-28+rise-34*(1-jump)+4*y,92+4*cos(slow*.71),
+  const front=matrix(-3+7*x,-28+rise-34*(1-jump)+4*y,92+4*cos(slow*.71),
      -4+y*10+2*sin(slow*.72),10+x*13+2*cos(slow*.79)+67*(1-jump),mix(-5,18,jump)+x*4+1.6*sin(slow*.88));
   card(mesh.hero,'joker',front);
   return {objects,step:10.65*spread*rad,shades,heroPos:front.subarray(12,15)}
  }
- const box=pose(-60,-62,0,22+y*4,-23+x*6,-15+x*2);
+ const box=matrix(-60,-62,0,22+y*4,-23+x*6,-15+x*2);
  for(const [m,k] of mesh.box)show(m,k,k===3?'foil':null,box);
  // The entire first leg is normal to the mouth. The bottom corners clear
  // the rim before the cards turn, banking out along individual paths.
@@ -493,7 +565,7 @@ function layout(mesh,theme,time,x,y,drift,control={}){
    mix(mouth[1],ty,aim)+bank*(i===1?52:15),
    mix(mouth[2],tz,aim)+bank*(i===2?-34:18)
   ];
-  const m=pose(...center,
+  const m=matrix(...center,
     mix(22+y*4,rx+6*y+1.9*sin(slow*.49+i),turn),
     mix(-23+x*6,ry+8*x+2.7*sin(slow*.43+i*2),turn)+bank*(i%2?15:-18),
     mix(-15+x*2,rz+2*x,turn)+bank*(i%2?12:-9));
@@ -505,16 +577,28 @@ function layout(mesh,theme,time,x,y,drift,control={}){
 
 async function pipeline(gl,theme,images,quality=1,stopped){
  const fan=theme==='fan',club=theme==='club',trick=theme==='trick';
+ const batch=instanceFan&&fan&&'drawElementsInstanced' in gl&&typeof gl.drawElementsInstanced==='function';
  const dispose=[];
+ function release(){while(dispose.length)dispose.pop()()}
+ try{
+  return await build(batch);
+ }catch(error){
+  release();
+  if(!batch||gl.isContextLost()||stopped())throw error;
+  // Compatibility fallback for a driver that rejects dynamic matrix indexing.
+  try{return await build(false)}catch(second){release();throw second}
+ }
+ async function build(batchFan){
  function own(item,kind){
   if(!item)throw Error('Out of graphics memory');
   dispose.push(()=>gl['delete'+kind](item));return item
  }
  function program(fs){
   const prog=own(gl.createProgram(),'Program');
-  for(const [source,type] of [[vertex,gl.VERTEX_SHADER],[fs,gl.FRAGMENT_SHADER]]){
+  for(const [source,type] of [[vertex.replace('RECEIVER_LAST',String(receiverLast)),gl.VERTEX_SHADER],[fs,gl.FRAGMENT_SHADER]]){
    const shader=own(gl.createShader(type),'Shader');
-   gl.shaderSource(shader,source);gl.compileShader(shader);
+   gl.shaderSource(shader,batchFan?source.replace('#version 300 es','#version 300 es\n#define FAN_INSTANCES'):source);
+   gl.compileShader(shader);
    gl.attachShader(prog,shader)
   }
   gl.linkProgram(prog);
@@ -523,11 +607,12 @@ async function pipeline(gl,theme,images,quality=1,stopped){
  function uniforms(prog){
   if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));
   const res={prog};
-  for(const name of ['frame','eye','lamp','depthOnly','kind','fan','angle','stepAngle','heroPos','shades[0]','shadowMap','printMap'])res[name]=gl.getUniformLocation(prog,name);
+  for(const name of ['frame','eye','lamp','depthOnly','kind','angle','stepAngle','heroPos','shades[0]','shadowMap','printMap'])res[name]=gl.getUniformLocation(prog,name);
+  if(batchFan)res.fanFrames=gl.getUniformLocation(prog,'fanFrames[0]');
   return res
  }
  const concurrent=gl.getExtension('KHR_parallel_shader_compile');
- const front=program(fragment.replace('CLUB',String(club)).replace('TRICK',String(trick)));
+ const front=program(fragment.replace('FAN',String(fan)).replace('CLUB',String(club)).replace('TRICK',String(trick)));
  const back=trick?null:program(shadowFragment);
  // Submit both passes first. Reading the compile/link status synchronously
  // used to block the return animation on mobile GPUs.
@@ -536,7 +621,7 @@ async function pipeline(gl,theme,images,quality=1,stopped){
    await new Promise(resolve=>requestAnimationFrame(resolve));
   }
  }
- if(stopped()||gl.isContextLost())return null;
+ if(stopped()||gl.isContextLost()){release();return null}
  const lit=uniforms(front),shadow=back&&uniforms(back);
  const passes=shadow?[shadow,lit]:[lit],floorFrame=pose(0,0,0);
  const mesh=shapes((vertices,indices)=>{
@@ -548,7 +633,7 @@ async function pipeline(gl,theme,images,quality=1,stopped){
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,own(gl.createBuffer(),'Buffer'));
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(indices),gl.STATIC_DRAW);
   return {vao,count:indices.length}
- },theme);
+ },theme,batchFan);
  const textures={},target=gl.TEXTURE_2D;
  function texture(filter){
   const tex=own(gl.createTexture(),'Texture');gl.bindTexture(target,tex);
@@ -573,11 +658,33 @@ async function pipeline(gl,theme,images,quality=1,stopped){
   gl.drawBuffers([gl.NONE]);gl.readBuffer(gl.NONE);
   if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('No depth buffer');
  }
- gl.enable(gl.DEPTH_TEST);gl.clearColor(0,0,0,0);
+ gl.enable(gl.DEPTH_TEST);gl.clearDepth(1);gl.clearColor(0,0,0,0);
+ // The light, pass selection and sampler units do not change between frames.
+ for(const pass of passes){
+  gl.useProgram(pass.prog);
+  gl.uniform1i(pass.depthOnly,+(pass===shadow));
+  if(batchFan&&pass===lit)gl.uniform1i(gl.getUniformLocation(pass.prog,'edgeVertices'),mesh.fan.edgeVertices);
+  gl.uniform2f(pass.lamp,fan?.78:-.63,fan?.77:.66);
+ }
+ gl.uniform1i(lit.shadowMap,trick?0:1);gl.uniform1i(lit.printMap,0);
+ function drawFloor(pass){
+  // Blending is disabled. All solids emit alpha one and pass LESS against
+  // clear depth 1. At z=w EQUAL therefore selects exactly untouched samples,
+  // including the uncovered parts of MSAA edges. World-space p and UV stay
+  // unchanged. Only the receiver may output a fractional alpha.
+  if(receiverLast)gl.depthFunc(gl.EQUAL);
+  else gl.depthMask(false);
+  gl.uniform1i(pass.kind,10);
+  if(club)gl.bindTexture(target,textures.case);
+  gl.uniformMatrix4fv(pass.frame,false,floorFrame);
+  gl.bindVertexArray(mesh.floor.vao);
+  gl.drawElements(gl.TRIANGLES,mesh.floor.count,gl.UNSIGNED_SHORT,0);
+  if(receiverLast)gl.depthFunc(gl.LESS);
+  else gl.depthMask(true);
+ }
+ const scratch={};
  function render(time,x,y,drift=true,control){
-  const scene=layout(mesh,theme,time,x,y,drift,control);
-  // Front-to-back draw order allows early depth rejection under the fan.
-  scene.objects.reverse();
+  const scene=layout(mesh,theme,time,x,y,drift,control,scratch);
   for(const pass of passes){
    const cast=pass===shadow;
    gl.useProgram(pass.prog);
@@ -589,40 +696,42 @@ async function pipeline(gl,theme,images,quality=1,stopped){
    gl.bindFramebuffer(gl.FRAMEBUFFER,cast?fbo:null);
    gl.viewport(0,0,cast?resolution:gl.drawingBufferWidth,cast?resolution:gl.drawingBufferHeight);
    gl.clear(gl.DEPTH_BUFFER_BIT|(cast?0:gl.COLOR_BUFFER_BIT));
-   gl.uniform1i(pass.depthOnly,+cast);
-   gl.uniform2f(pass.lamp,fan?.78:-.63,fan?.77:.66);
-   gl.uniform3f(pass.eye,78*x,57*y,camera);
    if(!cast){
+    gl.uniform3f(pass.eye,78*x,57*y,camera);
     gl.uniform3fv(pass.heroPos,scene.heroPos);
-    gl.uniform3fv(pass['shades[0]'],scene.shades);
-    gl.uniform1f(pass.stepAngle,scene.step);
-    gl.uniform1i(pass.fan,+fan);gl.uniform1i(pass.shadowMap,trick?0:1);gl.uniform1i(pass.printMap,0);
-    gl.uniform1f(pass.angle,club?.43*x+.25*y+.31*(control?.open||0)+(drift?.28*sin(time*.8):0)
+    if(club||theme==='flight')gl.uniform3fv(pass['shades[0]'],scene.shades);
+    if(theme!=='flight')gl.uniform1f(pass.stepAngle,scene.step);
+    if(!fan)gl.uniform1f(pass.angle,club?.43*x+.25*y+.31*(control?.open||0)+(drift?.28*sin(time*.8):0)
      :.12*x+.09*y+(drift?.085*sin(time*.8):0))
    }
-   let bound=textures.case||textures.joker;
-   if(!cast){
-    gl.depthMask(false);gl.uniform1i(pass.kind,10);
-    gl.bindTexture(target,bound);
-    gl.uniformMatrix4fv(pass.frame,false,floorFrame);
-    gl.bindVertexArray(mesh.floor.vao);gl.drawElements(gl.TRIANGLES,mesh.floor.count,gl.UNSIGNED_SHORT,0);
-    gl.depthMask(true)
-   }
-   for(const {m,k,tex,frame} of scene.objects){
+   if(!cast&&!receiverLast)drawFloor(pass);
+   let bound=null;
+   // Preserve front-to-back order. Each edge and face share a pose.
+   let lastFrame=null,lastKind=10;
+   for(let i=scene.objects.length-1;i>=0;i--){
+    const {m,k,tex,frame}=scene.objects[i];
+    if((!cast||batchFan)&&lastKind!==k){gl.uniform1i(pass.kind,k);lastKind=k}
     if(!cast){
-     gl.uniform1i(pass.kind,k);
      if(tex&&bound!==textures[tex]){
       bound=textures[tex];gl.bindTexture(target,bound)
      }
     }
-    gl.uniformMatrix4fv(pass.frame,false,frame);
+    if(batchFan&&m===mesh.fan.batch){
+     gl.uniformMatrix4fv(pass.fanFrames,false,frame);
+     gl.bindVertexArray(m.vao);
+     gl.drawElementsInstanced(gl.TRIANGLES,m.count,gl.UNSIGNED_SHORT,0,19);
+     continue
+    }
+    if(frame!==lastFrame){gl.uniformMatrix4fv(pass.frame,false,frame);lastFrame=frame}
     gl.bindVertexArray(m.vao);gl.drawElements(gl.TRIANGLES,m.count,gl.UNSIGNED_SHORT,0)
    }
+   if(!cast&&receiverLast)drawFloor(pass);
   }
   gl.bindVertexArray(null);
   return scene.heroPos
  }
- return {render,release:()=>{for(const drop of dispose.reverse())drop()}}
+ return {render,release}
+ }
 }
 
 // Runtime. No graphics contexts, image requests or animation loops are
@@ -638,7 +747,7 @@ function mount(host,theme,holdIntro=false){
   node.addEventListener(type,callback,options);
   listeners.push(()=>node.removeEventListener(type,callback,options));
  }
- let request=0,last=0,elapsed=0,scene=null,closed=false,gl=null;
+ let request=null,last=null,elapsed=0,scene=null,closed=false,gl=null;
  const reveal=window.ClubShell?.homeReady;
  let arriving=!!reveal;
  reveal?.then(()=>{arriving=false;sync()});
@@ -647,11 +756,13 @@ function mount(host,theme,holdIntro=false){
  exit.pause=()=>{sleeping=true;stop()};
  exit.resume=()=>{sleeping=false;holdIntro=false;sync()};
  let aimX=0,aimY=0,x=0,y=0,press=null,dragged=false,hover=false;
- let replayAt=0,activeUntil=0,slowUntil=0,tick=0,stalls=0,carry=0;
+ let inputBox=null;
+ const invalidateInputBox=()=>{inputBox=null};
+ let replayAt=0,activeUntil=0;
  const wake=()=>{activeUntil=performance.now()+1250};
  const stop=()=>{
-  cancelAnimationFrame(request);
-  request=last=tick=stalls=carry=slowUntil=0
+  if(request!==null)cancelAnimationFrame(request);
+  request=last=null
  };
  function standby(){
   stop();
@@ -684,28 +795,19 @@ function mount(host,theme,holdIntro=false){
    return
   }
   host.disabled=false;
-  if(!request)request=requestAnimationFrame(draw)
+  if(request===null)request=requestAnimationFrame(draw)
  }
  function draw(now){
   if(closed||!scene||sleeping)return;
+  invalidateInputBox();
   request=requestAnimationFrame(draw);
-  // Measure RAF delivery, not the intentional gaps between idle renders.
-  // Back off only during sustained stalls, without reallocating the canvas.
-  if(tick&&now-tick>38){
-   if(++stalls>=4){slowUntil=now+2000;stalls=0}
-  }else if(stalls)stalls--;
-  tick=now;
-  const active=elapsed<2.5||now<activeUntil||press||turn||replayAt||abs(velocity)>.1;
-  const slow=now<slowUntil;
-  // Render on each vsync for every moving or interactive scene. Only a
-  // sustained overload or power saving reduces the rate. Keep timestamps in
-  // milliseconds so velocity does not depend on the refresh rate.
-  const gap = slow ? 1000/30 : active ? 0 : 1000/60;
-  const delta=last?now-last:0;
-  if(gap&&delta&&delta+carry<gap-.65)return;
-  carry=gap?Math.min(gap*.6,Math.max(0,delta+carry-gap)):0;
+  // Follow the display cadence during idle drift as well as input.
+  // Ignore duplicate timestamps and sub-2 ms synthetic callbacks only.
+  const delta=last===null?0:now-last;
+  if(last!==null&&delta<2)return;
   last=now;
-  // Idle on a 30 Hz display can legitimately take two refreshes.
+  const active=elapsed<2.5||now<activeUntil||press||turn||replayAt||abs(velocity)>.1;
+  // Keep the original integration limits after a long stalled frame.
   const dt=Math.min(active?.056:.067,delta*.001);
   if(replayAt){
    if(now<replayAt){canvas.style.opacity=String(clamp((replayAt-now)/155));return}
@@ -745,7 +847,9 @@ function mount(host,theme,holdIntro=false){
   if(host.disabled||!e.isPrimary)return;
   wake();
   if(press&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>8)dragged=true;
-  const box=host.getBoundingClientRect();
+  // Pen and touch devices can send several samples per refresh. Preserve
+  // their individual timestamps for angular velocity, read geometry once.
+  const box=inputBox||(inputBox=host.getBoundingClientRect());
   if(!box.width||!box.height)return;
   const bound=n=>Math.max(-1,Math.min(1,n));
   if(trick&&press&&dragged){
@@ -766,6 +870,7 @@ function mount(host,theme,holdIntro=false){
  listen(host,'pointerdown',e=>{
   if(!e.isPrimary)return;
   if((club||trick)&&e.button!==0)return;
+  invalidateInputBox();
   dragged=false;press={x:e.clientX,y:e.clientY,lastX:e.clientX,lastTime:e.timeStamp};
   if(club||trick){
    host.setPointerCapture?.(e.pointerId);
@@ -774,6 +879,10 @@ function mount(host,theme,holdIntro=false){
   track(e)
  },{passive:true});
  listen(host,'pointermove',track,{passive:true});
+ if(window.addEventListener){
+  listen(window,'resize',invalidateInputBox,{passive:true});
+  listen(window,'scroll',invalidateInputBox,{passive:true,capture:true});
+ }
  listen(host,'pointerup',e=>{
   if(!e.isPrimary)return;
   if(trick&&press)velocity*=Math.exp(-Math.max(0,e.timeStamp-press.lastTime-45)*.014);

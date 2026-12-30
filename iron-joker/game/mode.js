@@ -6,6 +6,10 @@ const TableFormat = (() => {
   let activeIntro;
   const extraReadingTime = 500;
   const introImages = new Map();
+  const introDecodes = new WeakMap();
+  const requestFrame = fn => window.TableFrames?.request ? window.TableFrames.request(fn) : requestAnimationFrame(fn);
+  const cancelFrame = id => window.TableFrames?.cancel ? window.TableFrames.cancel(id) : cancelAnimationFrame(id);
+
 
   // Begin fetching while the lobby or the previous set is still on screen.
   // Keep the actual image node so showing it never starts a second request.
@@ -20,6 +24,14 @@ const TableFormat = (() => {
         if (introImages.get(set) === image) introImages.delete(set);
       };
       image.src = "art/round-" + set + ".webp";
+      // Warm the original image during the preceding scene. Keep only the
+      // in-flight Promise. A discarded bitmap can be decoded again on demand.
+      if (typeof image.decode === "function") {
+        try {
+          const work = Promise.resolve(image.decode()).catch(()=>{}).finally(()=>introDecodes.delete(image));
+          introDecodes.set(image,work);
+        } catch { /* Use the load/validity checks at presentation time. */ }
+      }
     }
     return introImages.get(set);
   }
@@ -30,7 +42,7 @@ const TableFormat = (() => {
     // Safari can reject decode() on an otherwise valid image. Accept a
     // successful load as well, but never present a broken image.
     if (image.decode) {
-      try { await image.decode(); } catch { /* Check the actual load below. */ }
+      try { await (introDecodes.get(image) || image.decode()); } catch { /* Check the actual load below. */ }
     }
     if (!image.complete) {
       await new Promise(resolve => {
@@ -115,14 +127,15 @@ const TableFormat = (() => {
       }));
       TableMotion.animateArtwork(element,keys,{duration},signal);
     }
-    fade(cover.querySelector(".intro-light"),[[0,0],[.20,1],[.76,1],[1,0]]);
-    fade(cover.querySelector(".intro-panel"),[[0,0],[.12,0],[.29,1],[.72,1],[.91,0],[1,0]]);
     const artwork = cover.querySelector(".intro-art");
     const theme = getComputedStyle(artwork);
-    TableMotion.animateArtwork(artwork,[
+    const positions = [
       {transform:theme.getPropertyValue("--art-start").trim()},
       {transform:theme.getPropertyValue("--art-end").trim()}
-    ],{duration,easing:"cubic-bezier(0,0,.58,1)"},signal);
+    ];
+    fade(cover.querySelector(".intro-light"),[[0,0],[.20,1],[.76,1],[1,0]]);
+    fade(cover.querySelector(".intro-panel"),[[0,0],[.12,0],[.29,1],[.72,1],[.91,0],[1,0]]);
+    TableMotion.animateArtwork(artwork, positions, {duration,easing:"cubic-bezier(0,0,.58,1)"},signal);
     for (const card of document.querySelectorAll(".lottery-pile .lottery-card")) {
       fade(card,[[0,1],[.07,1],[.34,0],[1,0]]);
     }
@@ -142,12 +155,13 @@ const TableFormat = (() => {
     $("set-announcement").textContent = opening + "Пулька " + set + ". " + title + ". " + rulesFor(set, view);
     const base = TableMotion.gameDuration(1450);
     activeIntro = new Promise(resolve => {
-      let priorFocus, timer, sceneTimer;
+      let priorFocus, timer, sceneTimer, frame, closed = false;
       const motion = new AbortController();
       function revealTable() {
         clearTimeout(sceneTimer);
-        prepareTable?.();
+        const prepare = prepareTable;
         prepareTable = null;
+        prepare?.();
       }
       function motionChanged() {
         if (TableMotionPrefs.reduced()) {
@@ -156,8 +170,11 @@ const TableFormat = (() => {
         }
       }
       function finish(restoreFocus) {
+        if (closed) return;
+        closed = true;
         clearTimeout(timer);
         clearTimeout(sceneTimer);
+        if (frame != null) cancelFrame(frame);
         const hadFocus = document.activeElement === cover;
         cover.onclick = null;
         cover.hidden = true;
@@ -165,38 +182,49 @@ const TableFormat = (() => {
         motion.abort();
         stopIntro = null;
         activeIntro = null;
-        if (restoreFocus && hadFocus) {
-          const target = priorFocus?.getClientRects().length && priorFocus !== document.body ? priorFocus : $("set-help");
-          target.focus({preventScroll:true});
-        }
         resolve();
+        if (restoreFocus && hadFocus) {
+          try {
+            const target = priorFocus !== document.body && priorFocus?.getClientRects().length ? priorFocus : $("set-help");
+            target.focus({preventScroll:true});
+          } catch { /* The focus target was detached during navigation. */ }
+        }
       }
       stopIntro = () => finish(false);
       function skip() {
-        revealTable();
-        if (TableMotionPrefs.reduced()) { finish(true); return; }
+        if (closed) return;
         cover.onclick = null;
         clearTimeout(timer);
-        TableMotion.animateArtwork(cover,[{opacity:1},{opacity:0}],{duration:150,easing:"cubic-bezier(0,0,.58,1)"},motion.signal);
         timer = setTimeout(() => finish(true), 150);
+        try {
+          revealTable();
+          if (TableMotionPrefs.reduced()) { finish(true); return; }
+          TableMotion.animateArtwork(cover,[{opacity:1},{opacity:0}],{duration:150,easing:"cubic-bezier(0,0,.58,1)"},motion.signal);
+        } catch { finish(true); }
       }
       function show(image) {
         // A cancelled or timed-out request must not replace a later cover.
         if (motion.signal.aborted || priorFocus) return;
+        if (frame != null) cancelFrame(frame);
+        frame = null;
         clearTimeout(timer);
+        // A broken compositor or focus operation must not block this turn.
+        timer = setTimeout(() => finish(true), base + extraReadingTime);
         priorFocus = document.activeElement || document.body;
         const art = cover.querySelector(".intro-art");
         art.textContent = "";
         if (image) art.append(image);
         cover.hidden = false;
-        if (!document.querySelector("dialog[open]")) cover.focus({preventScroll:true});
         cover.onclick = skip;
         window.addEventListener("tablemotionchange",motionChanged);
         const reduced = TableMotionPrefs.reduced();
-        if (!reduced) animateIntro(cover,base,motion.signal);
         // Change the underlying table only once the old layout is in shadow.
         sceneTimer = setTimeout(revealTable, reduced ? 0 : base * .36);
-        timer = setTimeout(() => finish(true), base + extraReadingTime);
+        try {
+          if (!document.querySelector("dialog[open]")) cover.focus({preventScroll:true});
+        } catch { /* WebView may have relinquished focus. */ }
+        try { if (!reduced) animateIntro(cover,base,motion.signal); }
+        catch { /* Leave the full static title readable until the exit timer. */ }
         // Avoid retaining five decoded scenes on small phones. A cancelled
         // scene must not evict a replacement while it is being prepared.
         for (const n of introImages.keys()) {
@@ -205,8 +233,13 @@ const TableFormat = (() => {
         if (set < 5) prepareIntro(set + 1);
       }
       // A stalled connection gets the engraved fallback for the full duration.
-      timer = setTimeout(() => show(null), 1500);
-      decodedIntro(set).then(show);
+      let decoded = null;
+      timer = setTimeout(() => show(decoded), 1500);
+      decodedIntro(set).then(image => {
+        if (closed || priorFocus) return;
+        decoded = image;
+        frame = requestFrame(() => { frame = null; show(image); });
+      }, () => show(null));
     });
   }
 

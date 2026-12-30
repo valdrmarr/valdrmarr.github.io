@@ -33,6 +33,20 @@ const handViews = new Map();
 const fanPositions = new WeakMap();
 let dealFan = null;
 
+// Keep input, layout reads and the visual clock on the common browser frame.
+// These callbacks have no authority over game deadlines or network polling.
+function requestTableFrame(fn) {
+  return window.TableFrames?.request ? window.TableFrames.request(fn) : requestAnimationFrame(fn);
+}
+function measureTableFrame(fn) {
+  return window.TableFrames?.measure ? window.TableFrames.measure(fn) : requestTableFrame(fn);
+}
+function cancelTableFrame(id) {
+  if (id == null) return;
+  if (window.TableFrames?.cancel) window.TableFrames.cancel(id);
+  else cancelAnimationFrame(id);
+}
+
 // Reusing the same node is important while a card is held or a label
 // is animating. Do not invalidate the table for unchanged text/attributes.
 function setText(node, value) {
@@ -183,6 +197,7 @@ const portraitTiles = ["Малхаз", "Вазген", "Доменти", "Кок
   "Вало", "Эбу", "Бубу", "Хох", "Чико"];
 function showRoster(view) {
   previousScores = null;
+  previousHeader = null;
   TableFormat.showPlayers(view);
   paintPresence(view.online ? online?.room : null);
   seatViews.forEach(({profile}, seat) => {
@@ -195,23 +210,26 @@ function showRoster(view) {
     if (tile >= 0) {
       portrait.style.setProperty("--portrait-x", -25 * (tile % 4) + "%");
       portrait.style.setProperty("--portrait-y", -25 * Math.floor(tile / 4) + "%");
-      portrait.src = "art/bot-portraits.webp";
+      setAttr(portrait,"src","art/bot-portraits.webp");
     } else {
-      portrait.src = human ? TableAvatars.url(player.avatar) : originalPortraits.get(player.name) || "art/seat-0.webp";
+      setAttr(portrait,"src",human ? TableAvatars.url(player.avatar) : originalPortraits.get(player.name) || "art/seat-0.webp");
     }
   });
 }
 function paintPresence(room) {
   // The DOM position changes with the deal. The player index is always
   // relative to this client, and the room roster is in absolute seat order.
-  seatViews.forEach(({seat,offline}, i) => {
+  seatViews.forEach((target, i) => {
     const absent = room?.seats[(room.seat + i) % 4]?.online === false;
-    seat.classList.toggle("is-offline",absent);
-    setHidden(offline,!absent);
+    if (target.absent === absent) return;
+    target.absent = absent;
+    target.seat.classList.toggle("is-offline",absent);
+    setHidden(target.offline,!absent);
   });
 }
 function enterGame() {
   dealFan = null;
+  handOrder = null;
   if (!state.online) botTurns.prepare();
   previousHand = null;
   window.TableReactions?.reset();
@@ -224,11 +242,14 @@ function enterGame() {
   document.body.dataset.screen = "game";
   $("setup").hidden = true;
   $("game").hidden = false;
+  TableMotion.prepareSurface?.();
   if (!state.online) window.TableReactions?.solo(state);
   $("restart").hidden = false;
   $("penalty-note").textContent = TableOptions.penaltyNote(state.penalty) + " Колода «" + TableOptions.name(state.deckId) + "».";
 }
 function lobby() {
+  TableMotion.discardReserve?.();
+  resetHandMetrics();
   botTurns.close();
   $("solo-save-warning")?.remove();
   window.TableReactions?.reset();
@@ -276,11 +297,12 @@ function start() {
   runTimeline();
 }
 function menu() {
-  $("actions").replaceChildren();
-  $("dock-actions").replaceChildren();
-  $("decision").hidden = true;
-  delete $("decision").dataset.panel;
-  delete $("actions").dataset.call;
+  const actions = $("actions"), dock = $("dock-actions"), decision = $("decision");
+  if (actions.firstChild) actions.replaceChildren();
+  if (dock.firstChild) dock.replaceChildren();
+  setHidden(decision,true);
+  if (decision.dataset.panel !== undefined) delete decision.dataset.panel;
+  if (actions.dataset.call !== undefined) delete actions.dataset.call;
 }
 function choice(title, hint = "") {
   $("decision-title").textContent = title;
@@ -293,7 +315,8 @@ function scheduleAdvance() {
   if (online) {
     if (online.room.server || !online.room.host || !onlineReady()) return;
   } else if (document.hidden || document.querySelector("dialog[open]")) return;
-  const delay = {lottery:TableMotion.lotteryPause, reveal:TableMotion.revealPause(state), trick:490}[state.phase];
+  const delay = state.phase === "lottery" ? TableMotion.lotteryPause
+    : state.phase === "reveal" ? TableMotion.revealPause(state) : state.phase === "trick" ? 490 : 0;
   if (delay) advanceTimer = window.setTimeout(advance, TableMotion.gameDuration(delay));
 }
 function advance() {
@@ -413,7 +436,7 @@ const botTurns = (() => {
   function prepare() {
     if (worker || state.difficulty === "novice" || typeof Worker !== "function") return;
     try {
-      const current = new Worker(new URL("bot-turn.js?v=0.7.3", script));
+      const current = new Worker(new URL("bot-turn.js?v=0.7.20", script));
       worker = current;
       current.onmessage = ({data}) => {
         if (worker !== current) return;
@@ -505,6 +528,7 @@ async function animateTable(frames, collectSeat, submission = null, release = nu
       } else say("Начинается пулька", sets[opening.set - 1]);
       TableFormat.introduce(opening, () => {
         paint({...opening, players:opening.players.map(player => ({...player, hand:[]}))});
+        if (turn===generation && opening.set>=4) prepareDealPrints(frames,turn);
       });
     }
     if (TableFormat.activeIntro) {
@@ -539,7 +563,7 @@ async function animateTable(frames, collectSeat, submission = null, release = nu
         else say(phases[event.type], event.type === "play" || event.type === "bid" ? event.state.players[event.seat].name : "");
       }
     };
-    await TableMotion.run(frames.map(visibleFrame), paintFrame, {collectSeat, holdOpenTrump:guest, release});
+    await TableMotion.run(frames.map(visibleFrame), paintFrame, {collectSeat, holdOpenTrump:guest, release, stageLottery});
     if (localTurn) {
       const result = await localTurn;
       if (turn !== generation) return;
@@ -624,6 +648,44 @@ function choose(card, release = null) {
 // The guest receives fresh projections on every play. Keep the actual button
 // under the finger across those paints, never a command to play on a later turn.
 let cardGesture;
+// Read the table once after layout, never on every pointer or touch event.
+// A held card keeps its original hit area until the gesture ends.
+let handMetrics = null, metricsFrame = null, handObserver = null;
+function measureHand(card) {
+  const height = card.getBoundingClientRect().height;
+  return {table:$("seats").getBoundingClientRect(), handTop:$("hand").getBoundingClientRect().top,
+    lift:Math.max(12, Math.min(24, height * .20))};
+}
+function resetHandMetrics() {
+  cancelTableFrame(metricsFrame);
+  handObserver?.disconnect();
+  metricsFrame = handObserver = handMetrics = null;
+}
+function cacheHandMetrics() {
+  const card = $("hand").firstElementChild;
+  if (!card || $("game").hidden) return;
+  const bounds = measureHand(card);
+  if (bounds.table.right > bounds.table.left) handMetrics = bounds;
+}
+function refreshHandMetrics() {
+  if (metricsFrame != null || $("game").hidden) return;
+  metricsFrame = measureTableFrame(() => {
+    metricsFrame = null;
+    cacheHandMetrics();
+  });
+}
+function watchHandMetrics() {
+  if (!handObserver && typeof ResizeObserver === "function") {
+    handObserver = new ResizeObserver(cacheHandMetrics);
+    handObserver.observe($("hand"));
+    handObserver.observe($("seats"));
+  }
+  // Observing a rendered element schedules its initial measurement. Early
+  // pointerdown still measures on demand before that notification arrives.
+  if (!handObserver) refreshHandMetrics();
+}
+window.addEventListener("resize", refreshHandMetrics, {passive:true});
+window.addEventListener("scroll", refreshHandMetrics, {passive:true});
 function turnHasReachedFelt() {
   if (!playingFrames) return true;
   // The engine can already be three bot moves ahead of the visible table.
@@ -646,23 +708,78 @@ function canDropCard(card) {
 function bindCard(node, card) {
   let drag = null;
   let returning, suppressClick = false;
+  // Only an actively held card owns these two paused tracks. Their clocks
+  // express signed pixel offsets. The authored lift, tilt and shadows remain
+  // on the card, so neither a snapshot nor a lower-resolution copy is needed.
+  const axisLimit = 8192;
+  function disposeAxes() {
+    for (const a of drag.axes || []) {
+      try { a.cancel(); } catch { /* detached view */ }
+    }
+    drag.axes = null;
+  }
+  function prepareAxes() {
+    if (!window.CSS?.supports?.("animation-composition","add") ||
+        typeof node.animate !== "function" || !TableMotion.canSeek?.() ||
+        node.style.getPropertyPriority("transform")==="important") return;
+    drag.axes = [];
+    try {
+      for (const axis of ["X","Y"]) {
+        const keys = [-axisLimit,axisLimit].map(n=>({transform:"translate"+axis+"("+n+"px)"}));
+        const animation = node.animate(keys,{fill:"both",duration:axisLimit*2,composite:"add",easing:"linear"});
+        drag.axes.push(animation);
+        if (animation.effect?.composite !== "add") return disposeAxes();
+        animation.pause();
+        animation.currentTime = axisLimit;
+      }
+    } catch { disposeAxes(); }
+  }
+  function dragPose() {
+    return "translate3d(" + drag.drawnX + "px," + drag.drawnY + "px,0) " + drag.transform;
+  }
+  // A still finger can inspect an overlapping card without playing it.
+  // The gesture never changes its target, even if another card slides under it.
+  function armInspection() {
+    const press = drag;
+    if (press.waiting || press.moved || press.inspectAt != null || playingFrames ||
+        state.turn !== 0 || state.players[0].hand.length < 7 ||
+        !window.matchMedia?.("(orientation: portrait) and (max-width: 400px)").matches) return;
+    press.revision = online?.room.gameRevision;
+    press.inspectAt = performance.now() + 220;
+    press.holdTimer = setTimeout(() => {
+      if (drag !== press || press.moved) return;
+      if (!node.isConnected || !press.sameHand(state) || !canDropCard(card) ||
+          press.revision !== online?.room.gameRevision) { cancel(); return; }
+      press.inspecting = true;
+      node.classList.add("dragging", "inspecting");
+    }, 220);
+  }
   node.onclick = event => {
-    if (node.classList.contains("available") && (!suppressClick || event.detail === 0)) choose(card);
+    if (node.classList.contains("available") && !drag?.inspecting &&
+        (!suppressClick || (event.detail === 0 && event.pointerType !== "touch"))) choose(card);
   };
   function reset(cancelled) {
     if (!drag) return;
-    if (drag.frame != null) cancelAnimationFrame(drag.frame);
+    clearTimeout(drag.holdTimer);
+    cancelTableFrame(drag.frame);
+    const pose = drag.axes ? dragPose() : node.style.transform;
+    disposeAxes();
     suppressClick = cancelled || drag.moved || drag.waiting;
     if (cancelled && drag.moved && node.isConnected && !TableMotionPrefs.reduced() && typeof node.animate === "function") {
-      returning = node.animate([{transform:node.style.transform},{transform:drag.transform || "none"}],
-        {duration:170,easing:"ease-out"});
+      try {
+        returning = node.animate([{transform:pose},{transform:drag.transform || "none"}],
+          {duration:170,easing:"ease-out"});
+      } catch { returning = null; } // Cleanup also runs on partial Web Animations implementations.
     }
+    const {moved,waiting,aiming,inspecting} = drag;
     drag = null;
     cardGesture = null;
-    node.classList.remove("dragging");
-    node.style.removeProperty("transform");
-    node.disabled = !node.classList.contains("available") && !node.classList.contains("preparable");
-    $("game").classList.remove("aiming");
+    if (moved || waiting || inspecting) node.classList.remove("dragging");
+    if (inspecting) node.classList.remove("inspecting");
+    if (moved) node.style.removeProperty("transform");
+    const disabled = !node.classList.contains("available") && !node.classList.contains("preparable");
+    if (node.disabled !== disabled) node.disabled = disabled;
+    if (aiming) $("game").classList.remove("aiming");
     window.removeEventListener("pointermove", movePointer, true);
     window.removeEventListener("pointerup", endPointer, true);
     window.removeEventListener("pointercancel", cancelPointer, true);
@@ -687,13 +804,12 @@ function bindCard(node, card) {
       return hand.length === ids.size && hand.every(c => ids.has(c.id));
     }
     if (!sameHand(state) || pendingJoker || (online && !onlineReady()) || document.querySelector("dialog[open]")) return false;
-    const height = node.getBoundingClientRect().height;
     cardGesture = drag = {id, touch, node, cancel, sameHand, aim,
       x:point.clientX, y:point.clientY, moved:false, waiting:!node.classList.contains("available"),
       transform:"translateY(" + node.style.getPropertyValue("--drop") + ")",
-      table:$("seats").getBoundingClientRect(), handTop:$("hand").getBoundingClientRect().top,
-      lift:Math.max(12, Math.min(24, height * .20))};
+      bounds:handMetrics};
     if (drag.waiting) node.classList.add("dragging");
+    else if (touch || point.pointerType === "touch") armInspection();
     window.addEventListener("blur", cancel);
     window.addEventListener("orientationchange", cancel);
     document.addEventListener("visibilitychange", cancel);
@@ -704,28 +820,49 @@ function bindCard(node, card) {
   // After taking it clear of the fan, crossing back into the fan cancels it
   // regardless of where on the original card the finger started.
   function onTable({clientX:x, clientY:y}) {
-    const {left, right, top} = drag.table;
-    if (y < drag.handTop) drag.clearedHand = true;
+    if (!drag.bounds) drag.bounds = handMetrics;
+    if (!drag.bounds) return false;
+    const {table:{left,right,top}, handTop,lift} = drag.bounds;
+    if (drag.inspecting && y > drag.y - 24) return false;
+    if (y < handTop) drag.clearedHand = true;
     if (x < left || x > right || y < top || y > drag.y - 8) return false;
-    return drag.clearedHand ? y < drag.handTop : y <= drag.y - drag.lift;
+    return drag.clearedHand ? y < handTop : y <= drag.y - lift;
   }
   function aim() {
-    $("game").classList.toggle("aiming", !!drag?.overTable && canDropCard(card));
+    if (!drag) return;
+    const aiming = !!drag.overTable && canDropCard(card);
+    if (aiming === drag.aiming) return;
+    drag.aiming = aiming;
+    $("game").classList.toggle("aiming", aiming);
   }
   function drawDrag() {
+    if (!drag) return;
     drag.frame = null;
     if (drag.dx === drag.drawnX && drag.dy === drag.drawnY) return;
     drag.drawnX = drag.dx;
     drag.drawnY = drag.dy;
-    node.style.setProperty("transform", "translate3d(" + drag.dx + "px," + drag.dy + "px,0) " + drag.transform, "important");
+    if (drag.axes) {
+      if (Math.abs(drag.dx) < axisLimit && Math.abs(drag.dy) < axisLimit) {
+        try {
+          drag.axes[0].currentTime = axisLimit + drag.dx;
+          drag.axes[1].currentTime = axisLimit + drag.dy;
+          return;
+        } catch { /* Keep the exact position via the inline style below. */ }
+      }
+      disposeAxes();
+    }
+    node.style.setProperty("transform", dragPose(), "important");
   }
   function move(point, final = false) {
     const dx = point.clientX - drag.x, dy = point.clientY - drag.y;
+    if (!final && dx === drag.dx && dy === drag.dy) return;
     const first = !drag.moved;
     if (first) {
-      if (dx*dx + dy*dy < 64) return;
+      if (dx*dx + dy*dy < (drag.inspecting ? 144 : 64)) return;
+      clearTimeout(drag.holdTimer);
       drag.moved = true;
       if (!drag.waiting) node.classList.add("dragging");
+      prepareAxes();
     }
     // Track every crossing back into the fan even on high-rate touchscreens.
     // Recheck legality on a crossing, a table repaint, and always on release.
@@ -736,15 +873,32 @@ function bindCard(node, card) {
     }
     drag.dx = dx;
     drag.dy = dy;
-    if (first || final) {
-      if (drag.frame != null) cancelAnimationFrame(drag.frame);
-      drawDrag();
-    } else if (drag.frame == null) drag.frame = requestAnimationFrame(drawDrag);
+    // On release the flight consumes the difference from the last drawn
+    // transform. Avoid forcing a synchronous layout just before releasePose.
+    if (first) drawDrag();
+    else if (!final && drag.frame == null) drag.frame = requestTableFrame(drawDrag);
   }
   function finish(point, event) {
+    // Do not turn an overdue hold into a tap while the main thread is busy.
+    if (drag.inspectAt != null && (drag.revision !== online?.room.gameRevision ||
+        (!drag.moved && !drag.inspecting && performance.now() >= drag.inspectAt))) {
+      if (event.cancelable) event.preventDefault();
+      cancel();
+      return;
+    }
+    // The first drop after a page restore may precede the first layout callback.
+    if (!drag.bounds && !handMetrics && (drag.moved ||
+        (point.clientX-drag.x)**2 + (point.clientY-drag.y)**2 >= 64)) {
+      try { drag.bounds = measureHand(node); }
+      catch { cancel(); return; }
+    }
     move(point,true);
     // Let ordinary taps (including the early Joker menu) use the native click.
-    if (!drag.moved && !drag.waiting) { reset(false); return; }
+    if (!drag.moved && !drag.waiting) {
+      if (drag.inspecting && event.cancelable) event.preventDefault();
+      reset(!!drag.inspecting);
+      return;
+    }
     if (event.cancelable) event.preventDefault();
     if (!node.isConnected || (drag.moved && !drag.overTable) || !drag.sameHand(state) || !canDropCard(card)) {
       cancel();
@@ -752,8 +906,14 @@ function bindCard(node, card) {
     }
     // Measure the card itself, including the off-centre grip and CSS lift,
     // before cancelling any preceding flight or clearing the drag transform.
-    const release = drag.moved && card.suit !== -1 ? TableMotion.releasePose(node) : null;
-    reset(false);
+    let release = null;
+    try {
+      if (drag.moved && card.suit !== -1) {
+        release = TableMotion.releasePose(node,drag.dx-drag.drawnX,drag.dy-drag.drawnY);
+      }
+    } catch {
+      // An unavailable pose must never lock a legal move or submit it twice.
+    } finally { reset(false); }
     if (playingFrames) stopTableAnimations(false, false, state);
     choose(card, release);
   }
@@ -769,7 +929,9 @@ function bindCard(node, card) {
   node.onpointerdown = event => {
     if (!event.isPrimary || event.button !== 0 || node.disabled) return;
     if (!begin(event.pointerId, event, false)) return;
-    if (event.pointerType !== "touch" && node.setPointerCapture && event.isTrusted) node.setPointerCapture(event.pointerId);
+    if (event.pointerType !== "touch" && node.setPointerCapture && event.isTrusted) {
+      try { node.setPointerCapture(event.pointerId); } catch {} // Window listeners still own the gesture.
+    }
     window.addEventListener("pointermove", movePointer, true);
     window.addEventListener("pointerup", endPointer, true);
     window.addEventListener("pointercancel", cancelPointer, true);
@@ -781,6 +943,15 @@ function bindCard(node, card) {
     if (node.disabled) return;
     const touch = event.changedTouches[0];
     // Browsers producing both event streams start with pointerdown.
+    if (drag && !drag.touch) {
+      drag.touch = true;
+      drag.id = touch.identifier;
+      armInspection();
+      window.removeEventListener("pointermove", movePointer, true);
+      window.removeEventListener("pointerup", endPointer, true);
+      window.removeEventListener("pointercancel", cancelPointer, true);
+      return;
+    }
     begin(touch.identifier, touch, true);
   }, {passive:true});
   function contact(event) {
@@ -848,7 +1019,7 @@ function jokerChoices() {
 function prompts() {
   menu();
   const actions = $("actions");
-  actions.dataset.kind = state.phase;
+  if (actions.dataset.kind !== state.phase) actions.dataset.kind = state.phase;
   const dock = $("dock-actions");
   const canAdvance = !online || (!online.room.server && online.room.host);
   if (online && !onlineReady()) {
@@ -995,7 +1166,7 @@ function setupSeats() {
     const hiddenHand = make("div","back-fan");
     if (i !== 0) hiddenHand.setAttribute("data-hand-source","");
     hiddenHand.setAttribute("aria-hidden","true");
-    for (let j = 0; j < 5; j++) hiddenHand.append(TableCards.back());
+    if (i !== 0) for (let j = 0; j < 5; j++) hiddenHand.append(TableCards.back());
     if (i !== 0) profile.append(hiddenHand);
     const slot = make("div","slot");
     const bubble = make("span","bubble");
@@ -1029,6 +1200,38 @@ function showSweep(slot, cards) {
   if (slot.childElementCount === 2 && cards.every((c,i) => slot.children[i].dataset.cardId === c.id)) return;
   slot.replaceChildren(...cards.map(card => face(card)));
 }
+// A complete opening is already known locally. Lay out its printed cards
+// once in the same slots used by live paints. The motion timeline keeps
+// future faces invisible. An interrupted opening discards its unused tail.
+const pendingDraws = new WeakSet();
+function stageLottery(events) {
+  const table=$("lottery-table");
+  const piles=events.map(({seat})=>seat==null ? table : seatViews[seat]?.slot);
+  if (piles.some(slot=>!slot || slot.childElementCount || !slot.classList.contains("lottery-pile"))) return;
+  const nodes=[];
+  function discard() {
+    for (const node of nodes) if (pendingDraws.delete(node)) node.remove();
+  }
+  try {
+    for (const [i,event] of events.entries()) {
+      const slot=piles[i];
+      const position=event.seat==null ? 0 : Number(seatViews[event.seat].seat.dataset.seat);
+      const node=lotteryPrint(event.card,i,slot.childElementCount,position);
+      nodes.push(node);
+      pendingDraws.add(node);
+      slot.append(node);
+    }
+    return {nodes,discard,commit(i){pendingDraws.delete(nodes[i]);}};
+  } catch { discard(); }
+}
+function lotteryPrint(card,order,depth,tablePosition) {
+  const dealt=face(card);
+  dealt.classList.add("lottery-card");
+  dealt.style.zIndex=String(order+1);
+  dealt.style.setProperty("--pile-depth",depth);
+  dealt.style.setProperty("--pile-angle",TableMotion.landingAngle(card,tablePosition)+"deg");
+  return dealt;
+}
 function showLotteryPile(slot, draws, player, tablePosition) {
   let depth = 0;
   draws.forEach(({seat, card}, order) => {
@@ -1036,17 +1239,13 @@ function showLotteryPile(slot, draws, player, tablePosition) {
     const previous = slot.children[depth];
     if (previous?.dataset.cardId !== card.id || previous.style.zIndex !== String(order + 1) ||
         !previous.classList.contains("lottery-card")) {
-      const dealt = face(card);
-      dealt.classList.add("lottery-card");
-      dealt.style.zIndex = String(order + 1);
-      dealt.style.setProperty("--pile-depth", depth);
-      dealt.style.setProperty("--pile-angle", TableMotion.landingAngle(card, tablePosition) + "deg");
+      const dealt = lotteryPrint(card,order,depth,tablePosition);
       if (previous) previous.replaceWith(dealt);
       else slot.append(dealt);
     }
     depth++;
   });
-  while (slot.childElementCount > depth) slot.lastElementChild.remove();
+  while (slot.childElementCount > depth && !pendingDraws.has(slot.lastElementChild)) slot.lastElementChild.remove();
 }
 function paintOrders(view) {
   const completed = view.history.filter(deal => deal.set === view.set);
@@ -1112,6 +1311,14 @@ function seatOrderStats(stat, bid, won, eventType) {
 }
 function paintSeats(view, event) {
   const lottery = view.phase === "lottery";
+  // A lottery draw normally changes one pile. A seat can also become the
+  // dealer on this draw. Include both the card identity and its global order
+  // so restoring an older snapshot or replacing a card updates the right pile.
+  const piles = lottery ? ["","","",""] : null;
+  if (lottery) for (let i=0; i<view.lottery.length; i++) {
+    const draw = view.lottery[i];
+    if (draw.seat != null) piles[draw.seat] += i + ":" + draw.card.id + ",";
+  }
   const tablePile = $("lottery-table");
   if (lottery || tablePile.childElementCount) showLotteryPile(tablePile, lottery ? view.lottery : [], null, 0);
   const resolved = view.phase === "trick" || view.phase === "round" || view.phase === "end";
@@ -1131,9 +1338,9 @@ function paintSeats(view, event) {
     // A bot move ordinarily changes just the old and new turn owners.
     // Deal counters are also written by the flight timeline. Reconcile them
     // unconditionally on the first update after a deal or an interrupted one.
-    const shown = lottery || view.sweep || event?.type === "deal" ? null :
+    const shown = view.sweep || event?.type === "deal" ? null :
       [tablePosition,view.phase,view.dealer === i,active,winner,count,p.bid,p.won,
-        position,entry?.card.id,entry?.mode,entry?.suit,view.trump,announcing ? event.bid : ""].join("/");
+        position,entry?.card.id,entry?.mode,entry?.suit,view.trump,announcing ? event.bid : "",piles?.[i]].join("/");
     if (shown !== null && target.shown === shown) return;
     target.shown = shown;
     if (seat.dataset.seat !== String(tablePosition)) seat.dataset.seat = tablePosition;
@@ -1145,21 +1352,34 @@ function paintSeats(view, event) {
     stat.toggleAttribute("data-deal-count",p.bid === null && !lottery);
     if (lottery || p.bid === null) {
       stat.classList.toggle("order-stats",false);
-      setText(stat,lottery ? (view.dealer === i ? "Сдающий" : "За столом") : countText(count));
+      setText(stat,lottery ? (view.dealer === i ? "Сдающий" : "За столом") : countText(event?.dealCounts?.[i] ?? count));
     } else seatOrderStats(stat,p.bid,p.won,event?.seat === i ? event.type : null);
     setAttr(stat,"title",p.bid === null ? "" : "Взято " + p.won + " · заказано " + p.bid);
-    setHidden(hiddenHand,lottery || !count);
-    const fanCount = Math.min(5,count);
+    // The opponent fan is decorative, aria-hidden and absolutely positioned.
+    // Keep its five original backs laid out in the empty state of a new
+    // round. Only the parent needs to change when the first card is dealt.
+    const standby=i!==0 && !count && (view.phase==="dealing" || view.phase==="round");
+    if(standby!==!!target.standby){
+      target.standby=standby;
+      hiddenHand.style.opacity=standby?"0":"";
+      hiddenHand.style.pointerEvents=standby?"none":"";
+    }
+    setHidden(hiddenHand,!standby && (lottery || !count));
+    const fanCount = standby ? 5 : Math.min(5,count);
     if (seatViews[i].fanCount !== fanCount) {
       seatViews[i].fanCount = fanCount;
       for (let j=0; j<hiddenHand.children.length; j++) setHidden(hiddenHand.children[j],j >= fanCount);
     }
     const pair = view.sweep?.seat === i && view.phase === "trick";
     const under = !lottery && entry?.card.suit === -1 && entry.mode === "low";
-    if (entry) slot.style.setProperty("--landing-angle", TableMotion.landingAngle(entry.card, tablePosition) + "deg");
+    if (entry && (slot.firstElementChild?.dataset.cardId !== entry.card.id || target.landingPosition !== tablePosition)) {
+      slot.style.setProperty("--landing-angle", TableMotion.landingAngle(entry.card, tablePosition) + "deg");
+      target.landingPosition = tablePosition;
+    }
     // A card pushed underneath becomes the new bottom. Awarding the trick
     // highlights its winner without physically lifting their card through the pile.
-    slot.style.zIndex = lottery ? "auto" : pair ? "10" : String(under ? 4 - position : 5 + position);
+    const layer = lottery ? "auto" : pair ? "10" : String(under ? 4 - position : 5 + position);
+    if (slot.style.zIndex !== layer) slot.style.zIndex = layer;
     slot.classList.toggle("sweep-pair", pair);
     slot.classList.toggle("tucked", under);
     slot.classList.toggle("lottery-pile", lottery);
@@ -1230,35 +1450,81 @@ function cardsInDealOrder(view) {
   }
   return dealFan.ids.map(id => remaining.get(id)).filter(Boolean);
 }
-let previousHand, previousScores;
-function paintHand(view, visible = view) {
-  const cards = cardsInDealOrder(visible);
+let previousHand, previousScores, previousHeader, handOrder;
+// Only a completed, already received hand is eligible. Prepare disconnected
+// buttons while the set title is up. No card is attached or exposed here.
+const preparedButtons = new WeakMap();
+function prepareDealPrints(frames,turn) {
+  if (!window.requestIdleCallback || !window.cancelIdleCallback || TableMotionPrefs.reduced()) return;
+  const first=frames.findIndex(e=>e.type==="deal");
+  const packet=frames.slice(first,first+36);
+  if(first<0 || packet.length!==36 || packet.some(e=>e.type!=="deal" ||
+     e.state.round!==packet[0].state.round))return;
+  const own=packet[35].state.players[0].hand;
+  if(own.length!==9 || own.some(c=>!c?.id))return;
+  const edition=TableOptions.deckId;
+  let i=0;
+  function prepare(deadline){
+    if(turn!==generation || document.hidden || !TableFormat.activeIntro ||
+        TableMotionPrefs.reduced() || TableOptions.deckId!==edition)return;
+    const until=performance.now()+3;
+    while(i<own.length && deadline.timeRemaining()>2 && performance.now()<until){
+      const card=own[i++],node=face(card,true);
+      preparedButtons.set(card,{node,turn,edition:node.dataset.edition});
+    }
+    if(i<own.length)window.requestIdleCallback(prepare);
+  }
+  window.requestIdleCallback(prepare);
+}
+function fanCards(view) {
+  const hand = view.players[0].hand;
+  const partial = hand.length < view.count && view.phase !== "play" && view.phase !== "trick";
+  // Check values, not array identity. The local engine mutates a hand in
+  // place while online snapshots can replace every object on each update.
+  const last = handOrder;
+  if (last && last.round === view.round && last.trump === view.trump &&
+      last.count === view.count && last.partial === partial && last.ids.length === hand.length &&
+      hand.every((c,i) => c.id === last.ids[i])) return last;
+  const cards = cardsInDealOrder(view);
+  handOrder = {round:view.round, trump:view.trump, count:view.count, partial,
+    ids:hand.map(c=>c.id), cards, key:cards.map(c=>c.id).join(",")};
+  return handOrder;
+}
+function paintHand(view, visible = view, reportedCount) {
+  const {cards,key} = fanCards(visible);
   const hand = $("hand");
   if (cardGesture && (pendingJoker || !cardGesture.sameHand(view) || !cardGesture.sameHand(state))) cardGesture.cancel();
   const isPlay = view.phase === "play" && !playingFrames && view.turn === 0 && (!online || onlineReady());
   const mayHold = !isPlay && !pendingJoker && (!online || onlineReady()) && ["play","trick"].includes(view.phase);
-  const legal = isPlay ? new Set(JokerGame.legalCards(view).map(card => card.id)) : new Set();
-  if (!playingFrames && view.phase === "play" && (!online || onlineReady()) && JokerGame.slamSize(view)) {
-    for (const card of cards) legal.add(card.id);
-  }
+  const slam = !playingFrames && view.phase === "play" && (!online || onlineReady()) && !!JokerGame.slamSize(view);
+  const legal = isPlay ? new Set(JokerGame.legalCards(view).map(c=>c.id)) : slam ? new Set() : null;
+  if (slam) for (const card of cards) legal.add(card.id);
   // Opponents' cards, the room clock and presence updates do not rebuild
   // a stationary hand. An active gesture always uses the live legality check.
-  setText($("hand-count"),countText(cards.length));
-  const signature = cardGesture ? null : [cards.map(c => c.id).join(","),isPlay,mayHold,
-    pendingJoker?.id,[...legal].join(",")].join("/");
-  if (signature !== null && signature === previousHand) return;
+  setText($("hand-count"),countText(reportedCount ?? cards.length));
+  const signature = [key,isPlay,mayHold,pendingJoker?.id,legal && [...legal].join(",")].join("/");
+  if (signature === previousHand) {
+    cardGesture?.aim();
+    return;
+  }
   previousHand = signature;
   for (const [id,node] of handViews) {
     if (!cards.some(c => c.id === id)) { node.remove(); handViews.delete(id); }
   }
+  // Assemble a fresh deal off the live hand. Existing buttons stay in place
+  // during an in-progress deal, focus, a drag or a remote correction.
+  const group = cards.length > 1 && !hand.firstElementChild ? document.createDocumentFragment() : null;
   cards.forEach((card, i) => {
     let node = handViews.get(card.id);
     if (!node) {
-      node = face(card,true);
+      const print=preparedButtons.get(card);
+      node=print && print.turn===generation && print.edition===view.deckId ? print.node : face(card,true);
+      preparedButtons.delete(card);
       bindCard(node,card);
       handViews.set(card.id,node);
     }
-    if (hand.children[i] !== node) hand.insertBefore(node,hand.children[i] || null);
+    if (group) group.append(node);
+    else if (hand.children[i] !== node) hand.insertBefore(node,hand.children[i] || null);
     const pos = i - (cards.length - 1) / 2;
     if (fanPositions.get(node) !== pos) {
       fanPositions.set(node,pos);
@@ -1268,24 +1534,65 @@ function paintHand(view, visible = view) {
     // Native disabled buttons swallow touchstart on iOS. Only playable cards
     // are click/keyboard actions. A held card must still receive its release
     // even if an opponent's lead has since made it illegal.
-    const available = legal.has(card.id) && !pendingJoker;
+    const playable = !!legal?.has(card.id);
+    const available = playable && !pendingJoker;
     node.toggleAttribute("disabled",!available && !mayHold && cardGesture?.node !== node);
     setAttr(node,"tabindex",available ? "0" : "-1");
     setAttr(node,"aria-disabled", String(!available));
     node.classList.toggle("available", available);
     node.classList.toggle("preparable", mayHold && !available);
-    node.classList.toggle("illegal",isPlay && !legal.has(card.id));
+    node.classList.toggle("illegal",isPlay && !playable);
     node.classList.toggle("selected", pendingJoker?.id === card.id);
   });
-  hand.style.setProperty("--intervals", String(Math.max(1,cards.length - 1)));
+  if (group) hand.append(group);
+  const intervals = String(Math.max(1,cards.length - 1));
+  if (hand.style.getPropertyValue("--intervals") !== intervals) hand.style.setProperty("--intervals",intervals);
+  if (cards.length && (!handMetrics || isPlay || mayHold)) watchHandMetrics();
   cardGesture?.aim();
+}
+function paintHeader(view) {
+  const lottery = view.phase === "lottery";
+  const suitKnown = Number.isInteger(view.trump);
+  // The hand grows past three only after the second set's choice is final.
+  // In that second pass a null suit is an explicit no-trump declaration.
+  const beforeChoice = view.phase === "trump" || (view.phase === "dealing" &&
+    (view.set !== 2 || view.players.every(p => p.hand.length <= 3)));
+  const awaiting = !suitKnown && !view.indicator && view.set <= 3 && beforeChoice;
+  const openCard = view.phase === "reveal" ? view.indicator : null;
+  const empty = !lottery && !view.remaining.length;
+  const hasLast = !!view.lastTrick;
+  const last = previousHeader;
+  if (last && last.phase === view.phase && last.round === view.round && last.set === view.set &&
+      last.trump === view.trump && last.awaiting === awaiting && !openCard && !last.indicator &&
+      last.empty === empty && last.hasLast === hasLast) return;
+  previousHeader = {phase:view.phase,round:view.round,set:view.set,trump:view.trump,
+    awaiting,indicator:!!openCard,empty,hasLast};
+  setAttr($("game"),"data-phase",view.phase);
+  if (!last || last.round !== view.round || last.set !== view.set || (last.phase === "lottery") !== lottery) {
+    setText($("round"),lottery ? "Жеребьёвка" : sets[view.set - 1]);
+    setText($("set-number"),lottery ? "Начало партии" : "Пулька " + view.set + " / 5");
+    setText($("round-count"),lottery ? "Первый туз сдаёт" : "Сдача " + (view.round % 4 + 1) + " / 4");
+  }
+  const hud = $("trump-hud");
+  setHidden(hud,lottery);
+  setAttr(hud,"data-suit",suitKnown ? String(view.trump) : "");
+  const trumpName = suitKnown ? TableSuits.names[view.trump] : awaiting
+    ? (view.set === 2 ? "Выбор козыря" : "Ждём козырь") : "Без козыря";
+  if ($("trump-name").textContent !== trumpName) $("trump-name").textContent = trumpName;
+  const mark = suitKnown ? TableSuits.signs[view.trump] : "";
+  if ($("trump-mark").textContent !== mark) $("trump-mark").textContent = mark;
+  showCard($("indicator"),openCard);
+  setHidden($("indicator"),!openCard);
+  setHidden($("player-hand"),lottery);
+  if (!last || last.hasLast !== hasLast) $("last-open").toggleAttribute("disabled",!hasLast);
+  if (!last || last.empty !== empty) document.querySelector("[data-deck]").classList.toggle("empty",empty);
 }
 function paint(view, event) {
   displayedState = view;
-  // Team labels, premium markers and orders depend on the score, not
-  // on which of the four seats just put another card on the felt.
-  const scores = [view.phase,view.format,view.round,view.set,view.count,view.history.length,
-    ...view.players.flatMap(p => [p.bid,p.won,p.points])].join("/");
+  // Keep the score comparison independent of historical card frames.
+  const fields = [view.phase,view.format,view.round,view.set,view.count,view.history.length];
+  for (const p of view.players) fields.push(p.bid,p.won,p.points);
+  const scores = fields.join("/");
   const scoreChanged = scores !== previousScores;
   const totals = scoreChanged && event?.type === "score"
     ? (view.format === "pairs" ? [$("team-us-points"), $("team-them-points")] : [$("sheet-total")])
@@ -1296,47 +1603,48 @@ function paint(view, event) {
     TableFormat.paint(view);
   }
   window.DealLights?.paint(view);
-  const lottery = view.phase === "lottery";
-  setAttr($("game"),"data-phase",view.phase);
-  setText($("round"),lottery ? "Жеребьёвка" : sets[view.set - 1]);
-  setText($("set-number"),lottery ? "Начало партии" : "Пулька " + view.set + " / 5");
-  setText($("round-count"),lottery ? "Первый туз сдаёт" : "Сдача " + (view.round % 4 + 1) + " / 4");
-  const suitKnown = Number.isInteger(view.trump);
-  // The hand grows past three only after the second set's choice is final.
-  // In that second pass a null suit is an explicit no-trump declaration.
-  const beforeChoice = view.phase === "trump" || (view.phase === "dealing" &&
-    (view.set !== 2 || view.players.every(p => p.hand.length <= 3)));
-  const awaiting = !suitKnown && !view.indicator && view.set <= 3 && beforeChoice;
-  const hud = $("trump-hud");
-  setHidden(hud,lottery);
-  setAttr(hud,"data-suit",suitKnown ? String(view.trump) : "");
-  const trumpName = suitKnown ? TableSuits.names[view.trump] : awaiting
-    ? (view.set === 2 ? "Выбор козыря" : "Ждём козырь") : "Без козыря";
-  if ($("trump-name").textContent !== trumpName) $("trump-name").textContent = trumpName;
-  const mark = suitKnown ? TableSuits.signs[view.trump] : "";
-  if ($("trump-mark").textContent !== mark) $("trump-mark").textContent = mark;
-  const openCard = view.phase === "reveal" ? view.indicator : null;
-  showCard($("indicator"),openCard);
-  setHidden($("indicator"),!openCard);
-  setHidden($("player-hand"),lottery);
-  $("last-open").toggleAttribute("disabled",!view.lastTrick);
-  setText($("sheet-total"),String(view.players[0].points).replace("-", "−"));
-  totals?.forEach((node,i) => {
-    if (node.textContent !== priorTotals[i]) accentNumber(node);
-  });
-  setAttr($("sheet-open"),"aria-label", view.format === "pairs" ? "Открыть лист счёта пар и игроков" : "Лист счёта. У вас " + view.players[0].points + " очков");
-  document.querySelector("[data-deck]").classList.toggle("empty", !lottery && !view.remaining.length);
+  paintHeader(view);
   if (scoreChanged) {
+    setText($("sheet-total"),String(view.players[0].points).replace("-", "−"));
+    totals?.forEach((node,i) => {
+      if (node.textContent !== priorTotals[i]) accentNumber(node);
+    });
+    setAttr($("sheet-open"),"aria-label", view.format === "pairs" ? "Открыть лист счёта пар и игроков" : "Лист счёта. У вас " + view.players[0].points + " очков");
     paintOrders(view);
     if ($("sheet").open) scoreSheet();
   }
   const visible = onFelt(view);
   paintSeats(visible,event);
-  paintHand(view,visible);
+  if (!handPreview || view.phase!=="dealing" || visible.players[0].hand.length) paintHand(view,visible,event?.dealCounts?.[0]);
+  TableMotion.prepareDeck?.(view,prepareHand);
 }
+let handPreview=null;
+function prepareHand(upcoming,signal) {
+  const hand=$("hand");
+  if (handPreview || hand.childElementCount || signal.aborted || upcoming.players[0].hand.length!==9) return;
+  const previous=displayedState;
+  const opacity=hand.style.opacity, hidden=hand.getAttribute("aria-hidden");
+  function finish(){
+    if(handPreview!==finish)return;
+    signal.removeEventListener("abort",finish);
+    handPreview=null;
+    if(signal.aborted && previous)paintHand(previous);
+    hand.style.opacity=opacity;
+    if (hidden==null) hand.removeAttribute("aria-hidden");else hand.setAttribute("aria-hidden",hidden);
+  }
+  handPreview=finish;
+  hand.style.opacity="0";
+  hand.setAttribute("aria-hidden","true");
+  signal.addEventListener("abort",finish,{once:true});
+  paintHand(upcoming,upcoming,0);
+  return finish;
+}
+let clockFrame = null, shownClock = null;
 function hideTurnClock() {
   clearTimeout(clockTick);
-  $("turn-clock").hidden=true;
+  cancelTableFrame(clockFrame);
+  clockFrame = shownClock = null;
+  setHidden($("turn-clock"),true);
   if (timedSeat) {
     timedSeat.arc.setAttribute("stroke-dashoffset","0");
     delete timedSeat.seat.dataset.urgency;
@@ -1344,56 +1652,85 @@ function hideTurnClock() {
   }
 }
 function paintTurnClock() {
-  hideTurnClock();
   const nextDeal=state?.phase==="round" && online?.room.nextDealAt!=null;
   const clock=nextDeal ? {until:online.room.nextDealAt} : online?.room.turnClock;
-  if (!clock || online.status!=="ready" || playingFrames || $("game").hidden || online.room.paused) return;
-  if (!nextDeal && (clock.offline || online.room.seats[clock.seat]?.online === false)) return;
-  if (clock.until!=null && !clock.waiting) {
-    const node=$("turn-clock");
-    node.title=nextDeal ? "До начала следующей раздачи" : "Осталось до автоматического хода Новичка";
-    node.hidden=false;
-    // The room clock uses absolute seats. The view and the avatar array are
-    // already rotated to this viewer, even for the guest opposite the host.
-    if (!nextDeal && state.humanSeats.includes(state.turn) &&
-        clock.revision === online.room.gameRevision &&
-        clock.seat === (state.turn + online.room.seat) % 4) {
-      timedSeat = seatViews[state.turn];
+  if (!clock || online.status!=="ready" || playingFrames || $("game").hidden || online.room.paused ||
+      (!nextDeal && (clock.offline || online.room.seats[clock.seat]?.online === false))) {
+    hideTurnClock();
+    return;
+  }
+  if (clock.waiting || clock.until == null) {
+    hideTurnClock();
+    if (clock.waiting && onlineReady()) window.TableRooms?.presentTurn?.(online.room.gameRevision);
+    return;
+  }
+  // The room clock uses absolute seats. The view and the avatar array are
+  // already rotated to this viewer, even for the guest opposite the host.
+  const target = !nextDeal && state.humanSeats.includes(state.turn) &&
+    clock.revision === online.room.gameRevision &&
+    clock.seat === (state.turn + online.room.seat) % 4 ? seatViews[state.turn] : null;
+  const duration = clock.durationMs || window.TableRooms?.turnLength || 15000;
+  // Repainting, reconnecting or another player's early joker can change
+  // the revision without changing this decision. Warn the local player once.
+  const decision = target && state.turn === 0 && !online.room.spectator ?
+    [online.room.code, online.room.matchNumber, clock.seat, state.round, state.phase, state.roundTricks.length].join("/") : null;
+  const ready = onlineReady();
+  if (shownClock && shownClock.target === target &&
+      shownClock.duration === duration && shownClock.nextDeal === nextDeal &&
+      shownClock.decision === decision && shownClock.ready === ready) {
+    // A corrected deadline for this same decision is not a new turn.
+    // Recompute immediately without hiding the clock or resetting the arc.
+    if (shownClock.until !== clock.until) {
+      clearTimeout(clockTick);
+      cancelTableFrame(clockFrame);
+      shownClock.until = clock.until;
+      shownClock.tick();
     }
-    const duration = clock.durationMs || window.TableRooms?.turnLength || 15000;
-    // Repainting, reconnecting or another player's early joker can change
-    // the revision without changing this decision. Warn the local player once.
-    const decision = timedSeat && state.turn === 0 && !online.room.spectator ?
-      [online.room.code, online.room.matchNumber, clock.seat, state.round, state.phase, state.roundTricks.length].join("/") : null;
-    let lastSeconds;
-    function tick() {
-      const left = Math.max(0, clock.until - Date.now());
-      const remaining = nextDeal ? left : Math.min(duration, left);
-      const seconds = Math.ceil(remaining / 1000);
-      if (lastSeconds !== seconds) {
-        lastSeconds = seconds;
-        node.textContent = seconds + " с";
-        node.setAttribute("aria-label",node.title+" "+seconds+" с");
-        if (timedSeat) setAttr(timedSeat.seat,"data-urgency",seconds <= 3 ? "urgent" : seconds <= 5 ? "soon" : "calm");
-        if (seconds === 5 && decision && decision !== warnedDecision && onlineReady() &&
-            !document.hidden && navigator.onLine !== false) {
-          warnedDecision = decision;
-          TableFeedback.turnWarning();
-        }
+    return;
+  }
+  hideTurnClock();
+  const current = shownClock = {until:clock.until,target,duration,nextDeal,decision,ready,tick};
+  timedSeat = target;
+  const node=$("turn-clock");
+  node.title=nextDeal ? "До начала следующей раздачи" : "Осталось до автоматического хода Новичка";
+  node.hidden=false;
+  let lastSeconds, lastOffset;
+  function tick() {
+    if (current !== shownClock) return;
+    clockFrame = null;
+    const left = Math.max(0, current.until - Date.now());
+    const remaining = nextDeal ? left : Math.min(duration, left);
+    const seconds = Math.ceil(remaining / 1000);
+    if (lastSeconds !== seconds) {
+      lastSeconds = seconds;
+      node.textContent = seconds + " с";
+      node.setAttribute("aria-label",node.title+" "+seconds+" с");
+      if (timedSeat) setAttr(timedSeat.seat,"data-urgency",seconds <= 3 ? "urgent" : seconds <= 5 ? "soon" : "calm");
+      if (seconds === 5 && decision && decision !== warnedDecision && onlineReady() &&
+          !document.hidden && navigator.onLine !== false) {
+        warnedDecision = decision;
+        TableFeedback.turnWarning();
       }
-      if (timedSeat) {
-        const spent = Math.max(0, 1 - remaining / duration);
-        timedSeat.arc.setAttribute("stroke-dashoffset", String(Math.round(spent * 1000) / 10));
+    }
+    if (timedSeat) {
+      const spent = Math.max(0, 1 - remaining / duration);
+      const offset = Math.round(spent * 1000);
+      if (offset !== lastOffset) {
+        lastOffset = offset;
+        setAttr(timedSeat.arc,"stroke-dashoffset", String(offset / 10));
       }
-      if (remaining > 0) {
+    }
+    if (remaining > 0) {
+      if (timedSeat && !document.hidden && !TableMotionPrefs.reduced()) {
+        clockFrame = requestTableFrame(tick);
+      } else {
         const nextSecond = (remaining - 1) % 1000 + 1;
-        const interval = timedSeat && !document.hidden ? (TableMotionPrefs.reduced() ? 100 : 50) : 1000;
+        const interval = timedSeat && !document.hidden ? 100 : 1000;
         clockTick = setTimeout(tick, Math.min(interval, nextSecond));
       }
     }
-    tick();
   }
-  if (clock.waiting && onlineReady()) window.TableRooms?.presentTurn?.(online.room.gameRevision);
+  tick();
 }
 function present() {
   paint(state);
@@ -1735,7 +2072,7 @@ function bindTableSettings() {
   const summary = details.querySelector("summary");
   const panel = details.querySelector(".settings-reveal");
   const arrow = summary.querySelector("svg");
-  let frame = 0;
+  let frame = null;
   let progress;
   let opening;
 
@@ -1745,8 +2082,8 @@ function bindTableSettings() {
     arrow.style.transform = "rotate(" + value * 180 + "deg)";
   }
   function finish() {
-    cancelAnimationFrame(frame);
-    frame = 0;
+    cancelTableFrame(frame);
+    frame = null;
     details.open = opening;
     details.classList.remove("is-sliding");
     panel.style.removeProperty("grid-template-rows");
@@ -1756,11 +2093,11 @@ function bindTableSettings() {
   }
   summary.addEventListener("click", event => {
     if (event.defaultPrevented) return;
-    if (!frame && TableMotionPrefs.reduced()) return;
+    if (frame == null && TableMotionPrefs.reduced()) return;
     event.preventDefault();
-    const from = frame ? progress : Number(details.open);
-    opening = frame ? !opening : !details.open;
-    cancelAnimationFrame(frame);
+    const from = frame != null ? progress : Number(details.open);
+    opening = frame != null ? !opening : !details.open;
+    cancelTableFrame(frame);
     const to = Number(opening);
     if (from === to || TableMotionPrefs.reduced()) { finish(); return; }
     details.classList.add("is-sliding");
@@ -1773,13 +2110,13 @@ function bindTableSettings() {
     function tick(now) {
       const t = Math.max(0, Math.min(1, (now - start) / duration));
       draw(from + (to - from) * t * t * (3 - 2 * t));
-      if (t < 1) frame = requestAnimationFrame(tick);
+      if (t < 1) frame = requestTableFrame(tick);
       else finish();
     }
-    frame = requestAnimationFrame(tick);
+    frame = requestTableFrame(tick);
   });
-  window.addEventListener("tablemotionchange", () => { if (frame && TableMotionPrefs.reduced()) finish(); });
-  window.addEventListener("pagehide", () => { if (frame) finish(); });
+  window.addEventListener("tablemotionchange", () => { if (frame != null && TableMotionPrefs.reduced()) finish(); });
+  window.addEventListener("pagehide", () => { if (frame != null) finish(); });
   details.addEventListener("change", updateTableSettings);
 }
 bindTableSettings();
@@ -1797,6 +2134,8 @@ document.querySelectorAll("dialog").forEach(d => {
 document.addEventListener("visibilitychange",scheduleAdvance);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && botTurns.busy) botTurns.close();
+  if (document.hidden) hideTurnClock();
+  else refreshHandMetrics();
   if (!document.hidden && !online && state && !state.online && !$("game").hidden) botTurns.prepare();
   if (!document.hidden && online && !playingFrames) paintTurnClock();
 });
@@ -1814,12 +2153,13 @@ if (state) {
 bindDifficulty();
 lobby();
 if (typeof TableRooms !== "undefined") TableRooms.on(receiveOnline);
-window.addEventListener("pagehide", () => { botTurns.close(); stopTableAnimations(); });
+window.addEventListener("pagehide", () => { botTurns.close(); stopTableAnimations(); hideTurnClock(); resetHandMetrics(); });
 window.addEventListener("pageshow", event => {
   if (!event.persisted) return;
   // Returning from the browser cache should not send a live table to the
   // lobby. Restore rendering and let the room client refresh its snapshot.
   if (!$("game").hidden && state) {
+    watchHandMetrics();
     if (!online) {
       // A different tab may have finished or replaced the suspended game.
       try {

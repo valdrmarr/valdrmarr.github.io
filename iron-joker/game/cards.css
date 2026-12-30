@@ -86,7 +86,7 @@
 
 /* Raking light from the upper right. Cast the shadow from the actual
    neighbouring card, so a lifted or dragged card uncovers the one below. */
-#hand .card {
+#hand .card, .ij-warm-hand .card {
   border-color: #edeae2 #d6d1c5 #c1bbaf #ded9cf;
   box-shadow:
     0 1px 0 #a9a396,
@@ -94,7 +94,7 @@
     calc(-.055 * var(--hand-card)) 1px calc(.135 * var(--hand-card)) #1019284a,
     0 6px 9px -4px #04171294;
 }
-#hand .card::before {
+#hand .card::before, .ij-warm-hand .card::before {
   content: "";
   position: absolute;
   inset: 0;

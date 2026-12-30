@@ -23,8 +23,20 @@ const JokerGame = (() => {
   const randomSources = new WeakMap();
   const timelines = new WeakMap();
 
+  // The deck never changes a card's identity, suit or rank. Keep one immutable
+  // presentation copy, while every frame retains its own hand and deck order.
+  const visualCards = new WeakMap();
+  function visualCard(card) {
+    let copy = visualCards.get(card);
+    if (!copy) {
+      copy = Object.freeze({...card});
+      visualCards.set(card,copy);
+    }
+    return copy;
+  }
+
   function copyEntry(entry) {
-    return {...entry, card: {...entry.card}};
+    return {...entry, card: visualCard(entry.card)};
   }
 
   // Completed rows and tricks never change. Frames can share them without
@@ -40,16 +52,16 @@ const JokerGame = (() => {
   function frame(state, type, details = {}) {
     const snapshot = {
       ...state,
-      players: state.players.map(player => ({...player, hand: player.hand.map(card => ({...card}))})),
-      remaining: state.remaining.map(card => ({...card})),
-      indicator: state.indicator && {...state.indicator},
+      players: state.players.map(player => ({...player, hand: player.hand.map(visualCard)})),
+      remaining: state.remaining.map(visualCard),
+      indicator: state.indicator && visualCard(state.indicator),
       trick: state.trick.map(copyEntry),
       lottery: state.lottery.map(copyEntry),
       history: [...state.history],
       roundTricks: [...state.roundTricks]
     };
     const event = {type, ...details, state: snapshot};
-    if (details.card) event.card = {...details.card};
+    if (details.card) event.card = visualCard(details.card);
     timelines.get(state).push(event);
   }
 

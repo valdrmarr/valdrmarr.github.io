@@ -7,10 +7,10 @@ const assert = require('node:assert/strict');
 if (!process.argv[2]) throw new Error('Expected a path to the extracted APK assets/www');
 const www = path.resolve(process.argv[2]);
 const js = path.resolve(process.argv[3] || path.join(__dirname,'ij-update.js'));
-const current = 'ij-direct:7019:7019:0.7.19';
-const previous = 'ij-direct:7019:7018:0.7.18';
-const newer = 'ij-direct:7019:7020:0.7.20';
-const key = 'ij.direct.newer.7019';
+const current = 'ij-direct:7020:7020:0.7.20';
+const previous = 'ij-direct:7020:7019:0.7.19';
+const newer = 'ij-direct:7020:7021:0.7.21';
+const key = 'ij.direct.newer.7020';
 const ttl = 24 * 60 * 60 * 1000;
 const link = 'https://github.com/valdrmarr/valdrmarr.github.io/releases/download/android-latest/Iron-Joker.apk';
 const host = 'https://ij.local';
@@ -36,7 +36,7 @@ async function run(browser, width, height, theme) {
     localStorage.setItem('iron-joker.nickname','Влад');
     localStorage.setItem('iron-joker.club-settings',JSON.stringify({theme}));
     // The prior app saw the release before it was installed.
-    localStorage.setItem('ij.direct.newer.7018', JSON.stringify({message:'ij-direct:7018:7019:0.7.19', time:Date.now()}));
+    localStorage.setItem('ij.direct.newer.7019', JSON.stringify({message:'ij-direct:7019:7020:0.7.20', time:Date.now()}));
   },theme);
   const button = p.locator('#app #ij-download');
   const lobby = p.locator('#app .lobby.'+theme);
@@ -92,8 +92,8 @@ async function run(browser, width, height, theme) {
   },reply);
   await p.goto(host+'/');
   await home(false);
-  for (const data of [current, previous, 'ij-direct:7018:7020:0.7.20',
-    'ij-direct:7019:2147483648:0.7.20','ij-direct:7019:7020:https://foo.local/','error']) {
+  for (const data of [current, previous, 'ij-direct:7019:7021:0.7.21',
+    'ij-direct:7020:2147483648:0.7.21','ij-direct:7020:7021:https://foo.local/','error']) {
     await send(data);
     await home(false);
   }
@@ -110,11 +110,11 @@ async function run(browser, width, height, theme) {
   await home(true);
   await p.evaluate(reply=>{window.reply=reply; window.stub.port1.postMessage('ij-update-probe')}, newer);
   await button.click();
-  await status.getByText('Доступна версия 0.7.20').waitFor();
+  await status.getByText('Доступна версия 0.7.21').waitFor();
   assert.equal(await dialog.locator('a').getAttribute('href'),link);
   await back();
   await settings();
-  await verify('Обновить до 0.7.20');
+  await verify('Обновить до 0.7.21');
   await p.evaluate(()=>window.reply='error');
   await button.click();
   await status.getByText('Не удалось проверить версию').waitFor();
@@ -169,6 +169,6 @@ async function run(browser, width, height, theme) {
     for(const args of [[360,800,'club'],[844,390,'fan'],[320,568,'trick'],[412,915,'flight'],[640,320,'club']])
       await run(b,...args);
     assert.deepEqual(errors,[]);
-    console.log('PASS Android 7019 update visibility, expiry, cached planes, retry, dialog, installed-version migration');
+    console.log('PASS Android 7020 update visibility, expiry, cached planes, retry, dialog, installed-version migration');
   } finally {await b.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -26,6 +26,7 @@ window.TableCards = (() => {
   const liveCards = new WeakMap();
   const warm = new Map();
   let activeDeck = "default";
+  let generation = 0, prepared = null;
 
   const backFile = deck => deck === "russian" ? "russian-back.webp" : deck + "-back.svg";
   const editionFor = deck => deck === "bee" ? "english" : deck;
@@ -62,7 +63,15 @@ window.TableCards = (() => {
   }
 
   function ready() {
-    return Promise.all(artwork(activeDeck).map(preload)).then(results => results.every(Boolean));
+    if (!prepared) {
+      const id = generation;
+      prepared = Promise.all(artwork(activeDeck).map(preload)).then(results => {
+        const ok=results.every(Boolean);
+        if (!ok && generation===id) prepared=null;
+        return ok;
+      });
+    }
+    return prepared;
   }
 
   function printedPlate(file, rows = 1, row = 0) {
@@ -110,7 +119,7 @@ window.TableCards = (() => {
   function setDeck(deck) {
     const next = JokerGame.normalizeDeck(deck);
     const changed = activeDeck !== next;
-    if (changed) warm.clear();
+    if (changed) { warm.clear(); prepared=null; generation++; }
     activeDeck = next;
     ready();
     if (!changed) return;

@@ -131,28 +131,34 @@
     const priority = n => n.classList.contains("bubble") ? 0 : pending.has(n) ? 2 : 1;
     nodes.sort((a,b) => priority(a)-priority(b));
     if (!nodes.length || game.hidden || !felt.clientWidth) return;
-    const field = felt.getBoundingClientRect();
+    const rects = new Map();
+    function rect(el) {
+      if (!rects.has(el)) rects.set(el,el.getBoundingClientRect());
+      return rects.get(el);
+    }
+    const field = rect(felt);
     const scale = field.width / felt.clientWidth;
     if (!scale) return;
     const blocks = [];
     for (const el of document.querySelectorAll("#game :is(.avatar,.plaque,.premium-crown,.dealer-chip,.joker-call,.back-fan,[data-deck]:not(.empty),.slot .card,#trump,#indicator,#hand,.table-tools,#decision,#reactions-menu,.rx-notice),.nav-group")) {
-      const r = el.getBoundingClientRect();
+      if (el.classList.contains("back-fan") && el.style.opacity==="0") continue;
+      const r = rect(el);
       if (r.width && r.height && r.top < field.bottom && r.bottom > field.top &&
           getComputedStyle(el).visibility !== "hidden") blocks.push(r);
     }
     const changes = [];
     for (const node of nodes) {
-      const face = node.closest(".seat").querySelector(".avatar").getBoundingClientRect();
+      const face = rect(node.closest(".seat").querySelector(".avatar"));
       const parent = node.offsetParent;
       if (!parent) continue;
-      const base = parent.getBoundingClientRect();
+      const base = rect(parent);
       const w = node.offsetWidth * scale, h = node.offsetHeight * scale;
       const old = placed.get(node);
       const stable = old && old.width === w && old.height === h &&
         old.x === face.left && old.y === face.top && old.fw === field.width && old.fh === field.height &&
         blocks.every(b => b.right + 3 <= old.left || b.left >= old.right + 3 ||
                           b.bottom + 3 <= old.top || b.top >= old.bottom + 3);
-      blocks.sort((a,b) => a.left - b.left);
+      if (!stable) blocks.sort((a,b) => a.left - b.left);
       const spot = stable ? old : nearestSpace(field,face,w,h,blocks,9 * scale) ||
         nearestSpace(field,face,w,h,blocks,4 * scale);
       if (spot) {
@@ -162,10 +168,12 @@
       changes.push({node,spot,dx:base.left/scale+parent.clientLeft,dy:base.top/scale+parent.clientTop});
     }
     for (const {node,spot,dx,dy} of changes) {
-      node.style.visibility = spot ? "visible" : "hidden";
+      const visibility = spot ? "visible" : "hidden";
+      if (node.style.visibility !== visibility) node.style.visibility = visibility;
       if (!spot) continue;
-      node.style.setProperty("--speech-x",(spot.left/scale-dx)+"px");
-      node.style.setProperty("--speech-y",(spot.top/scale-dy)+"px");
+      const x = (spot.left/scale-dx)+"px", y = (spot.top/scale-dy)+"px";
+      if (node.style.getPropertyValue("--speech-x") !== x) node.style.setProperty("--speech-x",x);
+      if (node.style.getPropertyValue("--speech-y") !== y) node.style.setProperty("--speech-y",y);
       if (pending.has(node)) {
         const {seat,duration} = pending.get(node);
         pending.delete(node);

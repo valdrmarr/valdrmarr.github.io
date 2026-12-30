@@ -2,6 +2,9 @@
 const TableMotion = (() => {
   "use strict";
 
+  const requestFrame = fn => window.TableFrames?.request ? window.TableFrames.request(fn) : requestAnimationFrame(fn);
+  const cancelFrame = id => window.TableFrames?.cancel ? window.TableFrames.cancel(id) : cancelAnimationFrame(id);
+  const measureFrame = fn => window.TableFrames?.measure ? window.TableFrames.measure(fn) : requestFrame(fn);
   const reduced = () => window.TableMotionPrefs.reduced();
   const seatFor = player => document.querySelector('#seats .seat[data-player="' + player + '"]');
   const handCards = () => [...document.querySelectorAll("#hand .card[data-card-id]")];
@@ -9,6 +12,9 @@ const TableMotion = (() => {
   function playerAnchor(seat) {
     const hand = seat?.querySelector("[data-hand-source]");
     return hand && !hand.hidden ? hand : seat?.querySelector(".avatar") || seat;
+  }
+  function measuredAnchor(seat,read=footprint) {
+    return read(playerAnchor(seat)) || read(seat?.querySelector(".avatar") || seat);
   }
   const easeOut = "cubic-bezier(.333333,1,.666667,1)";
   const easeInExpo = "cubic-bezier(.95,.05,.795,.035)";
@@ -73,10 +79,6 @@ const TableMotion = (() => {
   let verifiedClock = null;
   let checkClockAgain = false;
   const touchTable = globalThis.navigator?.maxTouchPoints > 0 || globalThis.matchMedia?.("(any-pointer:coarse)")?.matches;
-  // Mobile GPUs gain little from a second blurred shadow. Also help
-  // low-spec desktops and machines under load without sniffing the UA.
-  const limited = touchTable || globalThis.navigator?.deviceMemory <= 4 || globalThis.navigator?.hardwareConcurrency <= 4;
-  let compactUntil = 0;
   let retryAfter = Infinity;
   let retried = false;
   async function checkAnimationClock(layer, signal) {
@@ -97,6 +99,7 @@ const TableMotion = (() => {
     probe.style.cssText = "position:absolute;width:1px;height:1px;pointer-events:none";
     layer.append(probe);
     let effect, frame, timeout;
+    const began = performance.now();
     try {
       // The invisible track outlasts the sample deadline. A busy renderer
       // may deliver its first callback late, even with working animations.
@@ -104,9 +107,12 @@ const TableMotion = (() => {
         {duration:1200, fill:"both", easing:"linear"});
       effect.finished.catch(() => {});
       await new Promise(resolve => {
+        let done = false;
         function settle(clock) {
+          if (done) return;
+          done = true;
           clearTimeout(timeout);
-          cancelAnimationFrame(frame);
+          if (frame != null) cancelFrame(frame);
           signal.removeEventListener("abort", stop);
           if (!signal.aborted) verifiedClock = clock;
           resolve();
@@ -120,8 +126,25 @@ const TableMotion = (() => {
             const x = value === "none" ? 0 : new DOMMatrix(value).m41;
             if (x > .1 && x < 99.9) return settle("native");
             // A real snap, even on the first frame, is conclusive.
-            if (x >= 99.9 || effect.playState === "finished") return settle("frames");
+            if (x >= 99.9 || effect.playState === "finished") {
+              // Under a long startup stall even a working probe can finish
+              // before the first sample. A premature finish is a real snap.
+              if (!samples && performance.now()-began >= 1200) {
+                if (!retried) retryAfter = 0;
+                retried = true;
+                return settle("native");
+              }
+              return settle("frames");
+            }
             if (deadline) {
+              // A missed first refresh says nothing about intermediate motion.
+              // Check again on the next packet instead of running an entire
+              // deal on the main thread because startup was busy.
+              if (effect.pending || (samples<2 && !(effect.currentTime > 0))) {
+                if (!retried) retryAfter = 0;
+                retried = true;
+                return settle("native");
+              }
               // No running frame yet. Don't pin a busy device to the JS
               // clock for all three replies after a slow human preview.
               if (!retried) retryAfter = performance.now() +
@@ -130,23 +153,30 @@ const TableMotion = (() => {
               return settle("frames");
             }
             samples++;
-            frame = requestAnimationFrame(() => sample());
+            frame = requestFrame(() => sample());
           } catch { settle("frames"); }
         }
         signal.addEventListener("abort", stop, {once:true});
         timeout = setTimeout(() => sample(true), 160);
-        frame = requestAnimationFrame(() => sample());
+        frame = requestFrame(() => sample());
       });
     } catch { verifiedClock = "frames"; }
     finally { effect?.cancel(); probe.remove(); }
   }
 
   const frameEffects = new Set();
-  let frameRequest = 0;
+  let frameRequest = null;
   function drawEffects(now) {
-    frameRequest = 0;
-    for (const draw of frameEffects) draw(now);
-    if (frameEffects.size) frameRequest = requestAnimationFrame(drawEffects);
+    frameRequest = null;
+    for (const draw of frameEffects) {
+      try { draw(now); }
+      catch {
+        // A detached layer must not stall the rest of the shared clock.
+        frameEffects.delete(draw);
+        draw.release();
+      }
+    }
+    if (frameEffects.size) frameRequest = requestFrame(drawEffects);
   }
 
   // Invert the x coordinate of a CSS cubic-bezier so the fallback follows
@@ -198,6 +228,25 @@ const TableMotion = (() => {
     };
   }
 
+  // Cached shade/turn arrays are immutable and fully specified. Compile
+  // their interpolation functions once. Each live element keeps its own
+  // cursor and inline-style snapshot, never another card’s current pose.
+  const reusableFrames = new WeakSet();
+  const programs = new WeakMap();
+  function compileFrames(element, frames, properties) {
+    if (programs.has(frames)) return programs.get(frames);
+    const definitions = properties.map(property => {
+      const points = frames.flatMap((f,i) => f[property] === undefined ? [] :
+        [{t:f.offset ?? i/(frames.length-1), value:f[property], ease:easingCurve(f.easing)}]);
+      if (points[0].t > 0) points.unshift({t:0, value:getComputedStyle(element)[property], ease:easingCurve()});
+      if (points.at(-1).t < 1) points.push({t:1, value:getComputedStyle(element)[property]});
+      const blends = points.slice(1).map((p,i) => interpolateValue(property,points[i].value,p.value));
+      return {property, points, blends};
+    });
+    if (reusableFrames.has(frames)) programs.set(frames, definitions);
+    return definitions;
+  }
+
   function frameAnimation(element, keys, options, startTime) {
     const properties = [...new Set(keys.flatMap(key => Object.keys(key)))].filter(p => p !== "offset" && p !== "easing");
     const resting = Object.fromEntries(properties.map(p => [p,element.style[p]]));
@@ -205,21 +254,17 @@ const TableMotion = (() => {
     let tracks, resolve;
     const finished = new Promise(done => { resolve = done; });
     function setKeyframes(frames) {
-      tracks = properties.map(property => {
-        const points = frames.flatMap((f,i) => f[property] === undefined ? [] :
-          [{t:f.offset ?? i/(frames.length-1), value:f[property], ease:easingCurve(f.easing)}]);
-        if (points[0].t > 0) points.unshift({t:0, value:getComputedStyle(element)[property], ease:easingCurve()});
-        if (points.at(-1).t < 1) points.push({t:1, value:getComputedStyle(element)[property]});
-        const blends = points.slice(1).map((p,i) => interpolateValue(property,points[i].value,p.value));
+      tracks = compileFrames(element, frames, properties).map(({property,points,blends}) => {
         // Most 120 Hz frames are still in the previous segment. Reset only
         // when an easing reverses direction or the trajectory is reframed.
-        let i=0;
+        let i=0, last;
         return t => {
           while (i && t<points[i].t) i--;
           while (i+2<points.length && t>points[i+1].t) i++;
           const start=points[i], end=points[i+1];
           const f = end.t>start.t ? (t-start.t)/(end.t-start.t) : 1;
-          element.style[property] = blends[i](start.ease(Math.max(0,Math.min(1,f))));
+          const value = blends[i](start.ease(Math.max(0,Math.min(1,f))));
+          if (last !== value) { element.style[property] = value; last = value; }
         };
       });
     }
@@ -227,36 +272,91 @@ const TableMotion = (() => {
     // A group of flight tracks shares its first paint timestamp, even
     // if preparing SVG faces took a frame. Standalone effects keep the
     // time at which they were requested so a late callback can finish.
-    let started = startTime == null ? performance.now() : undefined;
+    const delay = Math.max(0,options.delay || 0);
+    const due = (startTime ?? performance.now()) + delay;
+    let started = startTime == null ? due : undefined;
+    const promote = properties.includes("transform") &&
+      (element.classList?.contains("card") || element.classList?.contains("card-flight-planes"));
+    function release() {
+      frameEffects.delete(draw);
+      if (promote) element.classList.remove("raf-transform");
+      resolve();
+    }
     function draw(now) {
-      started ??= Math.max(startTime ?? now, now);
+      if (delay && now < due) return;
+      started ??= Math.max(due, now);
       render(Math.max(0,Math.min(1,(now-started)/options.duration)));
     }
     function render(progress) {
       const t = ease(progress);
       for (const track of tracks) track(t);
-      if (progress === 1) { frameEffects.delete(draw); resolve(); }
+      if (progress === 1) release();
     }
-    render(0);
-    frameEffects.add(draw);
-    if (!frameRequest) frameRequest = requestAnimationFrame(drawEffects);
-    return {finished, effect:{setKeyframes, getComputedTiming:()=>({endTime:options.duration})}, finish:() => render(1), cancel() {
-      frameEffects.delete(draw); Object.assign(element.style,resting); resolve();
+    draw.release = release;
+    try {
+      if (promote) element.classList.add("raf-transform");
+      if (!delay) render(0);
+      frameEffects.add(draw);
+      if (frameRequest == null) frameRequest = requestFrame(drawEffects);
+    } catch (error) {
+      release();
+      Object.assign(element.style,resting);
+      throw error;
+    }
+    return {finished, effect:{setKeyframes, getComputedTiming:()=>({endTime:delay+options.duration})}, finish:() => render(1), cancel() {
+      release(); Object.assign(element.style,resting);
     }};
   }
 
-  function startAnimation(element, keys, options, startTime) {
+  const effectTimes=new WeakMap();
+  // Leave native animations pending until their first composited frame.
+  // Forcing startTime to the JS submission time on a busy WebView can
+  // spend the entire flight preparing its first frame.
+  const canSchedule = () => verifiedClock==="native" && "ready" in Animation.prototype &&
+    document.timeline?.currentTime != null;
+  function startAnimation(element, keys, options, epoch) {
     if (verifiedClock === "native") {
-      try { return element.animate(keys,options); }
-      catch { verifiedClock = "frames"; }
+      let animation;
+      try {
+        animation = element.animate(keys,options);
+        if (!animation?.finished?.then || typeof animation.cancel!=="function") throw Error("Incomplete animation");
+        if (Number.isFinite(options.duration) && options.iterations==null && !options.endDelay) {
+          effectTimes.set(animation,options.duration+(options.delay || 0));
+        }
+        if (epoch != null && document.timeline?.currentTime != null) {
+          try { animation.startTime = epoch; } catch { /* WebView owns the timeline. */ }
+        }
+        return animation;
+      } catch {
+        if (animation) discardPending([animation]);
+        // Fall back for this property only.
+      }
     }
-    return frameAnimation(element,keys,options,startTime);
+    return frameAnimation(element,keys,options,epoch);
+  }
+
+  function cancelEffects(effects) {
+    for (const effect of effects) {
+      try { effect.cancel(); } catch { /* A removed target can reject cancellation. */ }
+    }
+    if (!frameEffects.size && frameRequest != null) {
+      cancelFrame(frameRequest);
+      frameRequest = null;
+    }
+  }
+
+  function discardPending(effects) {
+    for (const effect of effects) {
+      try { effect?.finished?.catch(()=>{}); } catch {}
+      try { effect?.ready?.catch(()=>{}); } catch {}
+    }
+    cancelEffects(effects);
   }
 
   async function finishTogether(effects, signal, onLand, duration, grace = 600) {
     // A stalled compositor or suspended rAF must not block the next room
     // revision. Only release this visual group. Never reissue a game action.
-    let timeout, release;
+    let timeout, release, watching=true;
     const interrupted = new Promise(resolve => { release = resolve; });
     const abort = () => release(false);
     const completed = Promise.all(effects.map(effect => effect.finished));
@@ -266,11 +366,20 @@ const TableMotion = (() => {
       // The exact duration is known for a flight and its shadow. Querying
       // computed timing after attaching each layer can force a style flush.
       const end = duration ?? Math.max(0, ...effects.map(animation => {
-        const time = animation.effect?.getComputedTiming?.().endTime;
+        const time = effectTimes.get(animation) ?? animation.effect?.getComputedTiming?.().endTime;
         return Number.isFinite(time) ? time : 2500;
       }));
-      timeout = setTimeout(() => release(true), Math.ceil(end) + grace);
+      const pending = effects.find(a=>a.pending && a.ready);
+      function arm(wait){
+        clearTimeout(timeout);
+        timeout = setTimeout(() => release(true), Math.ceil(wait) + grace);
+      }
+      arm(end + (pending ? 1600 : 0));
+      if (pending) pending.ready.then(()=>{
+        if(watching && !signal.aborted) arm(end);
+      },()=>{});
       const timedOut = await Promise.race([completed.then(() => false), interrupted]);
+      watching=false;
       if (signal.aborted) return;
       if (timedOut) {
         checkClockAgain = true;
@@ -282,27 +391,31 @@ const TableMotion = (() => {
     }
     catch (error) { if (error.name !== "AbortError") throw error; }
     finally {
+      watching=false;
       clearTimeout(timeout);
       signal.removeEventListener("abort", abort);
-      for (const effect of effects) effect.cancel();
-      if (!frameEffects.size && frameRequest) {
-        cancelAnimationFrame(frameRequest);
-        frameRequest = 0;
-      }
+      cancelEffects(effects);
     }
   }
 
-  function animate(element, keys, options, signal) {
+  function animate(element, keys, options, signal, observeStart) {
     if (!element || signal.aborted) return;
     const duration = gameDuration(options.duration);
-    return finishTogether([startAnimation(element, keys, {...options, duration})], signal, null, duration);
+    const track=startAnimation(element, keys, {...options, duration});
+    if (observeStart && track.ready) track.ready.then(()=>{
+      if (signal.aborted || !Number.isFinite(track.startTime)) return;
+      try { observeStart(track.startTime+duration); }
+      catch { checkClockAgain=true; } // The normal run loop still owns the hand.
+    },()=>{});
+    return finishTogether([track], signal, null, duration);
   }
 
   // Decorative motion uses the same clocks as card flights. A fresh lobby
   // can animate immediately, before the table has tested the native clock.
-  function animateArtwork(element, keys, options, signal) {
-    if (signal.aborted) return Promise.resolve();
-    return finishTogether([startAnimation(element,keys,{...options,fill:"both"})],signal);
+  async function animateArtwork(element, keys, options, signal) {
+    if (signal.aborted) return;
+    try { await finishTogether([startAnimation(element,keys,{...options,fill:"both"})],signal); }
+    catch { checkClockAgain = true; }
   }
 
   let fanController;
@@ -322,9 +435,9 @@ const TableMotion = (() => {
     deck.classList.add("opening");
     // Let the browser paint the stacked cards before starting the clock.
     // Initial script/layout work on a phone must not consume the entrance.
-    let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(open); });
+    let frame = requestFrame(() => { frame = requestFrame(open); });
     function settle() {
-      cancelAnimationFrame(frame);
+      cancelFrame(frame);
       deck.classList.remove("opening");
       deck.style.removeProperty("--folded-pose");
     }
@@ -352,8 +465,11 @@ const TableMotion = (() => {
   // Siblings share the same chain of transforms. Keep these snapshots within
   // one synchronous read pass only, never across a paint or an animation.
   function measureGroup() {
-    const parents = new Map();
-    return element => footprint(element, parents);
+    const parents = new Map(), boxes = new Map();
+    return element => {
+      if (!boxes.has(element)) boxes.set(element,footprint(element, parents));
+      return boxes.get(element);
+    };
   }
 
   // The bounding box of a fanned card includes the empty space around its corners.
@@ -372,14 +488,15 @@ const TableMotion = (() => {
     parents?.set(node,result);
     return result;
   }
-  function footprint(element, parents) {
+  function footprint(element, parents, dx = 0, dy = 0) {
     if (!element) return null;
     const rect = element.getBoundingClientRect();
     if (!rect.width || !rect.height) return null;
     const {matrix,resting} = axes(element,parents);
     const width = element.offsetWidth, height = element.offsetHeight;
     return {
-      x: rect.left + rect.width / 2, y: rect.top + rect.height / 2,
+      x: rect.left + rect.width / 2 + dx * matrix.a + dy * matrix.c,
+      y: rect.top + rect.height / 2 + dx * matrix.b + dy * matrix.d,
       width, height, resting,
       w: width * Math.hypot(matrix.a, matrix.b),
       h: height * Math.hypot(matrix.c, matrix.d),
@@ -392,8 +509,9 @@ const TableMotion = (() => {
     return new Map(handCards().map(card => [card.dataset.cardId, measure(card)]));
   }
 
-  function releasePose(card) {
-    const pose = footprint(card);
+  function releasePose(card, dx = 0, dy = 0) {
+    let pose;
+    try { pose = footprint(card, null, dx, dy); } catch { return null; }
     if (!pose) return null;
     const {x,y,w,h,r} = pose;
     return {id:card.dataset.cardId, pose:{x,y,w,h,r}};
@@ -413,7 +531,7 @@ const TableMotion = (() => {
     }
     if (!shifts.length) return;
     const timing = {duration:gameDuration(210), easing:easeOut};
-    const started = performance.now();
+    const started = canSchedule() ? null : performance.now();
     const effects = shifts.map(({card, from, to, resting}) => {
       const base = resting === "none" ? "" : resting;
       return startAnimation(card, [
@@ -442,6 +560,7 @@ const TableMotion = (() => {
   function makeFace(element) {
     const copy = element.cloneNode(true);
     copy.removeAttribute("id");
+    copy.classList?.remove?.("raf-transform");
     copy.style.cssText += ";position:absolute;inset:0;margin:0;width:100%;height:100%;min-width:0;min-height:0;" +
       "max-width:none;max-height:none;transform:none;rotate:none;translate:none;scale:none;" +
       "visibility:visible;opacity:1;filter:none;animation:none;transition:none;pointer-events:none;" +
@@ -558,7 +677,95 @@ const TableMotion = (() => {
     return {path, easing};
   }
 
-  function flightBody(face, flip, flipAxis, compact) {
+  // During rotation, all overlapping flights share one read per layer.
+  // Read the new endpoints before changing any running keyframes.
+  const flights = new Map();
+  // The score screen and the deal share the same slots, but labels and
+  // badges can move a fan. Recheck all endpoints once after the browser
+  // has laid out the announced trump, before the flight window opens.
+  function validateTargets(layer) {
+    const members=flights.get(layer);
+    if(!members?.size)return;
+    const read=measureGroup(),bounds=layer.getBoundingClientRect(),writes=[];
+    for(const target of members) {
+      const change=target(bounds,read,true);
+      if(change)writes.push(change);
+    }
+    for(const apply of writes)apply();
+  }
+  let resizeFrame = null, resizeWrite = null;
+  function queueResize() {
+    if (resizeFrame != null) return;
+    // Queue both phases now. TableFrames defers requests made inside a
+    // measurement to the following frame, which is too late for rotation.
+    const writes = [];
+    function apply() {
+      resizeWrite = null;
+      for (const write of writes) {
+        try { write(); } catch { /* The animation may already have ended. */ }
+      }
+    }
+    resizeFrame = measureFrame(() => {
+      resizeFrame = null;
+      const measure = measureGroup();
+      for (const [layer, members] of flights) {
+        const bounds = layer.getBoundingClientRect();
+        for (const read of members) {
+          try {
+            const update = read(bounds,measure);
+            if (update) writes.push(() => { if (members.has(read)) update(); });
+          } catch { /* A detached target keeps its original trajectory. */ }
+        }
+      }
+      if (!window.TableFrames?.measure) apply();
+    });
+    if (window.TableFrames?.measure) resizeWrite = requestFrame(apply);
+  }
+  function trackFlight(layer, read) {
+    if (!flights.size) window.addEventListener("resize", queueResize);
+    if (!flights.has(layer)) flights.set(layer, new Set());
+    const members = flights.get(layer);
+    members.add(read);
+    return () => {
+      members.delete(read);
+      if (!members.size) flights.delete(layer);
+      if (!flights.size) {
+        window.removeEventListener("resize", queueResize);
+        if (resizeFrame != null) cancelFrame(resizeFrame);
+        if (resizeWrite != null) cancelFrame(resizeWrite);
+        resizeFrame = resizeWrite = null;
+      }
+    };
+  }
+
+  // The shape of a turn and its shadow is independent of screen geometry.
+  const flightStyles = new Map();
+  function flightStyle(flip, flipAxis, slam, drop, insert) {
+    const key = [flip,flipAxis,slam,drop,insert].join("|");
+    if (flightStyles.has(key)) return flightStyles.get(key);
+    const turn = turnPath(flip);
+    const horizontalEdge = flipAxis === "x";
+    const rotation = turn && turn.map(([offset,angle,tilt,easing="linear"]) => ({
+      offset, easing, transform:"perspective(520px) " + (horizontalEdge
+        ? "rotateX(" + angle + "deg) rotateY(" + tilt + "deg)"
+        : "rotateY(" + angle + "deg) rotateX(" + tilt + "deg)")
+    }));
+    const shadowPath = turn || [[0,0],[slam ? .4 : .5,0],[1,0]];
+    const shade = shadowPath.map(([offset,angle,,easing="linear"]) => {
+      const lift = drop ? 1 - offset : insert ? 0 : 4 * offset * (1-offset);
+      const projection = Math.max(.12, Math.abs(Math.cos(angle*Math.PI/180)));
+      const scale = horizontalEdge ? ".98," + projection : projection + ",.98";
+      return {offset, easing, transform:"translate(" + (1+3*lift) + "px," + (2+8*lift) + "px) scale(" + scale + ")",
+        opacity:(.27-.1*lift)*(.55+.45*projection)};
+    });
+    reusableFrames.add(shade);
+    if (rotation) reusableFrames.add(rotation);
+    const style = {rotation, shade};
+    flightStyles.set(key,style);
+    return style;
+  }
+
+  function flightBody(face, flip, flipAxis) {
     const object = document.createElement("div");
     object.className = "card-flight";
     const planes = document.createElement("div");
@@ -573,87 +780,708 @@ const TableMotion = (() => {
       if (front) back.style.transform = (flipAxis === "x" ? "rotateX(180deg)" : "rotateY(180deg)") + " translateZ(.5px)";
       planes.append(back);
     }
-    let shadow;
-    if (compact) object.classList.add("compact-flight");
-    else {
-      shadow = document.createElement("div");
-      shadow.className = "card-flight-shadow";
-      object.append(shadow);
-    }
+    const shadow = document.createElement("div");
+    shadow.className = "card-flight-shadow";
+    object.append(shadow);
     object.append(planes);
     return {object, planes, shadow};
   }
 
-  async function fly(layer, from, to, {face, size, origin, flip, flipAxis = "y", via, duration, slam = false, insert = false, onLand, landing, departure, drawSide, drop = false, backs, preview = false}, signal) {
+  function motionLayer(){
+    const node=document.createElement("div");
+    node.setAttribute("aria-hidden","true");
+    node.inert=true;
+    node.style.cssText="position:fixed;inset:0;pointer-events:none;z-index:1000;overflow:hidden;contain:layout paint";
+    return node;
+  }
+
+  // Let the renderer encounter the card materials once under the opaque
+  // tabletop. Use public examples only. No draw, timer or deal waits for
+  // this optional pass. The small tile goes away after its first paints.
+  let sampled=false,scheduledSample=null;
+  function prepareSurface(){
+    if(sampled || scheduledSample!=null || reduced() || document.hidden || !window.TableCards?.create ||
+        !window.CSS?.supports?.("contain","strict")) return;
+    // The initial table layout, seats and first input get the first paint.
+    // Do not add another SVG tree in their render task. This pass is optional
+    // and the original cards remain available even if the device never idles.
+    if(window.requestIdleCallback){
+      scheduledSample=window.requestIdleCallback(deadline=>{
+        scheduledSample=null;
+        if(document.hidden || reduced() || document.getElementById("game")?.hidden)return;
+        if(deadline.timeRemaining()<5)return prepareSurface();
+        mountSamples();
+      });
+    }else requestFrame(()=>{if(!sampled&&!reduced()&&!document.hidden)mountSamples();});
+  }
+  function mountSamples(){
+    const shell=document.querySelector("#game .game-shell");
+    const felt=shell?.querySelector(".felt-body");
+    if(!felt || !window.matchMedia?.("(orientation: portrait) and (max-width:760px), (orientation:landscape) and (min-aspect-ratio:6/5) and (max-height:900px)")?.matches)return;
+    sampled=true;
+    const tile=document.createElement("div");
+    tile.className="ij-card-materials";
+    tile.setAttribute("aria-hidden","true");
+    tile.inert=true;
+    tile.style.cssText="position:absolute;grid-area:1/1;inset:0;margin:auto;width:min(132px,90%);height:min(136px,90%);contain:strict;overflow:hidden;z-index:-1;pointer-events:none";
+    const example=window.TableCards.create({id:"0-6",suit:-1,rank:15},{deck:"default"});
+    const sample=flightBody(example,"deal","x");
+    const {object,shadow,planes}=sample;
+    object.className="ij-sample-flight";
+    object.style.cssText="position:absolute;left:35px;top:20px;width:62px;height:91px;contain:size layout style;will-change:transform;transform:rotate(8deg)";
+    shadow.style.cssText="opacity:.2;transform:translate(3px,8px) scale(.98,.78)";
+    const fan=document.createElement("div");
+    fan.className="ij-warm-hand";
+    fan.style.cssText="position:absolute;inset:0;--hand-card:55px";
+    for(const [i,suit,rank] of [[0,1,8],[1,3,14],[2,2,13],[3,-1,15]]){
+      const face=window.TableCards.create({id:suit<0?"2-6":suit+"-"+rank,suit,rank},{deck:"default",interactive:true});
+      face.style.cssText="position:absolute;top:48px;width:55px;left:"+(i*34-26)+"px;transform-origin:50% 95%;transform:translateY(3.84px);rotate:"+((i-2)*.9)+"deg";
+      fan.append(face);
+    }
+    tile.append(fan,object);
+    let effect,timer,removed=false;
+    const clear=()=>{
+      if(removed)return;
+      removed=true;
+      clearTimeout(timer);
+      window.removeEventListener("pagehide",clear);
+      document.removeEventListener("visibilitychange",clear);
+      window.removeEventListener("tablemotionchange",clear);
+      tile.remove();
+      effect?.cancel();
+    };
+    try{
+      shell.insertBefore(tile,felt);
+      window.addEventListener("pagehide",clear,{once:true});
+      document.addEventListener("visibilitychange",clear,{once:true});
+      window.addEventListener("tablemotionchange",clear,{once:true});
+      timer=setTimeout(clear,850);
+      effect=planes.animate([{transform:"perspective(520px) rotateX(170deg)"},
+        {transform:"perspective(520px) rotateX(360deg)"}],{duration:170,fill:"both"});
+      effect.finished.then(clear,clear);
+    }catch{clear();}
+  }
+
+  // Between hands prepare only public artwork. No identity, rank or future
+  // ordering ever enters the reserve. A full packet uses exactly 36 backs.
+  let reserve=null;
+  const stagedLayers=new WeakMap();
+  // Only unlabelled, detached backs survive between hands. The stock
+  // depends on the edition, never on which card or player will be next.
+  const spares=[];
+  let spareEdition=null,spareRequest=null;
+  function stopSpares(drop=false){
+    if(spareRequest!=null)window.cancelIdleCallback(spareRequest);
+    spareRequest=null;
+    if(drop){spares.length=0;spareEdition=null;}
+  }
+  function makeSpare(){
+    const body=flightBody(null,null,"y");
+    body.object.style.opacity="0";
+    return body;
+  }
+  function collectSpare(body){
+    if(spares.length>=36 || document.hidden || reduced())return;
+    const back=body.planes.lastElementChild;
+    if(!back?.classList?.contains("card-back") || back.dataset.edition!==spareEdition)return;
+    body.front?.remove();
+    if(body.planes.childElementCount!==1)return;
+    body.front=body.frontFor=body.compiled=null;
+    back.style.transform="none";
+    body.planes.classList.remove("flat-flight");
+    spares.push(body);
+  }
+  function prepareSpares(){
+    if(window.TableGL?.ready && spareEdition==="default")return;
+    if(spareRequest!=null || spares.length>=36)return;
+    function run(deadline){
+      spareRequest=null;
+      if(document.hidden || reduced() || reserve || active)return;
+      for(let i=0;i<3 && spares.length<36 && deadline.timeRemaining()>3;i++)spares.push(makeSpare());
+      if(spares.length<36)spareRequest=window.requestIdleCallback(run);
+    }
+    spareRequest=window.requestIdleCallback(run);
+  }
+  function clearTracks(bodies){
+    if(!bodies)return;
+    for(const item of bodies){
+      if(item.compiled)discardPending(item.compiled.tracks);
+      item.compiled=null;
+    }
+  }
+  function discardReserve(drop=true){
+    stopSpares(drop);
+    if(!reserve)return;
+    if(reserve.id!=null)window.cancelIdleCallback(reserve.id);
+    clearTracks(reserve.bodies);
+    reserve.layer.remove();
+    reserve=null;
+  }
+  function prepareDeck(view,prepareHand) {
+    window.TableGL?.prepare?.(view);
+    if (!window.requestIdleCallback || !window.cancelIdleCallback || !Element.prototype.animate ||
+        !window.Animation || !("ready" in Animation.prototype)) return;
+    const round=view.phase==="round" ? view.round+1 : view.round;
+    const edition=deck()?.firstElementChild?.dataset.edition;
+    if(edition!==spareEdition || document.hidden || reduced() || view.phase==="end")stopSpares(true);
+    spareEdition=edition;
+    if (!Number.isInteger(round) || round<12 || round>=20 || !["round","dealing"].includes(view.phase) ||
+        document.hidden || reduced() || view.players.some(p=>p.hand.length)) {
+      if(reserve)discardReserve(false);
+      if (!active && view.phase==="play" && view.round>=11 && view.round<19 &&
+          view.players.some(p=>p.hand.length>0) && view.players.every(p=>p.hand.length<=2) &&
+          !document.hidden && !reduced())prepareSpares();
+      return;
+    }
+    if (reserve?.round===round && reserve.edition===edition) {
+      if (view.phase==="dealing" && reserve.phase==="round") {
+        reserve.phase="dealing";
+        reserve.refresh();
+      }
+      return;
+    }
+    discardReserve(false);
+    if(active?.preparedDeck && view.phase==="dealing") return;
+    const prep=reserve={round,edition,layer:motionLayer(),bodies:[],id:null,phase:view.phase};
+    prep.bodies.prepareHand=prepareHand;
+    const order=JokerGame.seatOrder(view);
+    const head=view.phase==="round" ? order.indexOf(view.dealer)+2 : order.indexOf(view.leader);
+    const seats=order.map(seatFor);
+    function geometry(){
+      const restore=[];
+      try {
+        const fan=document.getElementById("hand"), blanks=[];
+        if(fan && !fan.childElementCount){
+          const pitch=fan.style.getPropertyValue("--intervals");
+          fan.style.setProperty("--intervals","8");
+          restore.push(()=>{
+            for(const blank of blanks)blank.remove();
+            if(pitch)fan.style.setProperty("--intervals",pitch);else fan.style.removeProperty("--intervals");
+          });
+          for(let i=-4;i<=4;i++){
+            const card=document.createElement("span");
+            card.className="card";
+            card.style.cssText="visibility:hidden;pointer-events:none";
+            card.style.setProperty("--tilt",i*.9+"deg");
+            card.style.setProperty("--drop",(.24*i*i)+"px");
+            blanks.push(card);
+          }
+          fan.append(...blanks);
+        }
+        // A compact orientation can intentionally suppress the side fans.
+        // Read all target rectangles in one pass and use the avatar in
+        // that case instead of revealing hidden cards just to measure them.
+        const read=measureGroup();
+        const source=read(deck());
+        const dest=seats.map(seat=>read(seat?.querySelector("[data-hand-source]") || playerAnchor(seat)) ||
+          read(seat?.querySelector(".avatar") || seat));
+        const positions=blanks.length ? blanks : handCards();
+        return {source,dest,slots:positions.map(read),origin:prep.layer.getBoundingClientRect(),
+          width:window.innerWidth,height:window.innerHeight,scale:window.devicePixelRatio};
+      } finally { for(const run of restore)run(); }
+    }
+    let shape;
+    prep.refresh=()=>{
+      if (prep.bodies.shape || !prep.layer.isConnected) return;
+      try{ shape=geometry(); }catch{ return; }
+      if(shape.source && shape.dest.every(Boolean) && shape.slots.length===9 && shape.slots.every(Boolean)){
+        prep.bodies.invalid=false;
+        prep.bodies.shape=shape;
+      }
+    };
+    function fill(deadline) {
+      if (prep!==reserve) return;
+      prep.id=null;
+      if (document.hidden || reduced()) return discardReserve();
+      if(deadline.timeRemaining()<=2){
+        prep.id=window.requestIdleCallback(fill);
+        return;
+      }
+      const batch=[];
+      if(!prep.layer.isConnected)document.body.append(prep.layer);
+      try { shape??=geometry(); } catch { return discardReserve(); }
+      // The score screen may have different label widths. Its geometry
+      // can compile provisional paths, never determine final landing points.
+      prep.bodies.estimate=shape;
+      if(!prep.bodies.invalid && prep.phase==="dealing" && shape.source && shape.dest.every(Boolean) &&
+        shape.slots.length===9 && shape.slots.every(Boolean))prep.bodies.shape=shape;
+      if(window.TableGL?.ready && edition==="default")return;
+      while (batch.length<12 && prep.bodies.length<36 && deadline.timeRemaining()>2){
+        const i=prep.bodies.length,position=(head+i)%4,own=order[position]===0;
+        const body=spares.pop() || makeSpare();
+        if (!own)body.planes.classList.add("flat-flight");
+        const from=shape.source,anchor=own ? shape.slots[Math.floor(i/4)] : shape.dest[position];
+        if(from && anchor){
+          const w=Math.max(24,Math.min(from.w,49)),angle=((i+position)%7)-3;
+          const to=own ? anchor : at(anchor,w*.6,w*.88,angle);
+          const plan=prepareFlight(prep.layer,from,to,{origin:shape.origin,prepared:body,face:own,
+            size:own ? anchor : null,flip:own?"deal":null,
+            flipAxis:own||position%2===0?"x":"y",duration:250,compile:true}, {aborted:false});
+          try { plan.start(null,[],gameDuration(58)*i); }
+          catch { body.compiled=null; }
+        }
+        prep.bodies.push(body);
+        batch.push(body.object);
+      }
+      if(batch.length){
+        prep.layer.append(...batch);
+      }
+      if (prep.bodies.length<36) prep.id=window.requestIdleCallback(fill);
+    }
+    prep.id=window.requestIdleCallback(fill);
+  }
+  function takeDeck(frames) {
+    if (!reserve || !frames.length) return;
+    const index=frames.findIndex(e=>e.type==="deal"),first=frames[index];
+    const packet=frames.slice(index,index+36);
+    const valid=first && packet.length===36 && packet.every((e,i)=>e.type==="deal" &&
+      e.state.round===reserve.round && e.state.players.length===4 &&
+      e.state.players[e.seat]?.hand.length===1+Math.floor(i/4)) &&
+      packet[35].state.players.every(p=>p.hand.length===9);
+    if (!valid || first.state.round!==reserve.round ||
+        reserve.edition!==deck()?.firstElementChild?.dataset.edition ||
+        frames.filter(e=>e.type==="deal").length!==36 || reduced()) {
+      discardReserve();
+      return;
+    }
+    const {layer,bodies,id}=reserve;
+    if(window.TableGL?.ready && reserve.edition==="default" && index<=1 &&
+       packet.filter(e=>e.seat===0 && /^[0-3]-(?:[6-9]|1[0-4])$/.test(e.card?.id)).length===9){
+      clearTracks(bodies);
+      for(const body of bodies)body.object.remove();
+      bodies.length=0;
+      bodies.gl=true;
+    }
+    bodies.scoreTransition=reserve.phase==="round";
+    if(bodies.scoreTransition || !bodies.shape)bodies.refresh=reserve.refresh;
+    // Mobile viewport getters can flush the entire dirty table. Validate
+    // them before the shuffle mutates it, then invalidate on resize.
+    const extent=bodies.shape||bodies.estimate;
+    if(extent && (extent.width!==window.innerWidth || extent.height!==window.innerHeight ||
+        extent.scale!==window.devicePixelRatio))bodies.estimate=bodies.shape=null;
+    if(id!=null)window.cancelIdleCallback(id);
+    reserve=null;
+    if(!layer.isConnected)document.body.append(layer);
+    stagedLayers.set(layer,bodies);
+    if(active)active.preparedDeck=bodies;
+    return layer;
+  }
+  function invalidateGeometry(){
+    if(reserve){reserve.bodies.estimate=reserve.bodies.shape=null;reserve.bodies.invalid=true;}
+    if(active?.preparedDeck)active.preparedDeck.estimate=active.preparedDeck.shape=null;
+  }
+  window.addEventListener("orientationchange",invalidateGeometry);
+  window.addEventListener("scroll",invalidateGeometry,{passive:true});
+  document.fonts?.addEventListener?.("loadingdone",invalidateGeometry);
+  window.addEventListener("pagehide",()=>discardReserve());
+  document.addEventListener("visibilitychange",()=>{if(document.hidden)discardReserve()});
+  window.addEventListener("tablemotionchange",()=>{if(reduced())discardReserve()});
+
+  // Use spare time during the shuffle/cut to construct the original SVG
+  // backs. No stylesheet resolution, layer promotion or layout until use.
+  // The queue belongs to one already received packet and one deck edition.
+  function warmBacks(frames,signal) {
+    const stock=[];
+    if (!canSchedule() || !window.requestIdleCallback || !window.cancelIdleCallback) return null;
+    let limit=0,found=false;
+    for (const e of frames) {
+      if (e.type!=="deal") { if(found)break; continue; }
+      found=true;
+      if (e.seat!==0) limit++;
+    }
+    if (!limit || limit>36) return null;
+    const edition=deck()?.firstElementChild?.dataset.edition;
+    let id=null;
+    function stop() {
+      if(id!=null) window.cancelIdleCallback(id);
+      id=null;
+      signal.removeEventListener("abort",stop);
+    }
+    function fill(deadline) {
+      id=null;
+      if (signal.aborted) return;
+      for (let i=0; i<3 && stock.length<limit && deadline.timeRemaining()>5; i++) {
+        stock.push(flightBody(null,null,"y"));
+      }
+      if (stock.length<limit) id=window.requestIdleCallback(fill);
+    }
+    id=window.requestIdleCallback(fill);
+    signal.addEventListener("abort",stop,{once:true});
+    return function take(){
+      stop();
+      return !signal.aborted && edition===deck()?.firstElementChild?.dataset.edition ? stock : [];
+    };
+  }
+
+  function fitFront(body,face,flip,axis){
+    if(body.frontFor===face)return;
+    const planes=body.planes,front=makeFace(face);
+    if(flip){
+      front.style.transform="translateZ(.5px)";
+      planes.lastElementChild.style.transform=(axis==="x"?"rotateX(180deg)":"rotateY(180deg)")+" translateZ(.5px)";
+      if(body.front)body.front.replaceWith(front);
+      else planes.prepend(front);
+    }else planes.replaceChildren(front);
+    body.front=front;
+    body.frontFor=face;
+  }
+
+  function retime(compiled,slot){
+    if(!compiled || compiled.slot===slot)return compiled;
+    try{
+      for(const a of compiled.tracks){
+        a.effect.updateTiming({delay:slot});
+        const delay=a.effect.getTiming().delay;
+        if(!Number.isFinite(delay) || Math.abs(delay-slot)>1e-5)throw Error("Unsupported timing change");
+      }
+      compiled.slot=slot;
+      return compiled;
+    }catch{
+      discardPending(compiled.tracks);
+      return null;
+    }
+  }
+  function prepareFlight(layer, from, to, {face, size, origin, flip, flipAxis = "y", via, duration, slam = false, insert = false, onLand, landing, departure, drawSide, drop = false, backs, prepared, plannedAt = 0,compile=false,glTile}, signal) {
     if (!from || !to || signal.aborted) return;
     const width = Math.max(1, (size?.width ?? face?.offsetWidth) || Math.max(from.w,to.w));
     const height = Math.max(1, (size?.height ?? face?.offsetHeight) || Math.max(from.h,to.h));
-    // At most five staggered flights overlap at normal speed. Reuse plain
-    // backs within this packet only, never interactive cards or printed faces.
     const opponent = flip === "play" || flip === "show-then-turn-down";
-    // A cold preview may have to run in JS. Don't delay all replies behind
-    // a separate blurred shadow while the native clock is still unavailable.
-    const compact = (preview && verifiedClock !== "native") ||
-      ((opponent || via) && (limited || verifiedClock === "frames" || performance.now() < compactUntil));
-    const body = backs?.pop() || flightBody(face,flip,flipAxis,compact);
+    if(glTile!=null){
+      const pose=p=>"translate3d("+(p.x-origin.left-width/2)+"px,"+(p.y-origin.top-height/2)+"px,0) rotate("+p.r+"deg) scale("+p.w/width+","+p.h/height+")";
+      const {path,easing}=travelPath(from,to,{pose,fade:!face});
+      const {shade,rotation}=flightStyle(flip,flipAxis,false,false,false);
+      return {path,easing,shade,rotation,width,height,tile:glTile,duration:gameDuration(duration)};
+    }
+    const body = prepared || backs?.pop() || flightBody(face,flip,flipAxis);
     const {object, planes, shadow} = body;
-    object.style.width = width + "px";
-    object.style.height = height + "px";
+    if (!prepared) object.style.opacity = "";
+    if (prepared && face && !compile) fitFront(body,face,flip,flipAxis);
+    if (face && flip) planes.classList?.remove?.("flat-flight");
+    else planes.classList?.add?.("flat-flight");
+    if (!prepared || prepared.w!==width) object.style.width = width + "px";
+    if (!prepared || prepared.h!==height) object.style.height = height + "px";
+    if(prepared){ prepared.w=width;prepared.h=height; }
     if (!origin) origin = layer.getBoundingClientRect();
-    layer.append(object);
     const pose = p => "translate3d(" + (p.x - origin.left - width / 2) + "px," + (p.y - origin.top - height / 2) + "px,0)" +
       " rotate(" + p.r + "deg) scale(" + p.w / width + "," + p.h / height + ")";
     const trajectory = {pose, via, slam, insert, drawSide, drop, fade:flip === "hide" || !face,
       opponent};
-    const {path, easing} = travelPath(from, to, trajectory);
-    const turn = face && turnPath(flip);
-    const horizontalEdge = flipAxis === "x";
-    const rotation = turn && turn.map(([offset,angle,tilt,easing="linear"]) => ({
-      offset, easing, transform:"perspective(520px) " + (horizontalEdge
-        ? "rotateX(" + angle + "deg) rotateY(" + tilt + "deg)"
-        : "rotateY(" + angle + "deg) rotateX(" + tilt + "deg)")
-    }));
-    const shadowPath = turn || [[0,0],[slam ? .4 : .5,0],[1,0]];
-    const shade = shadow && shadowPath.map(([offset,angle,,easing="linear"]) => {
-      const lift = drop ? 1 - offset : insert ? 0 : 4 * offset * (1-offset);
-      const projection = Math.max(.12, Math.abs(Math.cos(angle*Math.PI/180)));
-      const scale = horizontalEdge ? ".98," + projection : projection + ",.98";
-      return {offset, easing, transform:"translate(" + (1+3*lift) + "px," + (2+8*lift) + "px) scale(" + scale + ")",
-        opacity:(.27-.1*lift)*(.55+.45*projection)};
-    });
-    const timing = {duration:gameDuration(duration), easing:"linear", fill:"both"};
-    const started = performance.now();
-    const moving = startAnimation(object,path, {...timing,easing}, started);
-    const effects = [moving];
-    if (shadow) effects.push(startAnimation(shadow,shade,timing,started));
-    if (rotation) effects.push(startAnimation(planes,rotation,timing,started));
-    function reframe() {
-      const bounds = layer.getBoundingClientRect();
-      if (bounds.width === origin.width && bounds.height === origin.height) return;
-      const next = landing?.();
-      if (next) {
-        origin = bounds;
-        moving.effect.setKeyframes(travelPath(departure?.() || from, next, trajectory).path);
-      } else if (Math.abs(bounds.width - origin.width) > 80) {
-        // A rotation can move both ends of a short, intermediate cut or tuck.
-        // Settle just this flight. The remaining deals keep their own clocks.
-        effects.forEach(effect => effect.finish());
+    const signature = prepared ? [from.x,from.y,from.w,from.h,from.r,to.x,to.y,to.w,to.h,to.r,width,height,origin.left,origin.top,flipAxis,flip].join('/') : null;
+    const cached=signature && body.compiled?.signature===signature ? body.compiled : null;
+    const {path, easing} = cached?.curve || travelPath(from, to, trajectory);
+    const {rotation, shade} = flightStyle(face ? flip : null, flipAxis, slam, drop, insert);
+    let untrack;
+    function start(epoch, effects, slot) {
+      // All planes share an epoch. A late launch still plays its entire path.
+      const index = effects.length;
+      const packet = slot != null;
+      const draw = packet && flip==="show";
+      const delay = packet ? slot : plannedAt ? Math.max(0,plannedAt-epoch) : 0;
+      const timing = {duration:gameDuration(duration), easing:"linear", fill:packet?"none":"both", delay};
+      function schedulePath(keys) {
+        if (!draw && (packet || delay) && !trajectory.fade) {
+          keys[0].opacity = 1;
+          keys[keys.length-1].opacity = 1;
+        }
+        return keys;
       }
+      if (draw) object.style.transform = "scale(0)";
+      else if ((delay || packet) && object.style.opacity!=="0") object.style.opacity = "0";
+      const build=compile?{signature,curve:{path,easing},slot,tracks:[],flip,flipAxis}:null;
+      if(packet && !build && body.compiled)body.compiled=retime(body.compiled,slot);
+      const reusable=body.compiled && body.compiled.slot===slot && body.compiled.flip===flip &&
+        body.compiled.flipAxis===flipAxis ? body.compiled : null;
+      function submit(node,keys,options){
+        if(build){
+          const track=new Animation(new KeyframeEffect(node,keys,options),document.timeline);
+          // Leave the new track idle until its real release.
+          build.tracks.push(track);
+          return track;
+        }
+        let effect=reusable && reusable.tracks[effects.length-index];
+        if(effect){
+          if (!cached && node===object) effect.effect.setKeyframes(keys);
+          effect.play();
+        }
+        else effect=packet ? node.animate(keys,options) : startAnimation(node,keys,options,epoch);
+        effects.push(effect);
+        return effect;
+      }
+      const moving = submit(object,schedulePath(path), {...timing,easing,fill:packet?"none":delay?"forwards":"both"});
+      submit(shadow,shade,timing);
+      if (rotation) submit(planes,rotation,timing);
+      if (build) { body.compiled=build;return; }
+      if (body.compiled && body.compiled!==reusable)discardPending(body.compiled.tracks);
+      body.compiled=null;
+      const end = effects.length;
+      function reframe(bounds,read,verify=false) {
+        const sameLayer=bounds.width===origin.width && bounds.height===origin.height &&
+          bounds.left===origin.left && bounds.top===origin.top;
+        if(sameLayer && !verify)return;
+        const next = landing?.(read);
+        if (next) {
+          const source=departure?.(read)||from;
+          if (sameLayer && verify && ["x","y","w","h","r"].every(k=>source[k]===from[k] && next[k]===to[k])) return;
+          origin = bounds;
+          const updated = travelPath(source, next, trajectory).path;
+          return () => moving.effect.setKeyframes(schedulePath(updated));
+        } else if (Math.abs(bounds.width - origin.width) > 80) {
+          // A rotation can move both ends of a short, intermediate cut or tuck.
+          // Settle just this flight. The remaining deals keep their own clocks.
+          return () => { for (let n = index; n < end; n++) effects[n].finish(); };
+        }
+      }
+      untrack = trackFlight(layer, reframe);
+      return timing.delay + timing.duration;
     }
-    window.addEventListener("resize", reframe);
-    try {
-      // A missed native completion must not add another entire move
-      // between bot replies. Do not shorten the flight or the hold itself.
-      await finishTogether(effects, signal, onLand, timing.duration, compact ? 260 : 600);
-    }
-    finally {
-      window.removeEventListener("resize", reframe);
+    function release() {
+      untrack?.();
       object.remove();
-      if (backs && !signal.aborted && backs.length < 5) backs.push(body);
+      if (backs && !signal.aborted && backs.length < 10) backs.push(body);
+    }
+    return {object, start, onLand, release, plannedAt};
+  }
+
+  // Build all faces and curves off the live tree. Simultaneous cards land
+  // together, with one timeline origin, one abort hook and one watchdog.
+  async function runFlights(layer, plans, signal) {
+    if (!plans.length || signal.aborted) return;
+    const effects = [];
+    let submitted = false;
+    try {
+      if (plans.length === 1) layer.append(plans[0].object);
+      else layer.append(...plans.map(plan => plan.object));
+      const epoch = canSchedule() && !plans.some(p=>p.plannedAt) ? null : performance.now();
+      let end = 0;
+      for (const plan of plans) end = Math.max(end, plan.start(epoch,effects));
+      const land = plans.length === 1 ? plans[0].onLand : () => {
+        for (const plan of plans) plan.onLand?.();
+      };
+      submitted = true;
+      await finishTogether(effects, signal, land, end);
+    } finally {
+      // An exception when constructing a later track must not leave any
+      // already-started animation or frame callback in the shared queue.
+      if (!submitted) cancelEffects(effects);
+      for (const plan of plans) plan.release();
     }
   }
 
-  async function tuck(layer, seat, from, to, back, card, own, onLand, signal) {
+  function fly(layer, from, to, options, signal) {
+    const plan = prepareFlight(layer, from, to, options, signal);
+    return plan ? runFlights(layer, [plan], signal) : Promise.resolve();
+  }
+
+  // Submit the whole packet in one task. The browser chooses the common
+  // start after layout and upload. No per-card startTime writes or JS
+  // callbacks are needed for a card to leave the deck or to land.
+  // The worker receives public backs and the nine local prints only. Keep
+  // interactive buttons, masks, cue, counts and audio on the game's clock.
+  function gpuPacket(layer,entries,gap,signal,arrival,early,resume){
+    const effects=[],duration=entries[0].spec.duration;
+    const cue=Math.max(performance.now(),early.at||0);
+    const epoch=cue+early.leadIn;
+    let pulse,ticket;
+    function start(a,at){
+      effects.push(a);
+      a.finished.catch(()=>{});
+      a.startTime=at;
+      if(!Number.isFinite(a.startTime)||Math.abs(a.startTime-at)>.01)throw Error("Missing shared timeline");
+    }
+    try{
+      for(let i=0;i<entries.length;i++){
+        const node=entries[i].own;
+        if(node)start(node.animate([{visibility:"hidden"},{visibility:"hidden"}],
+          {duration:0,delay:i*gap+duration,fill:"backwards",easing:"linear"}),epoch);
+      }
+      if(early.trump){
+        pulse=early.trump.animate(accentKeys(),{duration:early.leadIn,easing:easeOut});
+        start(pulse,cue);
+      }
+      ticket=window.TableGL.start(layer,entries.map(e=>e.spec),epoch,gap,signal);
+    }catch{ /* Fall through to the native tracks without a visible frame. */ }
+    if(!ticket){discardPending(effects);return null;}
+    if(pulse)early.cued=pulse.finished.then(()=>true,()=>false);
+    let release;
+    const rendering=ticket.then(kind=>{
+      if(!signal.aborted && (kind==="resized" || kind==="failed"))release=resume(epoch);
+    });
+    const counters=(async()=>{
+      await waitReal(epoch-performance.now(),signal);
+      if(signal.aborted)return;
+      if(!TableFeedback.scheduleDeal?.(entries.length,gap,Math.max(0,performance.now()-epoch),signal)){
+        cardClock(entries.length,signal,epoch,gap,true).forEach(sound=>sound.then(()=>{
+          if(!signal.aborted)TableFeedback.deal();
+        }));
+      }
+      for(let i=0;i<entries.length;i++){
+        await waitReal(epoch+duration+i*gap-performance.now(),signal);
+        if(signal.aborted)return;
+        arrival(i);
+      }
+    })();
+    const masks=finishTogether(effects,signal,null,Math.max(0,epoch-performance.now())+duration+(entries.length-1)*gap);
+    return Promise.all([rendering,counters,masks]).finally(()=>release?.());
+  }
+
+  function nativePacket(layer, entries, gap, signal, onArrival, onDraw, earliest, leadIn=0, early) {
+    const effects=[], plans=[], landings=[], masks=[];
+    // In a preloaded packet the first card needs its own epoch. Keeping a
+    // zero delay on the first path avoids a compositor stall on takeover
+    // from the pulse. If the shuffle already ended, use relative delays.
+    const offset=early?.trump?0:leadIn;
+    let end=0,ready,finished,pulse;
+    function cleanup() {
+      for (const p of plans) p.release();
+    }
+    try {
+      for (const {own,plan} of entries) {
+        plans.push(plan);
+        const i=plans.length-1;
+        const start=effects.length;
+        end=plan.start(null,effects,offset+i*gap);
+        landings.push(effects[start]);
+        // Reveal the real card at the same time as its flying copy ends.
+        if (own) {
+          // Keep the same visibility state as the per-card path. Using
+          // opacity here promotes neighbouring overlapping cards and
+          // changes rasterisation of the printed indices in the fan.
+          const mask=own.animate([{visibility:"hidden"},{visibility:"hidden"}],
+            {duration:0,delay:end,fill:"backwards",easing:"linear"});
+          masks.push(mask);
+          effects.push(mask);
+        }
+      }
+      if(early?.trump){
+        // On an already announced table the trump label is final. Put its
+        // full pulse on the same clock as the 36 paths, before the shuffle
+        // ends. If any track rejects the common epoch, replay the cue alone.
+        pulse=early.trump.animate(accentKeys(),{duration:leadIn,easing:easeOut});
+        effects.push(pulse);
+        early.cued=pulse.finished.then(()=>true,()=>false);
+      }
+      const waiting=[];
+      for (const a of effects) {
+        const pending=a?.ready;
+        if (typeof a?.finished?.then!=="function" || typeof pending?.then!=="function" ||
+            typeof a.cancel!=="function") throw Error("Incomplete Web Animations support");
+        waiting.push(pending);
+      }
+      finished=landings.map(a=>a.finished);
+      const pending=plans.filter(p=>p.object.parentNode!==layer);
+      if (pending.length) layer.append(...pending.map(p=>p.object));
+      ready=Promise.all(waiting);
+    } catch {
+      // Reject the entire packet before the first paint on partial WebViews.
+      discardPending(effects);
+      cleanup();
+      return null;
+    }
+    const first=landings[0];
+    let closed=false, rejected=false;
+    const wake = async () => {
+      if (signal.aborted || closed) return;
+      // Do not spend the first flight preparing compositor layers. If the
+      // shuffle is still running, shift the tracks as a group before paint.
+      if (earliest!=null) {
+        const epoch=Math.max(earliest,first.startTime??performance.now());
+        try{
+          for(const a of effects){
+            const at=pulse && a!==pulse?epoch+leadIn:epoch;
+            if(a.startTime===at)continue;
+            a.startTime=at;
+            if(!Number.isFinite(a.startTime)||Math.abs(a.startTime-at)>.01)
+              throw Error("Shared start time unavailable");
+          }
+        } catch {
+          rejected=closed=true;
+          discardPending(effects);
+          return;
+        }
+        const remaining=epoch-performance.now();
+        if(remaining>0)await waitReal(remaining,signal);
+        if (signal.aborted || closed) return;
+      }
+      const epoch=(first.startTime ?? performance.now())+offset;
+      if(leadIn>0)await waitReal(epoch-performance.now(),signal);
+      if (signal.aborted || closed) return;
+      const now=performance.now();
+      if (!onDraw && TableFeedback.scheduleDeal?.(entries.length,gap,Math.max(0,now-epoch),signal)) return;
+      const sounds=cardClock(entries.length,signal,epoch,gap,true);
+      sounds.forEach((sound,i)=>sound.then(()=>{
+        if (!closed && !signal.aborted) { if (onDraw) onDraw(i); else TableFeedback.deal(); }
+      }));
+    };
+    // Release a finished mask before later updates of the same card.
+    masks.forEach(a=>a.finished.then(()=>{try{a.cancel();}catch{}},()=>{}));
+    ready.then(()=>{
+      if(leadIn && !closed && !signal.aborted){
+        try { validateTargets(layer); } catch { /* Keep the last complete geometry. */ }
+      }
+      return wake();
+    },()=>{});
+    finished.forEach((result,i)=>result.then(()=>{
+      if (!closed && !signal.aborted) onArrival(i);
+    },()=>{}));
+    // Bound a stalled pending play task as well as a lost finished event.
+    const lead=earliest ? Math.max(0,earliest-performance.now()) : 0;
+    return finishTogether(effects,signal,null,end+lead+(pulse?leadIn:0)).then(()=>!rejected).finally(()=>{
+      closed=true;
+      cleanup();
+    });
+  }
+
+  // Each ace draw has a 420 ms flight and a 310 ms pause. Only schedule
+  // consecutive, already received public draws. Live partial snapshots keep
+  // the normal play path. Announcements and the dealer cue follow each draw.
+  async function openingPacket(frames,paint,stage,layer,signal) {
+    if (!stage || !canSchedule() || frames.length<2 || frames.length>36 ||
+        frames.some((e,i)=>e.type!=="lottery" || e.state.phase!=="lottery" ||
+          e.state.lottery.length!==i+1 || e.state.lottery[i]?.seat!==e.seat ||
+          e.state.lottery[i]?.card?.id!==e.card?.id)) return false;
+    const staged=stage(frames);
+    if (!staged) return false;
+    const {nodes,discard}=staged;
+    signal.addEventListener("abort",discard,{once:true});
+    try {
+      const read=measureGroup(), source=deck(), start=read(source);
+      const origin=layer.getBoundingClientRect();
+      const entries=nodes.map((face,i)=>{
+        const seat=frames[i].seat;
+        const finish=read(face);
+        const position=seat==null?0:Number(seatFor(seat).dataset.seat);
+        return {own:face,plan:prepareFlight(layer,start,finish,{
+          face,origin,size:finish,flip:"show",flipAxis:position%2===0?"x":"y",
+          duration:aceTiming.flight,drawSide:seat==null?null:position,
+          landing:measure=>measure(face),departure:measure=>measure(source)
+        },signal)};
+      });
+      if (!entries.every(e=>e.plan)) return false;
+      let next=0;
+      function draw(i) {
+        while (next<=i && !signal.aborted) {
+          staged.commit(next);
+          paint(frames[next++]);
+          TableFeedback.draw();
+        }
+      }
+      function land(i) { draw(i); TableFeedback.tap(); }
+      const gap=gameDuration(aceTiming.flight)+gameDuration(aceTiming.hold);
+      const batch=nativePacket(layer,entries,gap,signal,land,draw);
+      if (!batch) return false;
+      await batch;
+      if (!signal.aborted) {
+        draw(frames.length-1);
+        await wait(aceTiming.hold,signal);
+      }
+      return true;
+    } finally {
+      signal.removeEventListener("abort",discard);
+      discard();
+    }
+  }
+
+  function measureTuck(seat, to, back) {
     const seats = document.getElementById("seats");
     const covers = [...seats.querySelectorAll(".slot > .card")].filter(cover => cover !== back);
     const bounds = covers.map(card => card.getBoundingClientRect());
@@ -666,10 +1494,14 @@ const TableMotion = (() => {
       const edge = dy < 0 ? Math.min(to.y, ...bounds.map(r => r.top)) : Math.max(to.y, ...bounds.map(r => r.bottom));
       lip.y = edge + dy * (to.h * .55 + 3);
     }
+    return {seats, covers, lip, dx, dy};
+  }
+
+  async function tuck(layer, from, to, back, card, own, onLand, signal, origin, {seats,covers,lip,dx,dy}) {
     // Turn the actual print face down outside the edge. The exposed back then
     // slides in the real table's stacking context below the existing pile.
     const face = window.TableCards.create(card);
-    await fly(layer, from, lip, {face, flip:own ? "turn-down" : "show-then-turn-down", duration:own ? 325 : 470}, signal);
+    await fly(layer, from, lip, {face, origin, flip:own ? "turn-down" : "show-then-turn-down", duration:own ? 325 : 470}, signal);
     if (signal.aborted) return;
     const below = document.createElement("div");
     below.className = "tuck-layer";
@@ -709,7 +1541,7 @@ const TableMotion = (() => {
     return first && first.state.players.reduce((count, p) => count + p.hand.length, 0) === 1;
   }
 
-  async function shuffle(layer, signal, still, duration = 400) {
+  async function shuffle(layer, signal, still, duration = 400, observeStart) {
     TableFeedback.shuffle();
     const source = deck();
     const pos = footprint(source);
@@ -727,7 +1559,7 @@ const TableMotion = (() => {
         {transform:pose(0,0,0)}, {transform:pose(.64,-5,13), offset:.33},
         {transform:pose(.37,-7,7), offset:.54}, {transform:pose(.12,-2,3), offset:.8},
         {transform:pose(0,0,0)}
-      ], {duration, easing:"ease-in-out"}, signal).finally(() => packet.remove());
+      ], {duration, easing:"ease-in-out"}, signal,side===1?observeStart:null).finally(() => packet.remove());
     });
     try { await Promise.all(packets); }
     finally { reveal(); }
@@ -735,9 +1567,7 @@ const TableMotion = (() => {
 
   // Lift the top packet while a single back slides through the cut. Only turn
   // the exposed card on the stretch between the cut and the centre of the felt.
-  async function cutForTrump(layer, face, returning, signal) {
-    const pack = footprint(deck());
-    const display = footprint(face);
+  async function cutForTrump(layer, face, returning, signal, pack = footprint(deck()), display = footprint(face)) {
     if (!pack || !display) return;
     const lip = {...pack, x:pack.x - pack.w * 1.08, y:pack.y + pack.h * .13, r:pack.r - 3};
     const back = window.TableCards.back();
@@ -771,9 +1601,53 @@ const TableMotion = (() => {
     } finally { lid.remove(); show(); }
   }
 
+  // A single frame clock starts every card at its original absolute offset.
+  // When a slow frame spans two starts, launch both in order. The watchdog
+  // also releases queued cards if WebView suspends rAF but not JS timers.
+  function cardClock(count, signal, began, gap, native) {
+    const starts = [];
+    const arrivals = Array.from({length:count}, () => new Promise(resolve => starts.push(resolve)));
+
+    let next = 0, frame = null, watchdog;
+    function stop() {
+      if (frame != null) cancelFrame(frame);
+      clearTimeout(watchdog);
+      signal.removeEventListener("abort", stop);
+      while (next < count) starts[next++]();
+    }
+    function tick(now) {
+      frame = null;
+      if (signal.aborted) return stop();
+      const before = next;
+      while (next < count && now - began >= next * gap) starts[next++]();
+      if (next === count) return stop();
+      // After a missed launch, coalesce overdue preparations at refresh
+      // boundaries. Never let a backlog of timers starve the next paint.
+      if (next - before > 1) native = false;
+      // Native flights already run independently on the compositor. Wake JS
+      // only for the next sound and preparation slot, not every refresh.
+      if (native) {
+        const remaining = began + next * gap - performance.now();
+        watchdog = setTimeout(() => tick(performance.now()), Math.max(1,Math.ceil(remaining)));
+        return;
+      }
+      if (before !== next) {
+        clearTimeout(watchdog);
+        watchdog = setTimeout(() => {
+          if (frame != null) cancelFrame(frame);
+          tick(performance.now());
+        }, Math.max(1, began + next * gap - performance.now() + 100));
+      }
+      frame = requestFrame(tick);
+    }
+    signal.addEventListener("abort", stop, {once:true});
+    tick(began);
+    return arrivals;
+  }
+
   // Paint the final fan once so the cards already in flight have stable landing
   // positions. Reveal the new faces and counters strictly in dealing order.
-  async function deal(events, paint, layer, signal) {
+  async function deal(events, paint, layer, signal, warm, early) {
     const first = events[0];
     const counts = first.state.players.map(p => p.hand.length);
     counts[first.seat]--;
@@ -785,76 +1659,201 @@ const TableMotion = (() => {
       await cutForTrump(layer, indicator, true, signal);
       if (signal.aborted) return;
     }
-    const previous = handLayout();
-    paint(events[events.length - 1]);
+    const preview=stagedLayers.get(layer)?.preview;
+    const previous = preview ? new Map() : handLayout();
+    // Mount the final geometry, but keep the visible counters at their
+    // current values. Writing 9 and immediately restoring 0 needlessly
+    // invalidates all four plaques before we measure the deck.
+    const last={...events[events.length - 1],dealCounts:counts.slice()};
+    if (!early)paint(last);
     const slots = new Map(handCards().map(card => [card.dataset.cardId, card]));
     const source = deck();
-    const emptied = source?.classList.contains("empty");
+    const emptied = early ? !last.state.remaining.length : source?.classList.contains("empty");
     if (emptied) source.classList.remove("empty");
     // The entire packet shares a deck and four destinations. Reuse coordinates
     // while the viewport is stable instead of walking every ancestor per card.
-    const anchors = new Map(), backs = [];
-    const anchorAt = el => {
-      if (!anchors.has(el)) anchors.set(el,footprint(el));
+    const anchors = new Map(), backs = warm?.() || [];
+    const mounted=stagedLayers.get(layer);
+    stagedLayers.delete(layer);
+    if(mounted && (!canSchedule() || events.length!==36)) {
+      clearTracks(mounted);
+      for(const body of mounted)body.object.remove();
+      mounted.length=0;
+    }
+    const anchorAt = (el,seat) => {
+      if (!anchors.has(el)) anchors.set(el,footprint(el) || (seat && footprint(seat.querySelector(".avatar") || seat)));
       return anchors.get(el);
     };
     const seats = first.state.players.map((_, index) => seatFor(index));
-    const destinations = seats.map(playerAnchor);
+    const destinations = seats.map((seat,i)=>early && i!==0
+      ? seat?.querySelector("[data-hand-source]") || playerAnchor(seat)
+      : playerAnchor(seat));
     const counters = seats.map(seat => seat?.querySelector("[data-deal-count]"));
     const handCount = document.getElementById("hand-count");
+    function writeCount(node, label) {
+      if (!node) return;
+      const text = node.firstChild;
+      if (text?.nodeType === 3 && !text.nextSibling) {
+        if (text.data !== label) text.data = label;
+      } else if (node.textContent !== label) node.textContent = label;
+    }
     function showCount(index) {
       const label = countText(counts[index]);
-      const counter = counters[index];
-      if (counter && counter.textContent !== label) counter.textContent = label;
-      if (index === 0 && handCount && handCount.textContent !== label) handCount.textContent = label;
+      writeCount(counters[index],label);
+      if (index === 0) writeCount(handCount,label);
     }
     counts.forEach((_, index) => showCount(index));
     // New fan slots are fixed for the whole packet. Read them together
     // before hiding or launching anything, so arrivals need no reflow.
+    // The empty table already laid out the nine exact CSS slots. Names
+    // and ranks change, but the fan positions are determined by the index.
+    const shape=mounted?.shape;
+    const staged=shape && slots.size===9 &&
+      seats.every(seat=>shape.dest[Number(seat?.dataset.seat)]);
     const measure = measureGroup();
-    anchors.set(source, measure(source));
-    for (const card of slots.values()) anchors.set(card, measure(card));
-    for (let i=1; i<destinations.length; i++) anchors.set(destinations[i],measure(destinations[i]));
-    let origin = layer.getBoundingClientRect();
+    anchors.set(source,staged ? shape.source : measure(source));
+    let j=0;
+    for (const card of slots.values()) anchors.set(card,staged ? shape.slots[j++] : measure(card));
+    for (let i=1; i<destinations.length; i++) anchors.set(destinations[i],staged ?
+      shape.dest[Number(seats[i].dataset.seat)] : measure(destinations[i]) || measure(seats[i].querySelector(".avatar") || seats[i]));
+    let origin = staged ? shape.origin : layer.getBoundingClientRect();
+    if(!early)preview?.();
+    else early.commit=()=>{
+      if(signal.aborted)return;
+      paint({...last,dealCounts:counts.slice()});
+      if(emptied)source.classList.remove("empty");
+      preview?.();
+    };
     const onResize = () => { anchors.clear(); origin = null; };
     window.addEventListener("resize",onResize);
     const settling = settleHand(previous, signal, slots.values(), anchors);
+    const gap = gameDuration(58);
+    const arrival=i=>{
+      const event=events[i];
+      const count=event.state.players[event.seat].hand.length;
+      if(count<=counts[event.seat])return;
+      counts[event.seat]=count;
+      showCount(event.seat);
+    };
+    function entry(event,i,own,packetStart,lead,glTile){
+      const exposedSource = i===0 ? exposed : null;
+      const seat = seats[event.seat];
+      const position = Number(seat.dataset.seat);
+      const anchor = anchorAt(own || destinations[event.seat],own?null:seat);
+      const start = anchorAt(source);
+      if (!(exposedSource || start) || !anchor) return;
+      const w = Math.max(24, Math.min(start?.w || anchor.w, 49));
+      const from = exposedSource || start;
+      const angle = ((i + position) % 7) - 3;
+      const arrive = point => own || !point ? point : at(point, w * .6, w * .88, angle);
+      const face = exposedSource ? indicator : own;
+      const flip = exposedSource ? (own ? null : "hide") : (own ? "deal" : null);
+      if (!origin) origin = layer.getBoundingClientRect();
+      return prepareFlight(layer, from, arrive(anchor), {face,origin,glTile,size:exposedSource || (own ? anchor : null),
+        prepared:packetStart==null ? mounted?.[i] : null,
+        backs:face || (mounted && packetStart==null) ? null : backs, plannedAt:lead ? packetStart + i * gap : 0,
+        flip,flipAxis:own || position%2===0 ? "x" : "y",duration:250,
+        departure:exposedSource ? null : read => read(source),
+        landing:read => arrive(read(own || playerAnchor(seat)) || (!own && read(seat.querySelector(".avatar") || seat)))}, signal);
+    }
+    if (events.length>1 && events.length<=36 && canSchedule()) {
+      if(mounted?.gl && window.TableGL?.ready && early && (!early.leadIn || early.trump) &&
+          !fromReveal && events.length===36 && slots.size===9 && !signal.aborted){
+        const glEntries=events.map((event,i)=>{
+          const own=event.seat===0?slots.get(event.card?.id):null;
+          const [suit,rank]=own?own.dataset.cardId.split("-").map(Number):[];
+          return {own,spec:entry(event,i,own,null,0,own?suit*9+rank-6:36)};
+        });
+        const resume=(epoch)=>{
+          onResize();
+          const plans=[],effects=[];
+          const cleanup=()=>{discardPending(effects);for(const plan of plans)plan.release();};
+          try{
+            for(let i=0;i<events.length;i++){
+              if(epoch+i*gap+glEntries[i].spec.duration<=performance.now())continue;
+              const plan=entry(events[i],i,glEntries[i].own,null,0);
+              if(!plan)continue;
+              plans.push(plan);
+              plan.start(null,effects,i*gap);
+              layer.append(plan.object);
+            }
+            for(const effect of effects){
+              effect.startTime=epoch;
+              if(!Number.isFinite(effect.startTime)||Math.abs(effect.startTime-epoch)>.01)
+                throw Error("Cannot resume at the current play time");
+            }
+            return cleanup;
+          }catch{
+            // The masks and counters own the deal even on a failed context
+            // and a WebView with no seek support. Never issue another move.
+            cleanup();
+          }
+        };
+        const batch=glEntries.every(e=>e.spec) && glEntries.filter(e=>e.own).length===9 &&
+          gpuPacket(layer,glEntries,gap,signal,arrival,early,resume);
+        if(batch){
+          try { await Promise.all([settling,batch]); }
+          finally{
+            window.removeEventListener("resize",onResize);
+            if(emptied)source.classList.add("empty");
+          }
+          return;
+        }
+      }
+      const entries=events.map((event,i)=>{
+        const own=event.seat===0 ? slots.get(event.card?.id) : null;
+        return {own,plan:entry(event,i,own,null,0)};
+      });
+      const batch=entries.every(e=>e.plan) && nativePacket(layer,entries,gap,signal,arrival,null,early?.at,early?.leadIn,early);
+      if (batch) {
+        try {
+          const [,accepted]=await Promise.all([settling,batch]);
+          if (accepted || signal.aborted) {
+            if(mounted && !signal.aborted)for(const body of mounted)collectSpare(body);
+            return;
+          }
+        }
+        finally {
+          window.removeEventListener("resize",onResize);
+          if (emptied) source.classList.add("empty");
+        }
+        window.addEventListener("resize",onResize);
+        if(emptied)source.classList.remove("empty");
+      }
+      if(mounted)for(const body of mounted)body.object.remove();
+    }
+    if(early){
+      await early.gate;
+      if(signal.aborted){window.removeEventListener("resize",onResize);return;}
+    }
+    // Prepare the initial detached backs before starting the clock. Keep
+    // them local to this packet so changing decks cannot reuse old artwork.
+    const lead = verifiedClock === "native" ? 5 : 0;
+    if (lead) {
+      for (let i=0;i<Math.min(events.length,lead+1);i++) {
+        if (events[i].seat!==0 && !(i===0 && exposed)) backs.push(flightBody(null,null,"y"));
+      }
+    }
     const packetStart = performance.now();
+    // Prepare five future launches on the timeline. Audio keeps its actual slot.
+    const launches = cardClock(events.length, signal, packetStart, gap, lead > 0);
     const cards = events.map(async (event, i) => {
       const own = event.seat === 0 ? slots.get(event.card?.id) : null;
-      const exposedSource = i===0 ? exposed : null;
       const show = temporaryHide(own);
       try {
-        // Anchor every launch to one packet clock, independent of how long
-        // it took to construct the previous flight or service network events.
-        await waitReal(packetStart + gameDuration(i * 58) - performance.now(), signal);
+        const sound = launches[i].then(() => { if (!signal.aborted) TableFeedback.deal(); });
+        await launches[Math.max(0,i-lead)];
         if (signal.aborted) return;
-        TableFeedback.deal();
-        const seat = seats[event.seat];
-        const position = Number(seat.dataset.seat);
-        const anchor = anchorAt(own || destinations[event.seat]);
-        const start = anchorAt(source);
-        if ((exposedSource || start) && anchor) {
-          const w = Math.max(24, Math.min(start?.w || anchor.w, 49));
-          const from = exposedSource || start;
-          const angle = ((i + position) % 7) - 3;
-          const arrive = point => own || !point ? point : at(point, w * .6, w * .88, angle);
-          const face = exposedSource ? indicator : own;
-          const flip = exposedSource ? (own ? null : "hide") : (own ? "deal" : null);
-          if (!origin) origin = layer.getBoundingClientRect();
-          await fly(layer, from, arrive(anchor), {face,origin,size:exposedSource || (own ? anchor : null),
-            backs:face ? null : backs,
-            flip,flipAxis:own || position%2===0 ? "x" : "y",duration:250,
-            departure:exposedSource ? null : () => footprint(source),
-            landing:() => arrive(footprint(own || playerAnchor(seat)))}, signal);
-        }
+        const plan=entry(event,i,own,packetStart,lead);
+        if (plan) await runFlights(layer,[plan],signal);
+        await sound;
         if (signal.aborted) return;
-        counts[event.seat] = event.state.players[event.seat].hand.length;
-        showCount(event.seat);
+        arrival(i);
       } finally { show(); }
     });
     try { await Promise.all([settling, ...cards]); }
     finally {
+      backs.length = 0;
       window.removeEventListener("resize",onResize);
       if (emptied) source.classList.add("empty");
     }
@@ -876,7 +1875,7 @@ const TableMotion = (() => {
     const own = event.seat === 0;
     const hand = own && handLayout();
     const backs = own ? [] : [...seat.querySelectorAll("[data-hand-source] > .card:not([hidden])")].map(measureGroup());
-    const anchor = footprint(playerAnchor(seat));
+    const anchor = measuredAnchor(seat);
     paint(event);
     const faces = [...seat.querySelectorAll(".sweep-pair > .card")];
     const destinations = faces.map(measureGroup());
@@ -885,35 +1884,33 @@ const TableMotion = (() => {
     const flipAxis = Number(seat.dataset.seat) % 2 === 0 ? "x" : "y";
     TableFeedback.declare("high");
     try {
-      await Promise.all(faces.map((face, i) => {
+      const plans = faces.map((face, i) => {
         const from = (own ? hand.get(face.dataset.cardId) : backs[i]) || anchor;
-        return fly(layer, from, destinations[i], {
+        return prepareFlight(layer, from, destinations[i], {
           face, origin, size:destinations[i], flip:own ? null : "play", flipAxis, duration:200, slam:true,
-          landing:() => footprint(face), onLand:reveal[i]
+          landing:read => read(face), onLand:reveal[i]
         }, signal);
-      }));
+      }).filter(Boolean);
+      await runFlights(layer, plans, signal);
     } finally { reveal.forEach(show => show()); }
     // One contact and one pickup for the whole pair, even on a remote seat.
     if (!signal.aborted) await strike(signal);
   }
 
   async function play(event, paint, layer, signal, released) {
-    const preparing = performance.now();
     const lottery = event.type === "lottery";
     const previous = !lottery && event.seat === 0 ? handLayout() : null;
-    const previousSeat = !lottery && !released && !previous?.get(event.card.id) && footprint(playerAnchor(seatFor(event.seat)));
+    const previousSeat = !lottery && !released && !previous?.get(event.card.id) && measuredAnchor(seatFor(event.seat));
     paint(event);
     const tableDraw = lottery && event.seat == null;
     const seat = tableDraw ? null : seatFor(event.seat);
     const slot = tableDraw ? document.getElementById("lottery-table") : seat?.querySelector(".slot");
     const face = slot?.lastElementChild;
-    const finish = footprint(face);
+    const measure = measureGroup();
+    const finish = measure(face);
     const own = released || previous?.get(event.card.id);
-    const anchor = lottery ? footprint(deck()) : own || previousSeat || footprint(playerAnchor(seat));
+    const anchor = lottery ? measure(deck()) : own || previousSeat || measuredAnchor(seat,measure);
     if (!finish || !anchor) return;
-    // If even preparing one move exceeds a 60 Hz frame, shed decorative
-    // work for this trick. Never replace the renderer during a flight.
-    if (!limited && !lottery && performance.now() - preparing > 1000 / 60) compactUntil = performance.now() + 5000;
     const width = Math.min(finish.w * .78, Math.max(28, anchor.w * .9));
     const position = tableDraw ? 0 : Number(seat.dataset.seat);
     const start = own || (lottery ? anchor : at(anchor, width, width * finish.h / finish.w, (position - 2) * 11));
@@ -924,7 +1921,10 @@ const TableMotion = (() => {
     const holdScale = landingHoldScale(event);
     if (lottery) TableFeedback.draw();
     else if (slam) TableFeedback.declare(mode);
-    const origin = mode === "low" ? null : layer.getBoundingClientRect();
+    const origin = layer.getBoundingClientRect();
+    const tuckLayout = mode === "low" ? measureTuck(position, finish, face) : null;
+    const remaining = previous?.size ? handCards() : null;
+    const measured = remaining && new Map(remaining.map(card => [card, measure(card)]));
     const show = temporaryHide(face);
     let shake;
     function contact() {
@@ -935,12 +1935,12 @@ const TableMotion = (() => {
     }
     try {
       await Promise.all([
-        previous && settleHand(previous, signal),
-        mode === "low" ? tuck(layer, position, start, finish, face, event.card, own, contact, signal)
+        previous && settleHand(previous, signal, remaining, measured),
+        mode === "low" ? tuck(layer, start, finish, face, event.card, own, contact, signal, origin, tuckLayout)
           : fly(layer, start, finish, {face, origin, size:finish, flip:own ? null : lottery ? "show" : "play", flipAxis:position%2===0 ? "x" : "y",
-            duration, slam, drop:!!released, preview:!!own, onLand:contact,
+            duration, slam, drop:!!released, onLand:contact,
             drawSide:lottery && !tableDraw ? position : null,
-            landing:() => footprint(face), departure:lottery ? () => footprint(deck()) : null}, signal)
+            landing:read => read(face), departure:lottery ? read => read(deck()) : null}, signal)
       ]);
     } finally { show(); }
     await Promise.all([shake, wait(lottery ? aceTiming.hold : 150 * holdScale, signal)]);
@@ -958,20 +1958,23 @@ const TableMotion = (() => {
     TableFeedback.collect();
     const cx = pile.reduce((sum, item) => sum + item.from.x, 0) / pile.length;
     const cy = pile.reduce((sum, item) => sum + item.from.y, 0) / pile.length;
-    await Promise.all(pile.map(async ({face, from}, index) => {
-      const show = temporaryHide(face);
-      const offset = index - (pile.length - 1) / 2;
-      const via = {x:cx + offset * 2,y:cy - offset * 2,w:from.w*.94,h:from.h*.94,r:offset * 6};
-      const end = at(target, from.w * .31, from.h * .31, -9);
-      try { await fly(layer, from, end, {face, origin, size:from, via, duration:400 / pace}, signal); }
-      finally { show(); }
-    }));
+    const reveal = pile.map(({face}) => temporaryHide(face));
+    try {
+      const plans = pile.map(({face, from}, index) => {
+        const offset = index - (pile.length - 1) / 2;
+        const via = {x:cx + offset * 2,y:cy - offset * 2,w:from.w*.94,h:from.h*.94,r:offset * 6};
+        const end = at(target, from.w * .31, from.h * .31, -9);
+        return prepareFlight(layer, from, end, {face, origin, size:from, via, duration:400 / pace}, signal);
+      }).filter(Boolean);
+      await runFlights(layer, plans, signal);
+    } finally { reveal.forEach(show => show()); }
   }
 
-  async function accent(element, duration, signal) {
-    await animate(element, [
-      {scale:"1"}, {scale:"1.09",offset:.42}, {scale:"1"}
-    ], {duration,easing:easeOut}, signal);
+  function accentKeys(){
+    return [{scale:"1"}, {scale:"1.09",offset:.42}, {scale:"1"}];
+  }
+  async function accent(element, duration, signal, observeStart) {
+    await animate(element,accentKeys(),{duration,easing:easeOut},signal,observeStart);
   }
 
   // Deal number and bid order are shared by all viewers, even when seat IDs
@@ -996,17 +1999,125 @@ const TableMotion = (() => {
     await waitReal(270, signal);
   }
 
-  async function run(frames, paint, {collectSeat = null, holdOpenTrump = false, release = null} = {}) {
+  function preparePrints(prepared,packet,slots) {
+    // Reassign the nine landing curves to the actual sorted hand. At rest
+    // they describe geometry only. No future card was read while idle.
+    const curves=prepared.filter(body=>body.compiled?.flip==="deal").map(body=>body.compiled);
+    const ordered=[...slots.values()];
+    const known=curves.length===9 && prepared.shape && ordered.length===9
+      ? curves.map(({curve,signature})=>({curve,signature})) : null;
+    for(let n=0;n<packet.length;n++){
+      const e=packet[n],body=prepared[n];
+      const face=e.seat===0 && slots.get(e.card?.id);
+      if(!body || !face)continue;
+      fitFront(body,face,"deal","x");
+      const target=known?.[ordered.indexOf(face)], activeCurve=body.compiled;
+      if(target && activeCurve?.flip==="deal" && activeCurve.signature!==target.signature){
+        try {
+          activeCurve.tracks[0].effect.setKeyframes(target.curve.path);
+          Object.assign(activeCurve,target);
+        } catch { /* Retarget normally inside prepareFlight. */ }
+      }
+    }
+  }
+
+  // Fill any gaps left by idle work. The same function constructs the
+  // actual trajectories at launch and validates every cached position.
+  function duringShuffle(prepared,packet,slots,layer,signal,end) {
+    const ordered=[...slots.values()], order=JokerGame.seatOrder(packet[0].state);
+    let cursor=0, timer=null,stopped=false;
+    function stop(){
+      stopped=true;
+      if(timer!=null)clearTimeout(timer);
+      signal.removeEventListener("abort",stop);
+    }
+    function piece(){
+      timer=null;
+      if(stopped||signal.aborted||stagedLayers.get(layer)!==prepared)return stop();
+      const g=prepared.shape || prepared.estimate;
+      const until=Math.min(performance.now()+4,end-12);
+      const pending=[];
+      while(cursor<packet.length && performance.now()<until){
+        const i=cursor++, event=packet[i];
+        const own=event.seat===0 && slots.get(event.card?.id);
+        let body=prepared[i];
+        if(!body){
+          body=spares.pop() || makeSpare();
+          if(own)fitFront(body,own,"deal","x");
+          else body.planes.classList.add("flat-flight");
+          prepared.push(body);
+          pending.push(body.object);
+        }
+        const slot=(prepared.scoreTransition?0:gameDuration(135))+gameDuration(58)*i;
+        if(body.compiled)body.compiled=retime(body.compiled,slot);
+        if(!body.compiled && g?.source){
+          const position=order.indexOf(event.seat);
+          const w=Math.max(24,Math.min(g.source.w,49));
+          const point=own?g.slots[ordered.indexOf(own)]:g.dest[position];
+          if(!point || position<0)continue;
+          const target=own?point:at(point,w*.6,w*.88,((i+position)%7)-3);
+          const plan=prepareFlight(layer,g.source,target,{
+            origin:g.origin,prepared:body,face:own || null,size:own ? target : null,
+            flip:own?"deal":null,flipAxis:own||position%2===0?"x":"y",duration:250,compile:true
+          },signal);
+          try { plan?.start(null,[],slot); }
+          catch { body.compiled=null; }
+        }
+      }
+      if(pending.length)layer.append(...pending);
+      if(cursor<packet.length && performance.now()+14<end)timer=setTimeout(piece,0);
+      else stop();
+    }
+    signal.addEventListener("abort",stop,{once:true});
+    prepared.stopFill=stop;
+    piece();
+  }
+
+  async function run(frames, paint, {collectSeat = null, holdOpenTrump = false, release = null, stageLottery = null} = {}) {
     cancel();
     if (document.hidden) return;
     const controller = new AbortController();
     const {signal} = controller;
     active = controller;
-    const layer = document.createElement("div");
-    layer.setAttribute("aria-hidden", "true");
-    layer.inert = true;
-    layer.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:1000;overflow:hidden";
-    document.body.append(layer);
+    const retained=takeDeck(frames);
+    if(retained)window.addEventListener("resize",invalidateGeometry);
+    let early=null;
+    const layer = retained || motionLayer();
+    if (!retained) document.body.append(layer);
+    // Start preparing on the compositor's actual shuffle (or trump cue)
+    // start. Never set a card's start in the past. The visible counters and
+    // hand still change at the controller's original transition.
+    let preparing=true;
+    function preload(endOfCue,printOnly=false,leadIn=0,trump=null) {
+      const prepared=stagedLayers.get(layer);
+      if(!preparing || early || signal.aborted || !prepared?.prepareHand || !canSchedule() ||
+          Number.isInteger(collectSeat)) return;
+      const start=frames[0].type==="trump" && !frames[0].card ? 1 : 0;
+      const packet=frames.slice(start,start+36);
+      if(packet.length!==36 || !packet.every(e=>e.type==="deal"))return;
+      if(!prepared.preview)prepared.preview=prepared.prepareHand(packet[35].state,signal);
+      if(!prepared.preview)return;
+      const slots=new Map(handCards().map(node=>[node.dataset.cardId,node]));
+      if(!prepared.gl && !prepared.prints) {
+        preparePrints(prepared,packet,slots);
+        prepared.prints=true;
+      }
+      if(printOnly){
+        if(!prepared.gl)duringShuffle(prepared,packet,slots,layer,signal,endOfCue);
+        return;
+      }
+      if(slots.size!==9)return;
+      prepared.stopFill?.();
+      if(leadIn && !prepared.shape && prepared.estimate?.slots.length===9 &&
+          prepared.estimate.source && prepared.estimate.dest.every(Boolean) &&
+          prepared.estimate.slots.every(Boolean))prepared.shape=prepared.estimate;
+      prepared.refresh?.();
+      let unlock;
+      const gate=new Promise(ok=>{unlock=ok;});
+      early={gate,unlock,at:endOfCue,leadIn,trump};
+      early.task=deal(packet,paint,layer,signal,null,early);
+      early.task.catch(()=>{});
+    }
     try {
       const still = reduced();
       const first = frames[0];
@@ -1016,11 +2127,27 @@ const TableMotion = (() => {
       // clock probe can otherwise leave the reset fan visible for a frame.
       if (!still && !released) await checkAnimationClock(layer, signal);
       if (signal.aborted) return;
+      let warm=still || retained ? null : warmBacks(frames,signal);
       if (startsFreshDeck(frames)) {
         // Loading normally finishes during the shuffle. A stalled request
         // must never hold an online turn hostage. Rank and suit remain live.
         const openingShuffle = first?.type === "lottery" ? aceTiming.shuffle : undefined;
-        await Promise.all([shuffle(layer, signal, still, openingShuffle), Promise.race([TableCards.ready(), wait(1000, signal)])]);
+        const art=Promise.race([Promise.resolve(TableCards.ready()).catch(()=>false),wait(1000,signal)]);
+        // A direct packet cannot take off behind a still-covered hand.
+        // Use the same bounded decode barrier as the controller.
+        const announced=first.type==="trump" && !first.card;
+        const prepare=first.type==="deal" || announced ? end=>{
+          const trump=announced && document.getElementById("trump");
+          if(announced && (!trump || controller.preparedDeck?.scoreTransition)){
+            preload(end,true);
+            return;
+          }
+          art.then(()=>{
+            if(performance.now()<end)preload(end,false,trump?gameDuration(135):0,trump);
+          }).catch(()=>{checkClockAgain=true;});
+        } : null;
+        const mixing=shuffle(layer,signal,still,openingShuffle,prepare);
+        await Promise.all([mixing,art]);
       }
       if (signal.aborted) return;
       if (still) {
@@ -1070,6 +2197,7 @@ const TableMotion = (() => {
         layer.style.position = "absolute";
         layer.style.zIndex = "42";
         document.getElementById("seats").append(layer);
+        if (collectSeat==null && await openingPacket(frames,paint,stageLottery,layer,signal)) return;
       }
       if (Number.isInteger(collectSeat)) await collect(collectSeat, layer, signal);
       for (let i = 0; i < frames.length && !signal.aborted; i++) {
@@ -1077,7 +2205,14 @@ const TableMotion = (() => {
         if (event.type === "deal") {
           let next = i + 1;
           while (frames[next]?.type === "deal") next++;
-          await deal(frames.slice(i, next), paint, layer, signal);
+          preparing=false;
+          if(early) {
+            early.commit?.();
+            early.unlock();
+            await early.task;
+            early=null;
+          } else await deal(frames.slice(i, next), paint, layer, signal,warm);
+          warm=null;
           i = next - 1;
         } else if (event.type === "bid") {
           await showBid(event, paint, signal);
@@ -1091,30 +2226,53 @@ const TableMotion = (() => {
             await accent(seatFor(event.seat)?.querySelector(".avatar"), 135, signal);
             await wait(60, signal);
           } else if (event.type === "trump") {
+            if(!event.card) {
+              const trump=document.getElementById("trump");
+              if(i===0 && early?.trump){
+                if(!await early.cued && !signal.aborted)await accent(trump,135,signal);
+              }else if(i===0 && retained && trump && canSchedule() && controller.preparedDeck?.scoreTransition){
+                // A live score screen changes the layout of every player.
+                // Let the cue start as soon as the new geometry is visible.
+                await accent(trump,135,signal,preload);
+              }else if(i===0 && retained && trump && canSchedule()){
+                // All tracks submitted before the same rendering update
+                // share a timeline. The first 202.5 ms belong to the cue.
+                preload(null,false,gameDuration(135));
+                await accent(trump,135,signal);
+              } else await accent(trump,135,signal);
+              continue;
+            }
             const face = document.querySelector("[data-indicator] .card");
             const finish = footprint(face);
             const source = footprint(deck());
             if (event.card && finish && source && event.state.set === 1) {
-              await cutForTrump(layer, face, false, signal);
+              await cutForTrump(layer, face, false, signal, source, finish);
               if (holdOpenTrump) await wait(revealPause(event.state), signal);
             } else if (event.card && finish && source) {
+              const origin = layer.getBoundingClientRect();
               const show = temporaryHide(face);
               try {
                 TableFeedback.move();
-                await fly(layer,source,finish,{face,size:finish,flip:"show",flipAxis:"x",duration:295,onLand:TableFeedback.reveal},signal);
+                await fly(layer,source,finish,{face,origin,size:finish,flip:"show",flipAxis:"x",duration:295,onLand:TableFeedback.reveal},signal);
               }
               finally { show(); }
-            } else await accent(document.getElementById("trump"), 135, signal);
+            } else await accent(document.getElementById("trump"), 135, signal,i===0?preload:null);
           }
         }
       }
     } finally {
       controller.abort();
+      if(retained)window.removeEventListener("resize",invalidateGeometry);
+      early?.unlock();
+      clearTracks(controller.preparedDeck);
+      stagedLayers.delete(layer);
       layer.remove();
       if (active === controller) active = null;
     }
   }
 
   return {run, cancel, landingAngle, gameDuration, lotteryPause:aceTiming.winner, revealPause, startsFreshDeck, releasePose,
+    prepareDeck,discardReserve,prepareSurface,
+    canSeek:()=>verifiedClock==="native" && !reduced(),
     openLobbyFan, closeLobbyFan, animateArtwork};
 })();

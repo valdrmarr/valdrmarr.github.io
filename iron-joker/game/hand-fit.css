@@ -45,3 +45,26 @@
     }
   }
 }
+/* On a short phone the score and tools flank the fan. Keep the entire
+   printed card on screen by moving its lane, without shrinking the art.
+   The flight, press and drag all measure this same lane. */
+@media (orientation: landscape) and (min-aspect-ratio: 6/5) and (max-width: 705px) and (max-height: 380px) {
+  #game #player-hand { bottom: 0; }
+  /* The status panel is a sibling of the felt. Use the same 22% lane
+     cap and the 552px clearance as the compact hand, plus its shadow. */
+  #game .game-shell .status-dock,
+  #game[data-format="pairs"] .game-shell .status-dock {
+    --fan-clearance: calc(min(32.2%, (100vw - 552px) * 1.46) + 13px);
+    bottom: calc(var(--safe-bottom) + max(54px, 27%, var(--fan-clearance)));
+  }
+}
+
+/* Match the existing dragging lift even on a compact :active layout.
+   No change to the card, its original transition or the spacing of the fan. */
+@media (orientation: portrait) and (max-width: 400px) {
+  #game #hand button.card.inspecting { translate: 0 -18px; }
+  /* Reserve the full lift above the fan before a finger reaches a card.
+     The hit targets must not jump when the long press is recognised. */
+  #game[data-phase="play"] #seats .seat[data-seat="0"] .identity,
+  #game[data-phase="play"] .table-tools { translate: 0 -16px; }
+}

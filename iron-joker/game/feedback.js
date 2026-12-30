@@ -43,6 +43,8 @@ const TableFeedback = (() => {
     lift:[1418,97], under:[1518,202], bid:[1723,81], slap:[1807,145], reveal:[1807,145]
   };
   const deals = [clips.deal1, clips.deal2, clips.deal3];
+  const dealLevels = [.42, .38, .44];
+  const dealBatches = new Set();
   const placements = [clips.place1, clips.place2];
   const voices = new Map();
   let variation = 0;
@@ -396,6 +398,7 @@ const TableFeedback = (() => {
     clockCheck = undefined;
   }
   function retireOutput() {
+    cancelDeals();
     cancelClockCheck();
     stopMusic();
     disposeStream();
@@ -428,6 +431,7 @@ const TableFeedback = (() => {
       // Only a second failure at the very same position is a hard stall.
       if (stalled()) return;
       stalledAt = start;
+      cancelDeals();
       stopMusic();
       try {
         active.suspend().then(() => {
@@ -492,6 +496,7 @@ const TableFeedback = (() => {
           if (event.target !== context) return;
           const previous = lastState;
           lastState = context.state;
+          if (lastState !== "running") cancelDeals();
           if (lastState === "running") {
             wasRunning = true;
             resumeSince = undefined;
@@ -543,7 +548,10 @@ const TableFeedback = (() => {
       if (!previous) retryMusicAt = 0;
       if (!switchTimer) setGain(musicGain(),.012);
     } else {
-      if (!value) pending = pendingMenu = null;
+      if (!value) {
+        cancelDeals();
+        pending = pendingMenu = null;
+      }
       if (effectsBus) effectsBus.gain.setTargetAtTime(value / 100, context.currentTime, .006);
     }
     if (silent()) restoreAudio();
@@ -630,6 +638,7 @@ const TableFeedback = (() => {
   else bindMixer();
   function restoreAudio() {
     if (!canPlay()) {
+      cancelDeals();
       cancelClockCheck();
       pending = pendingMenu = null;
       pauseMusic();
@@ -647,6 +656,7 @@ const TableFeedback = (() => {
     checkClock();
   }
   document.addEventListener("visibilitychange", restoreAudio);
+  document.addEventListener("freeze", cancelDeals);
   session?.addEventListener?.("statechange", restoreAudio);
   window.addEventListener("pagehide", () => {
     pageActive = false;
@@ -683,6 +693,9 @@ const TableFeedback = (() => {
       pending = {clip, level, rate, effect, at:performance.now()};
       return;
     }
+    startVoice(clip, voice, level, rate, effect);
+  }
+  function startVoice(clip, voice, level, rate, effect, when, batch) {
     const source = context.createBufferSource();
     const sampled = !!effect?.buffer;
     const offset = sampled ? effect.offset : voice === recording ? clip[0] / 1000 : 0;
@@ -699,24 +712,86 @@ const TableFeedback = (() => {
     }
     source.playbackRate.value = rate;
     const gain = context.createGain();
-    const now = context.currentTime;
+    const now = when ?? context.currentTime;
     const end = now + duration / rate;
     const glide = clip === clips.travel;
     gain.gain.setValueAtTime(0, now);
     gain.gain.linearRampToValueAtTime(level, now + Math.min(glide ? .048 : .002, (end-now)*.25));
     gain.gain.setValueAtTime(level, end - Math.min(glide ? .044 : .018, (end-now)*.25));
     gain.gain.linearRampToValueAtTime(0, end);
+    if (batch) batch.track(source, gain);
+    else source.onended = () => { source.disconnect(); gain.disconnect(); };
     source.connect(gain).connect(sampled ? effectsBus : felt);
-    source.onended = () => { source.disconnect(); gain.disconnect(); };
     source.start(now, offset, duration);
   }
   function shuffle() {
     playRecording(clips.shuffle, .66, 1.06);
   }
+  function cancelDeals() {
+    for (const batch of dealBatches) batch.cancel();
+  }
   function deal() {
-    // Let the tails overlap gently at the table's 87 ms deal interval.
-    playRecording(deals[nextDeal], [.42, .38, .44][nextDeal], 1);
+    playRecording(deals[nextDeal], dealLevels[nextDeal], 1);
     nextDeal = (nextDeal + 1) % deals.length;
+  }
+  // Queue only already decoded card sounds. The caller keeps its original
+  // per-card playback path whenever the audio clock or sample bank is cold.
+  function scheduleDeal(count, gapMs, elapsedMs = 0, signal) {
+    if (!Number.isInteger(count) || count < 1 || count > 36 ||
+        !Number.isFinite(gapMs) || gapMs <= 0 || !Number.isFinite(elapsedMs) || elapsedMs < 0 ||
+        signal?.aborted || !volume.effects || !felt || !audible()) return false;
+    const buffers = deals.map(clip => voices.get(clip) || recording);
+    if (buffers.some(buffer => !buffer)) return false;
+    // Never play a backlog after a delayed animation-ready notification.
+    // Sound the current slot now. Future slots keep the original packet epoch.
+    const first = Math.floor(elapsedMs / gapMs);
+    if (first >= count) return true;
+    const epoch = context.currentTime;
+    const priorDeal = nextDeal, priorVariation = variation;
+    const active = new Map();
+    function detach(source) {
+      const gain = active.get(source);
+      if (!gain) return;
+      active.delete(source);
+      source.onended = null;
+      try { source.disconnect(); } catch {}
+      try { gain.disconnect(); } catch {}
+      if (!active.size) cleanup();
+    }
+    function cleanup() {
+      if (dealBatches.delete(batch)) signal?.removeEventListener("abort", cancel);
+    }
+    function cancel() {
+      for (const source of active.keys()) {
+        try { source.stop(); } catch {}
+        detach(source);
+      }
+      cleanup();
+    }
+    const batch = {
+      cancel,
+      track(source, gain) {
+        active.set(source, gain);
+        source.onended = () => detach(source);
+      }
+    };
+    try {
+      dealBatches.add(batch);
+      signal?.addEventListener("abort", cancel, {once:true});
+      for (let i = first; i < count; ++i) {
+        const index = (priorDeal + i) % deals.length;
+        const when = epoch + Math.max(0, i * gapMs - elapsedMs) / 1000;
+        startVoice(deals[index], buffers[index], dealLevels[index], 1, null, when, batch);
+      }
+      nextDeal = (priorDeal + count) % deals.length;
+      return true;
+    } catch {
+      // A partial Web Audio implementation must not double a fallback sound.
+      cancel();
+      nextDeal = priorDeal;
+      variation = priorVariation;
+      return false;
+    }
   }
   function move() {
     playRecording(clips.travel, .39, .96);
@@ -747,7 +822,7 @@ const TableFeedback = (() => {
   function bid(value) {
     playRecording(clips.bid, value === 0 ? .38 : .53);
   }
-  return {shuffle, deal, draw, tap, reveal, move, declare, impact, collect, bid,
+  return {shuffle, deal, scheduleDeal, draw, tap, reveal, move, declare, impact, collect, bid,
     turnWarning: () => menuCue("timer"),
     audible: () => volume.effects > 0 && audible()};
 })();
