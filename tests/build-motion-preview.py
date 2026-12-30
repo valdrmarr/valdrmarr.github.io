@@ -92,7 +92,7 @@ const previewAsset=path=>parent.previewURLs[path];
         src = once(src, "location.assign('/iron-joker/game/?club='+mode+(code?'&room='+code:''))", 'parent.showPreview(mode)')
         src = once(src, '+musicRow()+', '+')
         src = re.sub(r"  case 'about':.*?;break;", """  case 'about':
-   dialog('Горный клуб',lead('Ирон Джокер','Тестовая версия 0.7.19. Доступна партия с ботами. Данные хранятся до закрытия страницы.')+
+   dialog('Горный клуб',lead('Ирон Джокер','Тестовая версия 0.7.20. Доступна партия с ботами. Данные хранятся до закрытия страницы.')+
    btn('close','Готово','plainbtn wide'));break;""", src, flags=re.S)
         src = re.sub(r'const invitation=new URLSearchParams.*?\nelse \{', '{', src, flags=re.S)
         src = re.sub(r'async function inspectSeat\(.*?\n\}', 'async function inspectSeat(){return null}', src, flags=re.S)
@@ -105,7 +105,7 @@ const previewAsset=path=>parent.previewURLs[path];
   enterGame();
   storeGame();
   present();''')
-        src = once(src, 'new URL("bot-turn.js?v=0.7.3", script)', 'parent.previewWorker')
+        src = once(src, 'new URL("bot-turn.js?v=0.7.20", script)', 'parent.previewWorker')
         src = re.sub(r'"art/((?:bot-portraits|seat-\d)\.webp)"',r'previewAsset("game/art/\1")', src)
     elif path == 'game/game-bridge.js':
         src = once(src, 'match !== state && state.phase === "lottery"', 'match !== state && state.round === 0 && state.phase === "bid" && state.players[0].bid === null')
