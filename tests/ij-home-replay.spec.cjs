@@ -39,7 +39,7 @@ async function prepare(t) {
   // shader work, document navigation or the bytes of the production bundle.
   const depthPath = resolve(root, 'themes/depth.js');
   const depth = readFileSync(depthPath, 'utf8');
-  const probe = 'const scene=layout(mesh,theme,time,x,y,drift,control);';
+  const probe = 'const scene=layout(mesh,theme,time,x,y,drift,control,scratch);';
   assert.equal(depth.split(probe).length, 2, 'Expected one WebGL layout call');
   const traced = depth.replace(probe, `
     const poster = time===0 && document.querySelector('#app .depthStage.pending img');

@@ -24,7 +24,7 @@ jobs:
     timeout-minutes: 22
     env:
       MODE: ${{ matrix.mode }}
-      SIGNED_SHA: '9698d595f66c08d1fb78d337a1eb9d642d8a716e13769d6fa11a80546606a5b2'
+      SIGNED_SHA: '0bd93e020765a1cae2e61f6ae36c651191bf781e5720ec7bac8c715113673a21'
       ORIGINAL_SHA: 'f93f4bf50897e6d54991a4d88450ec575c66a1f11528d6cead3e3d08f98b76a7'
       DISPLAY: ':99'
       LIBGL_ALWAYS_SOFTWARE: '1'
@@ -96,7 +96,7 @@ jobs:
               files=[n for n in names if not n.startswith('META-INF/')]
               assert len(files)==230
               contents=hashlib.sha256(b''.join(n.encode()+b'\0'+hashlib.sha256(z.read(n)).digest() for n in files))
-              assert contents.hexdigest()=='131e646ab955ae2cb1e09bf1eefa93805cc1252feab03b62fbbe5116671e9aab', 'APK contents differ from the reviewed build'
+              assert contents.hexdigest()=='828b3124975dc8699f71ad8477b781c20419771a5f11f71cc87b0d1d79a4f321', 'APK contents differ from the reviewed build'
               def read(name):
                   return z.read('assets/www/'+name).decode('utf-8')
               for entry in ('index.html','game/index.html'):

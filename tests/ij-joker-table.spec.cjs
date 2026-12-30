@@ -96,7 +96,7 @@ for (const [width, height, trump, theme] of [[568,260,2,"trick"], [867,390,null,
     assert.ok(fit.gapRight>=0,JSON.stringify(fit));
     assert.ok(fit.corners.every(n=>n>=0 && n<width*.06),JSON.stringify(fit));
     assert.ok(fit.visible.length===9 && fit.visible.every(n=>n>=44),JSON.stringify(fit));
-    assert.ok(Math.abs(fit.depth-.30)<.005, JSON.stringify(fit));
+    assert.ok(Math.abs(fit.depth-(width<=705 && height<=380 ? 0 : .30))<.005, JSON.stringify(fit));
     const contained=await page.evaluate(()=>{
       const button=document.getElementById('set-help');
       return getComputedStyle(button).position==='relative' && button.clientWidth<=44;
@@ -105,7 +105,7 @@ for (const [width, height, trump, theme] of [[568,260,2,"trick"], [867,390,null,
   }
   else assert.ok(fit.dock>height/2);
   assert.ok(fit.gap>0, JSON.stringify(fit));
-  if(width>height)assert.ok(-fit.bottom>fit.cardHeight*.17 && -fit.bottom<fit.cardHeight*.34, JSON.stringify(fit));
+  if(width>height && !(width<=705 && height<=380))assert.ok(-fit.bottom>fit.cardHeight*.17 && -fit.bottom<fit.cardHeight*.34, JSON.stringify(fit));
   else assert.ok(fit.bottom>0);
   await page.locator("#decision .undo").click();
   assert.equal((await measure()).glowing,false);
