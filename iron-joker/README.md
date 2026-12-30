@@ -89,6 +89,6 @@
 
 **SHA-256**
 
-`9698d595f66c08d1fb78d337a1eb9d642d8a716e13769d6fa11a80546606a5b2`
+`0bd93e020765a1cae2e61f6ae36c651191bf781e5720ec7bac8c715113673a21`
 
 [Помощь](https://valdrmarr.github.io/iron-joker/support.html) · [Конфиденциальность](https://valdrmarr.github.io/iron-joker/club-privacy.html)

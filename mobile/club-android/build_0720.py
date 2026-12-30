@@ -19,7 +19,7 @@ ENTRY = ('index.html', 'game/index.html')
 ORIGIN = 'https://iron-joker.youngcarp32.chatgpt.site'
 INVITE = 'https://valdrmarr.github.io/iron-joker/game/'
 PREVIOUS = 'f93f4bf50897e6d54991a4d88450ec575c66a1f11528d6cead3e3d08f98b76a7'
-EXPECTED = '266342442e3bb7f4d858ea732818a25f993e61982c7889e729473f82c7662c9f'
+EXPECTED = '218fe08e626f37c28846ffca07071c7c99fbb3afe61478aae7b557443c84889a'
 DIRECT = Path(__file__).resolve().parent / 'direct'
 WWW = 'assets/www/'
 

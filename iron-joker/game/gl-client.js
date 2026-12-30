@@ -121,6 +121,31 @@
     }catch(e){disable(e.message);return null;}
     return result;
   }
+  function apply(){
+    if(enabled){
+      window.TableGL=api;
+      api.error=null;
+      prepare();
+    }else{
+      if(window.TableGL===api)delete window.TableGL;
+      if(idle!=null){
+        if(window.cancelIdleCallback)window.cancelIdleCallback(idle);
+        else clearTimeout(idle);
+        idle=null;
+      }
+      if(!session&&worker)disable("Disabled");
+    }
+    describe();
+  }
+  if(control){
+    control.checked=enabled;
+    control.addEventListener("change",()=>{
+      enabled=control.checked;
+      try{ClubStore.setItem(key,enabled?"1":"0");}catch{}
+      if(enabled && typeof displayedState!=="undefined" && displayedState)near=displayedState.round>=10;
+      apply();
+    });
+  }
   window.addEventListener("pagehide",()=>disable("Page hidden"));
   window.addEventListener("pageshow",e=>{if(e.persisted)apply();});
   document.addEventListener("visibilitychange",()=>{if(!document.hidden)prepare();});
