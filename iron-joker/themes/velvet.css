@@ -1,0 +1,32 @@
+.ij-velvet{
+ position:absolute;inset:0 0 var(--rail-space,10.4cqh);z-index:3;overflow:hidden;
+ pointer-events:none;contain:layout paint style;isolation:isolate;
+}
+.ij-velvet.across{position:fixed;inset:0;z-index:2147483640;pointer-events:auto}
+.ij-velvet .valve{position:absolute;inset:0;pointer-events:none}
+.ij-velvet .valve i{
+ position:absolute;left:0;top:0;bottom:0;display:block;transform-origin:0 0;will-change:transform;
+ transform:translate3d(-140vw,0,0);background-image:var(--textile);background-repeat:no-repeat
+}
+.ij-velvet .rightwing i{right:0;left:auto;transform-origin:100% 0;transform:translate3d(140vw,0,0)}
+:root[data-velvet]::view-transition-old(root){animation:none!important;opacity:0}
+:root[data-velvet]::view-transition-new(root){animation:none!important;opacity:1;mix-blend-mode:normal}
+:root[data-velvet]::after{display:none!important}
+#game[data-page]{background:var(--rail-bed)}
+#game[data-page] .ij-screen:is(#app,.outgoing){
+ position:absolute;inset:0 0 var(--rail-space,10.4cqh);overflow:hidden;contain:layout paint;
+ background:radial-gradient(ellipse at 50% 20%,var(--glint,#35785826),transparent 79%),var(--rail-bed)
+}
+#game .ij-screen.outgoing{z-index:0;pointer-events:none}
+.ij-screen>.page,.ij-screen>.lobby{height:100cqh;bottom:auto}
+.ij-screen .ij-shade{position:absolute;inset:0;background:#04090b;opacity:0;z-index:7;pointer-events:none}
+#game .lobby .dust{background-image:url("velvet/grain.png");mix-blend-mode:normal;opacity:.025}
+#game .outgoing .beam,#game .outgoing .primary::after{animation-play-state:paused}
+#game .railButton{font-weight:700}
+#game .railButton .ico{filter:none}
+#game .railButton:active{transform:scale(.97)}
+#clubNav :focus-visible{outline-offset:-5px}
+#game .lobby.club.ls .pack{mask-image:linear-gradient(90deg,transparent 0%,#0004 5%,black 13% 88%,transparent),linear-gradient(182deg,transparent 0%,#000 14% 70%,#0007 80%,transparent 86%);mask-composite:intersect}
+@media(prefers-reduced-motion:reduce){#game .railButton:active{transform:none}}
+/* Ignore blind taps on covered actions. Navigation is outside this layer. */
+#game[data-crossing=velvet] .ij-velvet{pointer-events:auto}

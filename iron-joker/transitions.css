@@ -11,23 +11,52 @@ html:root{background-color:var(--ij-curtain)}
 @keyframes ij-home-reveal{from{opacity:0;transform:scale(1.018)}to{opacity:1;transform:none}}
 @keyframes ij-unveil{from{opacity:1}to{opacity:0}}
 @keyframes ij-leave{from{opacity:0}to{opacity:.94}}
-@keyframes ij-dialog-in{from{opacity:0;transform:translateY(9px) scale(.98)}to{opacity:1;transform:none}}
+@keyframes ij-dialog-in{from{opacity:0;transform:translateY(17px) scale(.985)}to{opacity:1;transform:none}}
+@keyframes ij-fade-in{from{opacity:0}}
+@keyframes ij-soft-leave{from{opacity:0}to{opacity:.24}}
+@keyframes ij-push-through{from{opacity:1}to{opacity:0;transform:scale(1.17)}}
+@keyframes ij-dive{from{opacity:.64}to{opacity:1}}
+@keyframes ij-dive-rim{from{transform:scale(.78);opacity:.36}to{transform:none;opacity:1}}
+@keyframes ij-dive-seat{
+ from{translate:var(--in-x,0) var(--in-y);scale:.86}
+ to{translate:0 0;scale:1}
+}
 @media(prefers-reduced-motion:no-preference){
- :root:not([data-motion=reduced])::view-transition-old(root){animation:ij-dissolve .2s ease-out both;mix-blend-mode:normal}
- :root:not([data-motion=reduced])::view-transition-new(root){animation:ij-reveal .34s cubic-bezier(.18,.75,.22,1) both;mix-blend-mode:normal}
+ :root:not([data-motion=reduced])::view-transition-old(root){animation:ij-dissolve .2s cubic-bezier(.23,1,.32,1) both;mix-blend-mode:normal}
+ :root:not([data-motion=reduced])::view-transition-new(root){animation:ij-reveal .28s cubic-bezier(.32,.72,0,1) both;mix-blend-mode:normal}
  :root:has(#clubNav):not([data-motion=reduced])::view-transition-new(root){animation-name:ij-home-reveal}
- :root:not([data-motion=reduced]) #overlay:not([hidden]) .pop,
- :root:not([data-motion=reduced]) dialog[open]:not([id*="order"]):not([id*="bid"]){
-  animation:ij-dialog-in .195s cubic-bezier(.19,.8,.25,1)
+ :root:not([data-motion=reduced]) dialog[open]:not(#sheet):not(#rules):not([id*="order"]):not([id*="bid"]){
+  animation:ij-dialog-in .2s cubic-bezier(.32,.72,0,1)
  }
  :root:not([data-motion=reduced]):is([data-depart],[data-arrival])::after{
   content:"";position:fixed;inset:0;z-index:2147483600;pointer-events:none;background-color:var(--ij-curtain);
-  animation:ij-unveil .31s cubic-bezier(.23,.82,.22,1) both
+  animation:ij-unveil .25s cubic-bezier(.23,1,.32,1) both
  }
  :root:not([data-motion=reduced])[data-depart]::after{
-  animation:ij-leave .23s ease-in both
+  animation:ij-leave .2s ease both
  }
+ :root:not([data-motion=reduced])[data-depart=bots]::after{
+  animation:ij-soft-leave .4s ease both
+ }
+ /* Half speed of the usual .28s entrance. Move the rim and the players
+    out from the centre independently. Keep the deck, slots and flying
+    cards in their real viewport coordinates, even in older WebViews. */
+ :root[data-dive]:not([data-motion=reduced]){
+  --ij-dive:.56s cubic-bezier(.2,.68,.18,1) both
+ }
+ :root[data-dive]:not([data-motion=reduced])::view-transition-old(root){
+  z-index:1;animation:ij-push-through .36s cubic-bezier(.2,.68,.18,1) both;pointer-events:none
+ }
+ :root[data-dive]:not([data-motion=reduced])::view-transition-new(root){animation:none}
+ :root[data-dive] #game{animation:ij-dive var(--ij-dive)}
+ :root[data-dive] #game .felt-body::before{animation:ij-dive-rim var(--ij-dive)}
+ :root[data-dive] #game .identity{animation:ij-dive-seat var(--ij-dive)}
+ :root[data-dive] .seat[data-seat="0"]{--in-x:5cqw;--in-y:-5cqh}
+ :root[data-dive] .seat[data-seat="1"]{--in-x:5cqw;--in-y:3cqh}
+ :root[data-dive] .seat[data-seat="2"]{--in-y:5cqh}
+ :root[data-dive] .seat[data-seat="3"]{--in-x:-5cqw;--in-y:3cqh}
 }
+:root[data-motion=reduced] dialog[open]:not(#sheet):not(#rules){animation:ij-fade-in 140ms linear!important}
 :root[data-motion=reduced]::view-transition-group(*),:root[data-motion=reduced]::view-transition-new(*),:root[data-motion=reduced]::view-transition-old(*){animation-duration:0s!important}
 @media(prefers-reduced-motion:reduce){
  ::view-transition-group(*),::view-transition-new(*),::view-transition-old(*){animation-duration:0s!important}

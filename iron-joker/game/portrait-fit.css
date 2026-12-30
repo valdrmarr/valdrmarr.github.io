@@ -1,3 +1,25 @@
+/* On an immersive phone the camera and header share the same row. Keep
+   the centre clear, without reserving a second row for the full inset.
+   Browser status bars, dialogs and the centre player's safe area are
+   independent of the two controls in the corners. */
+@media (orientation: portrait) and (max-width: 760px) {
+  :root:is([data-immersive], :fullscreen) body:not([data-screen="game"]) main {
+    padding-top: 0;
+    --play-height: calc(var(--screen-height) - max(var(--header), var(--safe-top)) - var(--safe-bottom) - var(--foot));
+  }
+  :root:is([data-immersive], :fullscreen) body:not([data-screen="game"]) .top {
+    height: max(var(--header), var(--safe-top));
+  }
+  :root:is([data-immersive], :fullscreen) .top .brand {
+    font-size: min(1.27rem, 5.1vw);
+  }
+  :root[data-theme="trick"]:is([data-immersive], :fullscreen) .top .brand {
+    font-size: min(1.27rem, 4.8vw);
+  }
+  :root:is([data-immersive], :fullscreen) body[data-screen="game"] .top { top: 7px; }
+  :root:is([data-immersive], :fullscreen) #game #trump { margin-top: 0; }
+}
+
 /* A joining player's image can be taller than it is wide. Keep it out of
    grid track sizing, even before decoding or when a seat is reclaimed. */
 #room-seats, .watch-summary { --portrait-size: clamp(35px, 9.5vw, 40px); }
@@ -73,7 +95,7 @@
 @media (orientation: portrait) and (max-width: 760px) {
   #game #seats {
     --portrait-base: min(clamp(48px, 21.4vw, 113px), 13 * var(--h));
-    --side-top: max(82px, 13.2 * var(--h));
+    --side-top: max(89px, 16.4 * var(--h));
     --side-inset: max(15%, var(--avatar) * .5 + 11px);
   }
   #game .seat[data-seat="1"] { --px: var(--side-inset); }
@@ -85,6 +107,9 @@
   #game .seat[data-seat="2"] .identity {
     top: max(11px, 2.5%);
     flex-direction: column;
+  }
+  :where(:root[data-immersive], :root:fullscreen) #game .seat[data-seat="2"] .identity {
+    top: max(5px, max(11px, 2.5%) - var(--safe-top));
   }
   #game .seat[data-seat="2"] .identity:has(.premium-crown:not([hidden])) {
     top: max(2.5%, var(--crown-room) + 5px);
@@ -133,7 +158,7 @@
   @container card-table (max-height: 665px) {
     #game #seats {
       --portrait-base: min(21.4vw, 12 * var(--h));
-      --side-top: max(69px, 12.7 * var(--h));
+      --side-top: max(74px, 14.7 * var(--h));
     }
     #game .identity { --crown-room: calc(.30 * var(--avatar)); }
     #game .seat[data-seat="0"] .identity { bottom: calc(2% + var(--hand-card)*1.6 + 9px); }
@@ -152,7 +177,7 @@
     #game #seats {
       --portrait-base: min(21.4vw, 11.6 * var(--h));
       --side-inset: max(17%, 53px);
-      --side-top: 66px;
+      --side-top: 71px;
     }
     #game .seat:is([data-seat="1"],[data-seat="3"]) .order-stats {
       flex-direction: row; gap: 4px; font-size: .63rem;
@@ -170,7 +195,7 @@
     #game .table-tools #sheet-open { padding-inline: 4px; }
   }
   @container card-table (max-height: 461px) {
-    #game #seats { --side-top: 54px; --portrait-base: min(20vw, 10.8 * var(--h)); }
+    #game #seats { --side-top: 58px; --portrait-base: min(20vw, 10.8 * var(--h)); }
     #game .seat[data-seat="2"] .identity { top: 10px; }
     #game .seat[data-seat="1"] .identity:has(.premium-crown:not([hidden])) { top: 59px; }
     /* Leave room under the new second line for a played card. The local
@@ -191,8 +216,8 @@
   #game #trump { top: 8px; left: auto; right: calc(var(--edge) + max(44px, var(--nav-target)) + 9px); }
   #game .felt-body {
     --hand-space: min(calc(var(--usable-width) * .668), 1020px);
-    --field-center: calc(48.5 * var(--u));
-    --face: min(var(--face-width), calc(17.9 * var(--u)));
+    --field-center: calc(44.5 * var(--u));
+    --face: min(var(--face-width), calc(16.5 * var(--u)));
   }
   #game #seats {
     --portrait-base: min(clamp(43px, 11.7vw, 135px), 27.4 * var(--h));

@@ -39,7 +39,7 @@
   notice.hidden = menu.hidden = true;
   felt.append(menu,reader,notice);
   const bubbles = new Map();
-  let view, match, opener, timeout, noteTimer, nextSend = 0;
+  let view, match, opener, timeout, noteTimer, queued, nextSend = 0;
   function message(id, seat, source) {
     if (lines[id]) return lines[id];
     const [key, offset] = id.split("-");
@@ -72,6 +72,8 @@
     bubbles.delete(seat);
   }
   function reset() {
+    clearTimeout(queued);
+    queued = null;
     dismiss();
     clearTimeout(noteTimer);
     notice.hidden = true;
@@ -321,8 +323,24 @@
     activate(key,state);
   });
   function send(id) {
-    if (!match || !intro.hidden || game.hidden) return;
-    if (Date.now() < nextSend) return note("Секунду между репликами");
+    if (!match || !intro.hidden || game.hidden || document.hidden) return;
+    if (match[0] === "J" && rooms.reactionWait) {
+      // A slow frame can compress two distinct taps. Keep one intent, never a burst.
+      if (queued != null) return note("Одна реплика уже ждёт отправки");
+      const delay = rooms.reactionWait();
+      if (delay > 0) {
+        const expires = Date.now() + 4000;
+        const target = Number(id.split("-")[1]);
+        const name = view.players[target]?.name;
+        queued = setTimeout(() => {
+          queued = null;
+          if (Date.now() >= expires || view?.players[target]?.name !== name) return note("Реплика отменена");
+          notice.hidden = true;
+          send(id);
+        }, delay);
+        return note("Реплика отправится через " + Math.ceil(delay/1000) + " с");
+      }
+    } else if (Date.now() < nextSend) return note("Секунду между репликами");
     if (!(match === "solo" ? show({seat:0,id}) : rooms.react(id))) {
       note("Не удалось отправить реакцию");
       return;

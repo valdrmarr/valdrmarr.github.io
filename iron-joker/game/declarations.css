@@ -103,6 +103,12 @@
 }
 .suit-button .suit-symbol { font: 700 1.15rem/1 Georgia, serif; }
 .suit-button .suit-name { font: 600 clamp(.61rem, 1.8vw, .75rem)/1.05 var(--ui); }
+#decision #actions .suit-row .suit-button.is-trump {
+  background: linear-gradient(#eefffb, #8effe4);
+  border-color: #d0fff4;
+  box-shadow: 0 0 0 1px #53ffdc, 0 0 6px #22ffcece, 0 0 14px #13f2bf6b;
+}
+#decision .suit-button.is-trump .suit-name { color: #074538; font-weight: 750; }
 .last-call { font-size: .73rem; font-weight: 650; }
 .last-declaration { line-height: 1.45; }
 

@@ -6,6 +6,12 @@
   --pen-size: clamp(1.09rem, 3.8vw, 1.42rem);
   --margin: clamp(4px, 1.4vw, 17px);
   --heading-height: 34px;
+  /* The [open] attribute disappears before the exit transition ends. */
+  position: fixed;
+  inset: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+  margin: auto;
+  max-width: calc(var(--usable-width) - 16px);
+  flex-direction: column;
   border: 1px solid #d5c9b2;
   border-radius: 2px 3px 5px 2px;
   padding: 0 var(--margin) 4px;
@@ -22,9 +28,9 @@
   color: var(--ink);
   box-shadow: 0 1px #b1a68d, 1px 3px #f4eddd, 1px 4px #a09681, 3px 6px #e6decb,
     -2px 9px 10px #0f0b065c, 0 25px 65px #06070689;
-  transform: none;
+  transform: var(--sheet-pose, none);
 }
-#sheet[open] { display: flex; flex-direction: column; animation: none; }
+#sheet[open] { display: flex; transform: none; animation: none; }
 #sheet::backdrop { background: #070e0bd1; }
 #sheet::before, #sheet::after { content: ""; position: absolute; pointer-events: none; }
 #sheet::before {
@@ -111,6 +117,7 @@
 }
 #sheet-scroll:focus-visible { outline: 2px solid #687c99; outline-offset: -2px; }
 #history {
+  position: relative;
   width: 100%;
   table-layout: fixed;
   border-collapse: separate;
@@ -350,11 +357,35 @@
   #sheet-team-result dt { font-size: .72rem; }
   #sheet-team-result dd { font-size: 1rem; }
 }
-html[data-motion="full"] #sheet {
+/* Only the paper moves. Native dialog dismissal restores focus immediately,
+   even when the next tap reverses the transition before the paper disappears. */
+#sheet, #sheet::backdrop {
+  --sheet-time: 160ms;
+  --sheet-ease: cubic-bezier(.2,.8,.2,1);
   opacity: 0;
-  transform: translateY(min(28svh, 150px));
-  transition: opacity .2s ease-out, transform .26s cubic-bezier(.2,.72,.24,1),
-    overlay .26s allow-discrete, display .26s allow-discrete;
+  transition: opacity var(--sheet-time) linear, transform var(--sheet-time) var(--sheet-ease),
+    overlay var(--sheet-time) allow-discrete, display var(--sheet-time) allow-discrete;
 }
-html[data-motion="full"] #sheet[open] { opacity: 1; transform: translateY(0); }
-@starting-style { html[data-motion="full"] #sheet[open] { opacity: 0; transform: translateY(min(28svh, 150px)); } }
+#sheet:not([open]), #sheet:not([open])::backdrop { pointer-events: none; }
+#sheet[open], #sheet[open]::backdrop {
+  --sheet-time: 260ms;
+  --sheet-ease: cubic-bezier(.32,.72,0,1);
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html[data-motion="full"] #sheet { --sheet-pose: translateY(64px) rotate(-2.6deg) scale(.95); }
+}
+/* Override the blanket zero-duration rule in table.css for this fade only. */
+html[data-motion="reduced"] #sheet,
+html[data-motion="reduced"] #sheet::backdrop { transition-duration: 140ms !important; }
+html[data-motion="reduced"] #sheet:not([open]),
+html[data-motion="reduced"] #sheet:not([open])::backdrop { transition-duration: 100ms !important; }
+@starting-style {
+  #sheet[open], #sheet[open]::backdrop { opacity: 0; }
+  #sheet[open] { transform: var(--sheet-pose, none); }
+}
+@supports not (transition-behavior: allow-discrete) {
+  @keyframes sheet-enter { from { opacity: 0; transform: var(--sheet-pose, none); } }
+  #sheet[open] { animation: sheet-enter var(--sheet-time) var(--sheet-ease); }
+  html[data-motion="reduced"] #sheet[open] { animation-duration: 140ms !important; }
+}

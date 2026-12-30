@@ -1,0 +1,30 @@
+name: Compile Android manual update channel
+on:
+  push:
+    branches: [qa/ij-build-updater-7017]
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: mobile/club-android/direct
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build the new Android secondary DEX from source twice
+        run: |
+          bash mobile/club-android/direct/compile.sh
+          cp mobile/club-android/direct/classes2.dex "$RUNNER_TEMP/classes2.dex"
+          bash mobile/club-android/direct/compile.sh
+          cmp mobile/club-android/direct/classes2.dex "$RUNNER_TEMP/classes2.dex"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: updater-dex-7017
+          path: ${{ runner.temp }}/classes2.dex
+          retention-days: 1

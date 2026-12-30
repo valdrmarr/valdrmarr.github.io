@@ -1,0 +1,174 @@
+// Android's local release check UI. No external requests. Usage:
+// node ij-update.spec.cjs /path/to/unpacked/assets/www [/path/to/ij-update.js]
+const {chromium} = require('playwright');
+const fs = require('node:fs');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+if (!process.argv[2]) throw new Error('Expected a path to the extracted APK assets/www');
+const www = path.resolve(process.argv[2]);
+const js = path.resolve(process.argv[3] || path.join(__dirname,'ij-update.js'));
+const current = 'ij-direct:7019:7019:0.7.19';
+const previous = 'ij-direct:7019:7018:0.7.18';
+const newer = 'ij-direct:7019:7020:0.7.20';
+const key = 'ij.direct.newer.7019';
+const ttl = 24 * 60 * 60 * 1000;
+const link = 'https://github.com/valdrmarr/valdrmarr.github.io/releases/download/android-latest/Iron-Joker.apk';
+const host = 'https://ij.local';
+const errors = [];
+
+async function run(browser, width, height, theme) {
+  const p = await browser.newPage({viewport:{width,height}, hasTouch:true, isMobile:true,
+    serviceWorkers:'block', locale:'ru-RU', reducedMotion:'reduce'});
+  p.setDefaultTimeout(5000);
+  p.on('pageerror', e => errors.push(e.message));
+  await p.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.origin!==host || route.request().method()!=='GET') return route.abort();
+    const name = url.pathname==='/' ? 'index.html' : url.pathname.slice(1);
+    const local = path.resolve(www,name);
+    if (!local.startsWith(www + path.sep)) return route.abort();
+    const file = name==='ij-update.js' ? js : local;
+    return fs.statSync(file,{throwIfNoEntry:false})?.isFile() ?
+      route.fulfill({path:file}) : route.fulfill({status:404});
+  });
+  await p.routeWebSocket('**/*', ws=>ws.close());
+  await p.addInitScript(theme=>{
+    localStorage.setItem('iron-joker.nickname','Влад');
+    localStorage.setItem('iron-joker.club-settings',JSON.stringify({theme}));
+    // The prior app saw the release before it was installed.
+    localStorage.setItem('ij.direct.newer.7018', JSON.stringify({message:'ij-direct:7018:7019:0.7.19', time:Date.now()}));
+  },theme);
+  const button = p.locator('#app #ij-download');
+  const lobby = p.locator('#app .lobby.'+theme);
+  const dialog = p.locator('#ij-version[open]');
+  const status = dialog.locator('strong');
+  const send = (data, origin = '') => p.evaluate(({data,origin})=>
+    window.dispatchEvent(new MessageEvent('message',{data,origin})), {data,origin});
+  const home = async visible => {
+    await lobby.waitFor();
+    assert.equal(await button.count(),visible ? 1 : 0);
+    assert.equal(await p.locator('#app .lobby header.has-update').count(),visible ? 1 : 0);
+    if (visible) await verify('Обновить');
+    if (!visible) assert.equal(await p.locator('#app .lobby .homeName').isVisible(),true);
+  };
+  const verify = async label => {
+    await button.waitFor();
+    assert.equal(await button.textContent(),label);
+    assert.equal(await button.getAttribute('aria-label'),label);
+    assert.equal(await button.evaluate(el=>{
+      const {x,y,width:w,height:h} = el.getBoundingClientRect();
+      return w>=44 && h>=44 && x>=0 && y>=0 && x+w<=innerWidth && y+h<=innerHeight &&
+        document.elementFromPoint(x+w/2,y+h/2)===el;
+    }),true,'tap target '+width+'x'+height);
+  };
+  const settings = async () => {
+    await p.locator('#app [data-a="go:settings"]').first().click();
+    await p.locator('#app .v-settings').waitFor();
+    await p.waitForFunction(()=>!document.querySelector('.outgoing'));
+  };
+  const back = async () => {
+    assert(await p.evaluate(()=>window.ironJokerBack()));
+    await dialog.waitFor({state:'hidden'});
+    await p.waitForFunction(()=>!document.querySelector('.outgoing'));
+  };
+  const ok = async () => {
+    await status.getByText('Установлена последняя версия').waitFor();
+    assert(!await dialog.locator('a').isVisible());
+    assert(!await dialog.getByText('Повторить проверку').isVisible());
+    await dialog.getByText('Закрыть').click();
+  };
+  const attach = reply=>p.evaluate(reply=>{
+    window.reply=reply;
+    const c=new MessageChannel();
+    window.requests=0;
+    c.port1.onmessage=({data})=>{
+      if(data==='check'){
+        window.requests++;
+        c.port1.postMessage(window.reply);
+      }
+    };
+    window.dispatchEvent(new MessageEvent('message',{data:'ij-update-port', ports:[c.port2]}));
+    window.stub=c;
+  },reply);
+  await p.goto(host+'/');
+  await home(false);
+  for (const data of [current, previous, 'ij-direct:7018:7020:0.7.20',
+    'ij-direct:7019:2147483648:0.7.20','ij-direct:7019:7020:https://foo.local/','error']) {
+    await send(data);
+    await home(false);
+  }
+  await send(newer,'https://foreign.local');
+  await home(false);
+  await settings();
+  await verify('Проверить обновления');
+  await button.click();
+  await attach(current);
+  await ok();
+  await back();
+  await home(false);
+  await send(newer);
+  await home(true);
+  await p.evaluate(reply=>{window.reply=reply; window.stub.port1.postMessage('ij-update-probe')}, newer);
+  await button.click();
+  await status.getByText('Доступна версия 0.7.20').waitFor();
+  assert.equal(await dialog.locator('a').getAttribute('href'),link);
+  await back();
+  await settings();
+  await verify('Обновить до 0.7.20');
+  await p.evaluate(()=>window.reply='error');
+  await button.click();
+  await status.getByText('Не удалось проверить версию').waitFor();
+  assert.equal(await dialog.locator('a').getAttribute('href'),link);
+  await p.evaluate(reply=>window.reply=reply,current);
+  await dialog.getByText('Повторить проверку').click();
+  await ok();
+  await verify('Проверить обновления');
+  assert.equal(await p.evaluate(()=>window.requests),4);
+  await back();
+  await home(false);
+  await send(newer);
+  await home(true);
+  await send(current);
+  await home(false);
+  assert.equal(await p.evaluate(key=>localStorage.getItem(key),key),null);
+  if (width===360) {
+    await send(newer);
+    await p.reload();
+    await home(true);
+    await p.evaluate(({key,ttl})=>{
+      const saved=JSON.parse(localStorage.getItem(key));
+      localStorage.setItem(key,JSON.stringify({...saved,time:Date.now()-ttl+1700}));
+    },{key,ttl});
+    await p.reload();
+    await home(true);
+    await button.waitFor({state:'detached'});
+    await home(false);
+    assert.equal(await p.evaluate(key=>localStorage.getItem(key),key),null);
+    for(const age of [ttl+1, -ttl]){
+      await p.evaluate(({key,message,age})=>localStorage.setItem(key,JSON.stringify({message,time:Date.now()-age})),{key,message:newer,age});
+      await p.reload();
+      await home(false);
+    }
+    await send(newer);
+    await home(true);
+    await p.evaluate(ttl=>{
+      const future=Date.now()+ttl+1;
+      Date.now=()=>future;
+      window.dispatchEvent(new Event('ij-resume'));
+    },ttl);
+    await home(false);
+  }
+  await p.close();
+  console.log('PASS',width,height,theme);
+}
+
+(async()=>{
+  const b=await chromium.launch({executablePath:process.env.CHROMIUM||chromium.executablePath(),
+    args:['--disable-webgl','--disable-background-networking']});
+  try {
+    for(const args of [[360,800,'club'],[844,390,'fan'],[320,568,'trick'],[412,915,'flight'],[640,320,'club']])
+      await run(b,...args);
+    assert.deepEqual(errors,[]);
+    console.log('PASS Android 7019 update visibility, expiry, cached planes, retry, dialog, installed-version migration');
+  } finally {await b.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

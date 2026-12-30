@@ -117,14 +117,18 @@
     const nativeSave = window.storeGame;
     const soloKey = "iron-joker.club-solo";
     let key = get(soloKey) || "solo:previous";
+    let match = state, pendingId;
     window.storeGame = function() {
-      nativeSave();
-      if (state.phase === "lottery") {
-        key = "solo:" + Date.now().toString(36);
-        put(soloKey,key);
+      // The first successful save may come several turns after the lottery.
+      if (match !== state && state.phase === "lottery") {
+        match = state;
+        pendingId = "solo:" + Date.now().toString(36);
       }
+      if (!nativeSave(pendingId)) return false;
+      if (pendingId) { key = pendingId; pendingId = null; }
       credit(state,key);
       window.ClubAccount?.saveGame?.();
+      return true;
     };
     window.TableRooms.on(({room,view}) => {
       if (room && !room.spectator && view) credit(view, "room:" + room.code + ":" + (room.matchNumber ?? 1));
@@ -169,8 +173,13 @@
     });
     // The controller briefly switches to lobby when it opens a room.
     // Wait for that synchronous transition to finish before navigating.
+    let enteringBots = mode === "bots";
     function handleScreen() {
       if (screen() === "lobby" && !restart.open) return home();
+      if (enteringBots && screen() === "game" && !state?.online) {
+        enteringBots = false;
+        window.ClubShell?.dive?.();
+      }
       if (screen() === "game" && !state?.online) {
         const url = new URL(location.href);
         if (url.searchParams.get("club") !== "solo") {

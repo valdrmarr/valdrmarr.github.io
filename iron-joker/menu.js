@@ -1,7 +1,8 @@
 (()=>{
 'use strict';
 const $=id=>document.getElementById(id);
-const app=$('app'),box=$('overlay'),game=$('game');
+let app=$('app');
+const box=$('overlay'),game=$('game');
 const icons={
 sound:'M3 9h4l6-6v18l-6-6H3z M17 7q5 5 0 10M20 4q7 8 0 16',
 mute:'M3 9h4l6-6v18l-6-6H3z M17 9l6 6M23 9l-6 6',
@@ -98,8 +99,7 @@ const checks=new Map();
 function savedSeats(){
  const seats=[];
  try{
-  for(let i=0;i<ClubStore.length;i++){
-   const k=ClubStore.key(i);
+  for(const k of ClubStore.keys()){
    if(!k?.startsWith(seatPrefix))continue;
    const seat=json(k);
    if(k!==seatPrefix+seat.code||!/^[JSR][ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(seat.code)||
@@ -202,9 +202,23 @@ const navs=[['home','Главная'],['rank','Рейтинг'],['friends','Др
 const rootTab=id=>navs.findIndex(([tab])=>tab===id);
 const rail=$('clubNav');
 rail.innerHTML='<i aria-hidden="true"></i>'+navs.map(([id,n])=>btn('go:'+id,ico(id==='rank'?'cup':id)+'<span>'+n+'</span>','railButton')).join('');
+const line=rail.firstElementChild,glide='cubic-bezier(.2,.8,.2,1)';
+const drawer='cubic-bezier(.32,.72,0,1)', easeOut='cubic-bezier(.23,1,.32,1)';
+let keyboard=false;
+const canAnimate=()=>!keyboard&&!document.hidden&&typeof app.animate==='function';
+const pageTiming=()=>ClubShell.quiet()?{duration:140,easing:'linear'}:{duration:600,easing:glide};
 function updateRail(){
- const parent=view==='medals'?'profile':rootTab(view)>=0?view:trail.find(entry=>rootTab(entry.id)>=0)?.id||'home';
- rail.style.setProperty('--tab',String(rootTab(parent)));
+ const parent=view==='medals'?'profile':rootTab(view)>=0?view:trail.slice().reverse().find(entry=>rootTab(entry.id)>=0)?.id||'home';
+ const next=String(rootTab(parent));
+ const previous=rail.style.getPropertyValue('--tab');
+ if(previous!==next){
+  // Sample an interrupted slide before retargeting it, even on a quick reversal.
+  const moving=previous!==''&&canAnimate();
+  const from=moving&&!ClubShell.quiet()?getComputedStyle(line).transform:null;
+  line.getAnimations?.().forEach(a=>a.cancel());
+  rail.style.setProperty('--tab',next);
+  if(moving)line.animate(from?[{transform:from},{}]:[{opacity:0},{opacity:1}],pageTiming());
+ }
  for(const button of rail.querySelectorAll('button')){
   if(button.dataset.a==='go:'+parent)button.setAttribute('aria-current',view===parent?'page':'location');
   else button.removeAttribute('aria-current')
@@ -212,7 +226,43 @@ function updateRail(){
 }
 function toast(text){$('toast').textContent=text;$('toast').className='on';clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').className='',2600)}
 function setOrient(){game.className=window.ClubScreen?.followViewport||state.orient==='auto'?'':state.orient}
-function hideModal(){modal='';box.hidden=true;box.innerHTML='';app.inert=rail.inert=false}
+const shade=document.createElement('div');
+shade.className='dialogShade';
+box.before(shade);
+let opener;
+// Only the scrim fades. Fading the ancestor as well would square the
+// opacity of the sheet and expose the underlying page on every nested step.
+function moveDialog(opening,nested=false){
+ const panel=box.firstElementChild,still=ClubShell.quiet();
+ const sheet=!still&&panel.classList.contains('setupSheet')&&getComputedStyle(panel).alignSelf==='end';
+ const duration=still?(opening?140:100):sheet?(opening?300:220):opening?220:160;
+ const rest={opacity:1,transform:'none'};
+ const pose=sheet?{opacity:1,transform:'translateY(100%)'}:
+  {opacity:0,transform:nested?'translateX(6%)':'translateY(17px) scale(.97)'};
+ const current=opening?pose:getComputedStyle(panel);
+ const start={opacity:current.opacity,transform:current.transform};
+ if(still){delete start.transform;delete rest.transform}
+ panel.getAnimations().forEach(a=>a.cancel());
+
+ return panel.animate(opening?[start,rest]:[start,still?{opacity:0}:pose],{
+  duration,easing:still?'linear':sheet?drawer:easeOut,fill:opening?'none':'forwards'
+ });
+}
+function hideModal(){
+ if(!modal)return;
+ modal='';shade.classList.remove('lit');app.inert=rail.inert=false;
+ const panel=box.firstElementChild;
+ box.inert=true;
+ if(opener?.isConnected)opener.focus({preventScroll:true});
+ opener=null;
+ function clear(){
+  if(!modal&&panel===box.firstElementChild){box.hidden=true;box.replaceChildren()}
+ }
+ if(canAnimate()){
+  const exit=moveDialog(false);
+  exit.onfinish=exit.oncancel=clear;
+ }else clear()
+}
 
 const peak='<img class="peak" alt="" src="/iron-joker/mountain.svg">';
 let releaseDepth=null;
@@ -239,7 +289,7 @@ function lobby(){
  const title='<div class="heading"><div class="badge"><i></i>'+peak+'<span>Горный клуб</span><i></i></div><h1>Ирон <em>Джокер</em></h1></div>';
  const summary=homeSummary(active),primary=homePrimary(active);
  const secondary=btn('launch:friends',ico('friends')+'<span>С друзьями</span>'+ico('arrow','arrow'),'invite');
- return '<div class="lobby '+state.theme+(state.reduced?'':' live')+(active?' hasMatch':'')+'" data-theme="'+state.theme+'">'+
+ return '<div class="lobby '+state.theme+(ClubShell.quiet()?'':' live')+(active?' hasMatch':'')+'" data-theme="'+state.theme+'">'+
   '<div class="homeSafe"><header>'+profile+tools+'</header>'+
   '<div class="homeStage"><div class="homeArt">'+themeArt()+'</div>'+title+
   '<div class="summary">'+summary+'</div><div class="startButtons">'+primary+secondary+'</div></div>'+
@@ -249,7 +299,8 @@ function lobby(){
 // Artwork and buttons share the same design coordinates. The header and navigation
 // use the physical safe area, including the game's manually selected orientation.
 function sizeHome(){
- const safe=app.querySelector('.homeSafe');
+ const safe=homePlane?.querySelector('.homeSafe');
+ if(homePlane?.hidden)return;
  if(!safe)return;
  const w=safe.clientWidth,h=safe.clientHeight;
  const wide=w>=h*1.12;
@@ -275,28 +326,6 @@ function themePicker(){
  box.querySelector('.pop').classList.add('themeDialog');
 }
 
-function paint(){
- releaseDepth?.();releaseDepth=null;
- homeSize?.disconnect();
- setOrient();
- ClubShell.apply(state.theme,state.reduced);
- updateRail();
- game.dataset.page=view;
- if(view==='home'){
-  app.innerHTML=lobby();
-  sizeHome();
-  homeSize?.observe(app.querySelector('.homeSafe'));
-  const stage=app.querySelector('.depthStage');
-  if(stage){
-   if(typeof ClubDepth!=='undefined')releaseDepth=ClubDepth.mount(stage,state.theme);
-   else stage.classList.remove('pending')
-  }
-  return
- }
- const [title,content]=pages[view]();
- app.innerHTML='<div class="scene"></div><div class="page section v-'+view+'"><div class="panel"><div class="bar">'+ib('back','back','Назад','circle')+'<h1>'+title+'</h1>'+(view==='settings'?ib('home','go:home','На главную','circle'):ib('settings','go:settings','Настройки','circle'))+'</div><div class="scroll" id="scroll">'+content+'</div></div></div>'
-}
-
 // Settings change from one column to two. The old scroll offset can put
 // the newly selected row behind the header after the device turns.
 function revealScreenChoice(){
@@ -317,16 +346,44 @@ function revealScreenChoice(){
   setTimeout(()=>query.removeEventListener?.('change',reveal),8000);
  }
 }
-function refresh(){let top=$('scroll')?.scrollTop||0;render();if($('scroll'))$('scroll').scrollTop=top}
+function remember(){
+ return {id:view,scroll:$('scroll')?.scrollTop||0,
+  open:Array.from(app.querySelectorAll('.rules details'),section=>section.open)}
+}
+function restore(saved){
+ if(!saved||saved.id!==view)return;
+ app.querySelectorAll('.rules details').forEach((section,i)=>section.open=saved.open[i]);
+ if($('scroll'))$('scroll').scrollTop=saved.scroll
+}
+function refresh(){if(run){refreshPending=true;return}const saved=remember();render();restore(saved)}
 function dialog(title,content){
  clearTimeout(toastTimer);$('toast').className='';
+ const nested=!!modal;
+ if(!nested)opener=document.activeElement;
+ shade.classList.add('lit');
+ box.inert=false;
  modal=title;app.inert=rail.inert=true;box.innerHTML='<section class="pop" role="dialog" aria-modal="true" aria-label="'+title+'"><div class="bar"><h2>'+title+'</h2>'+ib('x','close','Закрыть','circle')+'</div><div class="poptext">'+content+'</div></section>';box.hidden=false;
+ if(box.querySelector('.gameSetup'))box.firstElementChild.classList.add('setupSheet');
+ if(canAnimate())moveDialog(true,nested);
  const first=box.querySelector('input:not([readonly])');
  if(first&&first.id!=='nickname'&&(first.id!=='flagQuery'||matchMedia('(pointer:fine)').matches))first.focus();
  else box.querySelector('.sel, .bar button')?.focus({preventScroll:true})
 }
 function confirm(title,desc,yes,act,no='close',decline='Отмена'){dialog(title,'<p>'+desc+'</p><div class="actions">'+btn(act,yes,'goldbtn')+btn(no,decline)+'</div>')}
-const segments=(which,items,index)=>'<div class="tabs">'+items.map((s,i)=>btn(which+':'+i,s,i===index?'pressed':'','aria-pressed="'+(i===index)+'"')).join('')+'</div>';
+function segments(which,items,index){
+ const row=items.map((s,i)=>btn(which+':'+i,s,i===index?'pressed':'','aria-pressed="'+(i===index)+'"')).join('');
+ return '<div class="tabs segmented" style="--parts:'+items.length+';--choice:'+index+'"><i aria-hidden="true"></i>'+row+'</div>'
+}
+function selectSegment(root,action,index){
+ const target=root.querySelector('[data-a="'+action+':'+index+'"]');
+ if(!target)return;
+ const row=target.parentElement;
+ row.style.setProperty('--choice',index);
+ for(const button of row.querySelectorAll('button')){
+  button.classList.toggle('pressed',button===target);
+  button.setAttribute('aria-pressed',String(button===target))
+ }
+}
 const one=(title,desc,icon,act,extra='')=>btn(act,'<span class="symbol">'+ico(icon)+'</span><span class="desc"><strong>'+title+'</strong><small>'+desc+'</small></span>'+(extra||ico('chev')),'choice');
 const master=(title,text)=>'<aside class="guide"><div class="gmsg"><div class="kicker">Мастер игры</div><h2>'+title+'</h2><p>'+text+'</p></div></aside>';
 const info=s=>'<p class="hint">'+s+'</p>';
@@ -445,17 +502,24 @@ function selectFace(index){
  box.querySelector('.facePreview').innerHTML=av(index)+'<strong>'+faceNames[index]+'</strong>'
 }
 
-const pages={
- play:()=>['Выбор игры',two(master('Сыграем?','У каждого по девять карт. В начале раздачи назови число взяток и постарайся взять ровно столько.'),listing(
- (interruptedSolo()?mode('Продолжить с ботами','Прерванная партия','cards','launch:solo'):'')+startBots()+friendsGame()+
- mode('Настроить партию',settingsLine(),'settings','setup')+
- mode('Правила игры','Пульки, джокеры и подсчёт очков','book','go:rules')))],
-};
+function play(){
+ const saved=interruptedSolo();
+ const primary=btn(saved?'launch:solo':'launch:bots',
+  '<span class="symbol">'+ico('cards')+'</span><span class="desc"><strong>'+
+  (saved?'Продолжить с ботами':'Начать с ботами')+'</strong><small>'+
+  (saved?'Вернуться к текущей раздаче':settingsLine())+'</small></span>'+ico('arrow'),'choice startMatch');
+ const configure=btn('setup',ico('settings')+'<span>Настроить партию</span>'+ico('chev'),'matchOptions','aria-haspopup="dialog"');
+ const help=btn('go:rules',ico('book')+'Правила игры','readRules');
+ return ['Игровой зал',two(master('Сыграем?', 'Закажи столько взяток, сколько сможешь взять. Точный заказ приносит больше очков.'),
+  '<div class="playModes">'+primary+(saved?mode('Новая партия с ботами',settingsLine(),'add','launch:bots'):'')+
+  configure+friendsGame()+'</div>'+help)];
+}
+const pages={play};
 function settingsLine(){
  return (state.pairs?'Пара на пару':'Каждый за себя')+' · '+['Новичок','Любитель','Профи'][state.ai]
 }
 
-Object.assign(pages,{ rules:()=>['Правила',two(master('Слово за тобой','Закажи число взяток. За точный заказ получишь больше очков.'),lead('Полная партия','Правила «Ирон Джокера»')+'<div class="rules">'+rules.map(([n,txt],i)=>'<details '+(!i?'open':'')+'><summary>'+n+ico('chev')+'</summary><p>'+txt+'</p></details>').join('')+'</div>'+btn('launch:bots','Попробовать с ботами','goldbtn wide'))],
+Object.assign(pages,{ rules:()=>['Правила',two(master('Слово за тобой','Закажи число взяток. За точный заказ получишь больше очков.'),'<div class="rules">'+rules.map(([n,txt],i)=>'<details '+(!i?'open':'')+'><summary>'+n+ico('chev')+'</summary><p>'+txt+'</p></details>').join('')+'</div>'+btn('launch:bots','Попробовать с ботами','goldbtn wide'))],
 });
 const audioParking=$('parking'), mixer=$('mixer'), speaker=$('sound-toggle');
 speaker.innerHTML='<span class="soundOn">'+ico('sound')+'</span><span class="soundOff">'+ico('mute')+'</span>';
@@ -465,36 +529,252 @@ function volumeStyle(){
 mixer.addEventListener('input',volumeStyle);
 mixer.addEventListener('click',volumeStyle);
 document.addEventListener('DOMContentLoaded',volumeStyle);
-function render(){
- // Keep the actual controls bound by the shared 0.6.4 mixer across page changes.
- audioParking.append(speaker,mixer);
- paint();
- $('soundSlot')?.replaceWith(speaker);
- if(view==='settings')window.ClubScreen?.paint();
- if($('mixerSlot')){ $('mixerSlot').replaceWith(mixer);ClubMusic.tell(ClubMusic.message) }
- volumeStyle();
+// Keep the expensive card canvas attached. Other pages are rebuilt from the
+// latest game, profile and saved-seat data whenever they become active.
+let homePlane=null,homeStamp='',run=null,queued=null,refreshPending=false;
+const travel='cubic-bezier(.25,.36,.33,1)';
+function sizeStage(){
+ const space=game.clientHeight-rail.offsetTop;
+ if(space>0)game.style.setProperty('--rail-space',space+'px');
 }
-function show(to,back=false,scroll=0){
- if(!Object.hasOwn(pages,to)&&to!=='home')return;
- hideModal();nextMode='';
- if(to===view){
-  $('scroll')?.scrollTo?.({top:0,behavior:ClubShell.quiet()?'instant':'smooth'});
-  return
+function homeKey(){
+ return JSON.stringify([state.theme,state.nickname,state.face,state.flag,ClubShell.quiet()]);
+}
+function fillPlane(holdIntro=false){
+ setOrient();
+ ClubShell.apply(state.theme,state.reduced);
+ app.className='ij-screen';
+ app.pageKey=view;
+ if(view==='home'){
+  releaseDepth?.();releaseDepth=null;
+  homeSize?.disconnect();
+  homePlane=app;homeStamp=homeKey();
+  app.innerHTML=lobby();
+  app.querySelector('#soundSlot').replaceWith(speaker);
+  const stage=app.querySelector('.depthStage');
+  sizeHome();
+  homeSize?.observe(app.querySelector('.homeSafe'));
+  if(stage){
+   if(typeof ClubDepth!=='undefined'&&!ClubShell.quiet())releaseDepth=ClubDepth.mount(stage,state.theme,holdIntro);
+   else stage.classList.remove('pending')
+  }
+ }else{
+  const [title,content]=pages[view]();
+  app.innerHTML='<div class="page section v-'+view+'"><div class="panel"><div class="bar">'+ib('back','back','Назад','circle')+'<h1>'+title+'</h1>'+(view==='settings'?ib('home','go:home','На главную','circle'):ib('settings','go:settings','Настройки','circle'))+'</div><div class="scroll" id="scroll">'+content+'</div></div></div>';
+  if(view==='settings'){
+   window.ClubScreen?.paint();
+   if($('mixerSlot')){$('mixerSlot').replaceWith(mixer);ClubMusic.tell(ClubMusic.message)}
+   volumeStyle();
+  }
  }
- const was=view, from=rootTab(was), dest=rootTab(to);
- if(to==='home'||dest>=0&&!back)trail=[];
- else if(!back)trail.push({id:view,scroll:$('scroll')?.scrollTop||0});
+ const shade=document.createElement('div');shade.className='ij-shade';app.append(shade);
+}
+function deactivate(plane){
+ plane.removeAttribute('id');
+ plane.inert=true;
+ plane.setAttribute('aria-hidden','true');
+ plane.classList.add('outgoing');
+ plane.ids=[...plane.querySelectorAll('[id]')].map(el=>[el,el.id]);
+ for(const [el] of plane.ids)el.removeAttribute('id')
+}
+function restoreIds(plane){
+ for(const [el,id] of plane.ids||[])el.id=id;
+ plane.ids=null;
+}
+function activate(plane){
+ app=plane;app.id='app';restoreIds(app);
+ app.inert=false;app.removeAttribute('aria-hidden');app.hidden=false;
+ app.classList.remove('outgoing');
+ view=app.pageKey;
+ game.dataset.page=view;
+ updateRail();
+}
+function retire(plane){
+ if(!plane)return;
+ if(plane.contains(mixer))audioParking.append(mixer);
+ restoreIds(plane);
+ if(plane===homePlane){
+  plane.classList.remove('outgoing');
+  plane.hidden=true;
+ }else plane.remove();
+}
+function render(){
+ if(run)finishRun();
+ fillPlane();
+ activate(app);
+ sizeStage();window.ClubVelvet?.warm(game,state.theme);
+}
+function makePlane(to){
  view=to;
- render();
- const panel=$('scroll');
- if(panel&&scroll)panel.scrollTop=scroll;
- ClubShell.enter(app,back||to==='home' ? -1 : from>=0&&dest>=0 ? Math.sign(dest-from) : 1);
+ if(to==='home'&&homePlane&&homeStamp===homeKey()){
+  activate(homePlane);
+  sizeHome();updateReturnButton();
+  return;
+ }
+ if(to==='home'&&homePlane){
+  homePlane.remove();homePlane=null;
+ }
+ app=document.createElement('div');app.id='app';rail.before(app);
+ fillPlane(to==='home');activate(app);
+ window.ClubVelvet?.warm(game,state.theme);
+}
+function settle(r){
+ if(run!==r)return;
+ run=null;
+ const next=queued;queued=null;
+ r.cancelClock?.();
+ for(const a of r.effects){a.onfinish=null;a.oncancel=null;a.cancel()}
+ if(r.curtain)window.ClubVelvet.stop();
+ r.a.style.zIndex=r.b.style.zIndex='';
+ game.removeAttribute('data-crossing');
+ retire(app===r.a?r.b:r.a);
+ if(refreshPending){refreshPending=false;refresh()}
+ if(next&&next[0]!==view)show(...next);
+ else if(view==='home'&&!ClubShell.quiet())releaseDepth?.resume?.();
+}
+function finishRun(){
+ queued=null;
+ if(run)settle(run)
+}
+function reverseTo(r,plane){
+ queued=null;
+ if(plane===app)return;
+ deactivate(app);activate(plane);
+ r.backwards=plane===r.a;
+ if(r.curtain){r.cancelClock?.redirect?.();return}
+ for(const effect of r.effects){
+  if(!effect.currentTime&&r.backwards)effect.currentTime=.01;
+  const rate=r.backwards?-1:1;
+  if(effect.updatePlaybackRate)effect.updatePlaybackRate(rate);
+  else effect.playbackRate=rate;
+  if(effect.playState==='finished')effect.play();
+ }
+}
+function sequence(a,b,dir,id){
+ const folds=id===2&&!ClubShell.quiet()?window.ClubVelvet?.play():null;
+ const quiet=ClubShell.quiet()||id===2&&!folds;
+ const ms=quiet?140:id===0?640:id===1?780:window.ClubVelvet.duration;
+ const r=run={id,a,b,effects:[],backwards:false,curtain:!!folds};
+ game.dataset.crossing=folds?'velvet':'slide';
+ // All tracks share one document timeline and reverse in place.
+ const fx=(el,attr,points)=>{
+  if(!el)return;
+  const frames=points.map(([offset,v,easing='linear'])=>({offset,[attr]:v,easing}));
+  if(frames[0].offset>0)frames.unshift({...frames[0],offset:0,easing:'linear'});
+  if(frames[frames.length-1].offset<1)frames.push({...frames[frames.length-1],offset:1});
+  const anim=el.animate(frames,{duration:ms,fill:'both',easing:'linear'});
+  r.effects.push(anim);return anim
+ };
+ const two=(el,attr,start,end,easing=glide,startAt=0,endAt=1)=>fx(el,attr,[[startAt,start,easing],[endAt,end]]);
+ const tr=(el,...args)=>two(el,'transform',...args);
+ const alpha=(el,...args)=>two(el,'opacity',...args);
+ const child=(el,s)=>el.querySelector(s);
+ a.style.zIndex=1;b.style.zIndex=2;
+ if(quiet){
+  alpha(b,0,1,'linear')
+ }else if(id===0){
+  // Fade the type independently from the backgrounds. Labels on the two planes
+  // never occupy the same spot at a legible opacity, even at slow speed.
+  const distance=Math.min(60,app.clientWidth*.125);
+  const slide=(x,y=0)=>'translate3d('+x.toFixed(2)+'px,'+y+'px,0)';
+  const group=el=>child(el,'.homeSafe,.panel');
+  const oldContent=group(a),nextContent=group(b);
+  const dx=distance*dir;
+  // The panel background stays in place: translate its children, not the panel itself.
+  for(const [groupEl,out] of [[oldContent,true],[nextContent,false]]){
+   const targets=groupEl.matches('.panel')?[...groupEl.children]:[groupEl];
+   for(const el of targets){
+    if(out){
+     tr(el,slide(0),slide(-dx*.87),'cubic-bezier(.28,.31,.52,1)',0,.56);
+     alpha(el,1,0,'cubic-bezier(.38,.05,.62,.97)',.06,.50);
+    }else{
+     tr(el,slide(dx),slide(0),travel,.22,1);
+     alpha(el,0,1,'ease',.195,.765);
+    }
+   }
+  }
+  alpha(b,0,1,'ease',.107,.675);
+ }else if(id===1){
+  // One vertically layered transition. Art, heading, then actions settle in order.
+  // Transforming these groups keeps the existing transforms on the themed artwork intact.
+  const drift=shift=>'translate3d(0,'+shift+'px,0)';
+  const rise=Math.min(64,app.clientHeight*.079)*dir;
+  const parts=(el)=>{
+   const home=child(el,'.homeSafe');
+   if(home)return [[child(home,'header'),.0],[child(home,'.heading'),.06],[child(home,'.homeArt'),.04],[child(home,'.summary'),.12],[child(home,'.startButtons'),.17]];
+   const top=child(el,'.bar'),body=child(el,'.scroll'),hero=child(body,'.guide,.passport,.prize'),details=child(body,'.right');
+   return hero&&details?[[top,0],[hero,.06],[details,.17]]:[[top,0],[body,.09]];
+  };
+  for(const [el,offset] of parts(a)){
+   tr(el,drift(0),drift(-rise*(.6+offset)),travel,0,.54+offset*.35);
+   alpha(el,1,0,'cubic-bezier(.38,.12,.58,1)',.03,.5+offset*.4);
+  }
+  alpha(b,0,1,'ease',.145,.735);
+  for(const [el,offset] of parts(b)){
+   const enter=.134+offset*.84;
+   tr(el,drift(rise*(.72+offset)),drift(0),glide,enter,.81+offset);
+   alpha(el,0,1,'ease',enter+.055,.74+offset);
+  }
+ }else{
+  // The screens stay still behind the drapes. The only change between them
+  // is a short dissolve entirely hidden by the overlap of the leading hems.
+  alpha(b,.001,1,'linear',.463,.487);
+  alpha(child(a,'.ij-shade'),0,.46,'ease',0,.45);
+  alpha(child(b,'.ij-shade'),.37,0,'ease',.485,.945);
+  r.effects.push(...folds);
+ }
+ if(folds)r.cancelClock=ClubVelvet.drive(r.effects,()=>settle(r),()=>r.backwards);
+ else r.effects[0].onfinish=()=>settle(r);
+
+}
+function transitionFor(to,origin,back,saved){
+ if(back)return saved?.via??app.via??0;
+ if(to==='friends'||to==='play')return 2;
+ if(origin==='rail')return 0;
+ return ['profile','rules','settings','medals'].includes(to)||origin==='top'?1:0;
+}
+function show(to,back=false,saved,origin='menu'){
+ if(!Object.hasOwn(pages,to)&&to!=='home'||launching)return;
+ hideModal();nextMode='';
+ if(run){
+  if(keyboard)finishRun();
+  else{
+   const plane=[run.a,run.b].find(el=>el.pageKey===to);
+   if(plane){
+    if(origin==='rail'||to==='home')trail=[];
+    else if(plane!==app&&!back)trail.push({...remember(),via:run.id});
+    reverseTo(run,plane);
+   }else queued=[to,back,saved,origin];
+   return
+  }
+ }
+ if(to===view){
+  $('scroll')?.scrollTo?.({top:0,behavior:ClubShell.quiet()?'instant':'smooth'});return
+ }
+ const via=transitionFor(to,origin,back,saved);
+ const from=rootTab(view),dest=rootTab(to);
+ if(to==='home'||origin==='rail'||to==='rank'&&!back)trail=[];
+ else if(!back)trail.push({...remember(),via});
+ const old=app;
+ releaseDepth?.pause?.();
+ deactivate(old);
+ makePlane(to);
+ if(!back)app.via=via;
+ restore(saved);
+ if(canAnimate()){
+  const direction=back||to==='home'?-1:from>=0&&dest>=0?Math.sign(dest-from):1;
+  sequence(old,app,direction,via);
+ }else{
+  retire(old);
+  if(view==='home')releaseDepth?.resume?.();
+  if(keyboard&&!rail.contains(document.activeElement))app.querySelector('.bar button,.homeProfile')?.focus({preventScroll:true});
+ }
 }
 function back(){
  if(ClubAccount.back())return;
  if(modal){closeDialog();if(!modal)nextMode='';return}
  const previous=trail.pop();
- show(previous?.id||'home',true,previous?.scroll)
+ show(previous?.id||'home',true,previous)
 }
 function changeProfile(mode=''){
  nextMode=mode;editAvatar=state.face;draftName=state.nickname;draftFlag=myFlag();edit()
@@ -509,19 +789,60 @@ async function launch(mode){
  if(!save())return;
  if(launching)return;launching=true;
  try{
-  ClubShell.depart('table');
-  if(!code)await ClubAccount.flush();
+  if(!code){
+   // A slow profile sync must not leave the player staring at a blank screen.
+   const wait=setTimeout(()=>toast('Открываем стол…'),300);
+   try{await ClubAccount.flush()}finally{clearTimeout(wait)}
+  }
+  if(run)finishRun();
+  let curtains=false;
+  if(mode==='friends'&&!ClubShell.quiet()&&window.ClubVelvet){
+   releaseDepth?.pause?.();
+   try{curtains=await ClubVelvet.closeRoom()}catch{ClubVelvet.clear()}
+  }
+  ClubShell.depart(curtains?'friends':mode==='bots'?'bots':'table');
   location.assign('/iron-joker/game/?club='+mode+(code?'&room='+code:''))
  }catch{
-  launching=false;ClubShell.cancel();
+  launching=false;ClubShell.cancel();window.ClubVelvet?.clear();if(view==='home')releaseDepth?.resume?.();
   toast('Не удалось открыть стол. Повтори попытку.')
  }
+}
+// The portrait match sheet can be dragged by the header. Scrolling options
+// and tapping the close button keep their native behavior.
+function bindSheet(panel){
+ const bar=panel.querySelector('.bar');
+ let drag=null;
+ bar.addEventListener('pointerdown',e=>{
+  if(!e.isPrimary||e.button!==0||e.target.closest('button')||
+     getComputedStyle(panel).alignSelf!=='end'||panel.getAnimations().length)return;
+  drag={id:e.pointerId,y:e.clientY,h:panel.offsetHeight,offset:0};
+  bar.setPointerCapture(e.pointerId);
+ });
+ bar.addEventListener('pointermove',e=>{
+  if(drag?.id!==e.pointerId)return;
+  drag.offset=Math.max(0,e.clientY-drag.y);
+  panel.style.transform='translateY('+drag.offset+'px)';
+ });
+ function finish(e){
+  if(drag?.id!==e.pointerId)return;
+  const {offset,h}=drag;
+  drag=null;
+  if(e.type==='pointerup'&&offset>h*.22&&modal&&panel===box.firstElementChild){
+   hideModal();return
+  }
+  panel.style.transform='';
+  if(offset&&canAnimate()&&!ClubShell.quiet()&&modal)panel.animate([
+   {transform:'translateY('+offset+'px)'},{transform:'none'}
+  ],{duration:200,easing:drawer});
+ }
+ for(const name of ['pointerup','pointercancel','lostpointercapture'])bar.addEventListener(name,finish);
 }
 function setupMatch(){
  dialog('Настроить партию','<div class="gameSetup"><b>Формат</b>'+segments('pairs',['Каждый за себя','Пара на пару'],state.pairs?1:0)+
  '<b>Уровень ботов</b>'+segments('ai',['Новичок','Любитель','Профи'],state.ai)+
  '<b>Штраф за штангу</b>'+segments('penalty',penalties.map(v=>v===500?'500':v/2+' / '+v),penalties.indexOf(state.penalty))+
- info('Первое число — обычный штраф, второе — в «Параде слонов». При 500 штраф одинаковый во всех пульках.')+btn('launch:bots','Начать с ботами','goldbtn wide')+btn('close','Готово','plainbtn wide')+'</div>')
+ info('Первое число — обычный штраф, второе — в «Параде слонов». При выборе 500 штраф всегда одинаковый.')+btn('launch:bots','Начать с ботами','goldbtn wide')+btn('close','Готово','plainbtn wide')+'</div>');
+ bindSheet(box.firstElementChild)
 }
 function deckPreview(deck){
  if(!window.TableCards||!window.TableBack||typeof JokerGame==='undefined')return ico('cards');
@@ -654,7 +975,6 @@ function saveProfile(){
 function actions(a,k){
  switch(a){
   case 'account':ClubAccount.act(k);break;
-  case 'go':show(k);break;
   case 'launch':launch(k);break;
   case 'resume':launch('resume');break;
   case 'back':case 'close':back();break;
@@ -666,14 +986,30 @@ function actions(a,k){
   case 'setup':setupMatch();break;
   case 'ai':case 'penalty':case 'pairs':
    state[a]=a==='penalty'?penalties[+k]:a==='pairs'?!!+k:+k;
-   save();refresh();setupMatch();break;
-  case 'achieve':achieve=+k;render();break;
+   save();selectSegment(box,a,k);
+   for(const label of app.querySelectorAll('[data-a="setup"] small,.v-play [data-a="launch:bots"] small'))label.textContent=settingsLine();
+   break;
+  case 'achieve':{
+   if(achieve===+k)break;
+   achieve=+k;
+   selectSegment(app,a,k);
+   const awards=app.querySelector('.awards');
+   const template=document.createElement('template');
+   template.innerHTML=achievements()[1];
+   const list=template.content.querySelector('.awards');
+   awards.replaceChildren(...list.childNodes);
+   if(canAnimate())awards.animate([{opacity:0},{opacity:1}],{duration:140});
+   break;
+  }
   case 'flip':
    if(['vibe','hints','reduced'].includes(k)){
-    state[k]=!state[k];save();refresh();if(k==='vibe'&&state.vibe)navigator.vibrate?.(25)
+    state[k]=!state[k];save();
+    app.querySelector('[data-a="flip:'+k+'"]').setAttribute('aria-checked',String(state[k]));
+    if(k==='reduced')ClubShell.setMotion(state.reduced);
+    if(k==='vibe'&&state.vibe)navigator.vibrate?.(25)
    }
    break;
-  case 'orient':state.orient=orientations[+k];window.ClubScreen?.choose(state.orient,false);save();refresh();revealScreenChoice();break;
+  case 'orient':state.orient=orientations[+k];window.ClubScreen?.choose(state.orient,false);save();setOrient();selectSegment(app,a,k);revealScreenChoice();break;
   case 'musicList':musicPicker();break;
   case 'track':pickTrack(k);break;
   case 'themes':themePicker();break;
@@ -681,7 +1017,11 @@ function actions(a,k){
    if(themes.some(t=>t.id===k)){
     state.theme=k;
     save();
-    show('home');
+    finishRun();
+    // Explicit selection replays even the current theme. Ordinary tab changes
+    // still reuse the paused canvas, including its interactive state.
+    homeStamp='';
+    show('home',false,null,'top');
     app.querySelector('[data-a="go:settings"]')?.focus({preventScroll:true})
    }
    break;
@@ -689,20 +1029,37 @@ function actions(a,k){
   case 'deck':chooseDeck(+k);break;
   case 'language':toast(+k?'Перевод пока в работе':'Выбран русский язык');break;
   case 'about':
-   dialog('Горный клуб','<div class="brandmark">'+mark()+'</div>'+lead('Ирон Джокер','Версия 0.7.11. Для игры с друзьями и синхронизации профиля нужен интернет.')+
+   dialog('Горный клуб','<div class="brandmark">'+mark()+'</div>'+lead('Ирон Джокер','Версия 0.7.19. Для игры с друзьями и синхронизации профиля нужен интернет.')+
    info('Играй как гость или создай аккаунт в профиле. У гостя результаты хранятся только на этом устройстве. <a href="/iron-joker/club-privacy.html" target="_blank" rel="noopener noreferrer">Защита данных</a>')+
    '<div class="footlinks"><a href="/iron-joker/download/" target="_blank" rel="noopener">Скачать APK</a><a href="/iron-joker/support.html" target="_blank" rel="noopener noreferrer">Помощь</a><a href="/iron-joker/Nunito-OFL.txt" target="_blank" rel="noopener">Nunito</a><a href="/iron-joker/Lora-OFL.txt" target="_blank" rel="noopener">Lora</a><a href="/iron-joker/themes/Oswald-OFL.txt" target="_blank" rel="noopener">Oswald</a><a href="/iron-joker/game/fonts/OFL-cormorant-garamond.txt" target="_blank" rel="noopener">Cormorant</a><a href="/iron-joker/flag-icons-LICENSE.txt" target="_blank" rel="noopener">Флаги</a><a href="/iron-joker/AB-notice.txt" target="_blank" rel="noopener">Абхазия</a></div>'+btn('close','Готово','plainbtn wide'));break;
  }
 }
 game.addEventListener('click',e=>{
  const item=e.target.closest('[data-a]');
- if(item&&!item.disabled)actions(...item.dataset.a.split(':'))
+ if(!item||item.disabled||item.closest('[inert]'))return;
+ keyboard=e.detail===0;
+ try{
+  const [kind,key]=item.dataset.a.split(':');
+  if(kind==='go')show(key,false,null,rail.contains(item)?'rail':item.closest('.bar,header')?'top':'menu');
+  else actions(kind,key)
+ }finally{keyboard=false}
 });
-box.addEventListener('click',e=>{if(e.target===box)back()});
+box.addEventListener('click',e=>{if(modal&&e.target===box)back()});
 document.addEventListener('keydown',e=>{
  if(e.isComposing)return;
- if(e.key==='Escape'){e.preventDefault();back()}
- if(e.key==='Enter'&&e.target.id==='nickname'){e.preventDefault();saveProfile()}
+ keyboard=true;
+ try{
+  if(e.key==='Escape'){e.preventDefault();back()}
+  if(e.key==='Enter'&&e.target.id==='nickname'){e.preventDefault();saveProfile()}
+ }finally{keyboard=false}
+});
+window.addEventListener('tablemotionchange',()=>{
+ finishRun();
+ window.ClubVelvet?.warm(game,state.theme);
+ for(const node of [line,box,box.firstElementChild]){
+  node?.getAnimations?.().forEach(a=>a.finish())
+ }
+ if(view==='home')refresh()
 });
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
 window.addEventListener('clubprogress',()=>{
@@ -716,9 +1073,13 @@ window.addEventListener('clubprogress',()=>{
  refresh()
 });
 const invitation=new URLSearchParams(location.search).get('room')?.trim().toUpperCase();
-if(invitation&&(invitation.startsWith("J")||["0.7.0","0.7.1","0.7.2","0.7.3","0.7.4","0.7.5","0.7.6","0.7.7","0.7.8","0.7.9","0.7.10","0.7.11"].includes(new URLSearchParams(location.search).get("v")))&&/^[JSR][ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(invitation))location.replace('/iron-joker/game/?room='+encodeURIComponent(invitation));
+if(invitation&&(invitation.startsWith("J")||["0.7.0","0.7.1","0.7.2","0.7.3","0.7.4","0.7.5","0.7.6","0.7.7","0.7.8","0.7.9","0.7.10","0.7.11","0.7.12","0.7.13","0.7.14","0.7.15","0.7.16","0.7.17","0.7.18","0.7.19"].includes(new URLSearchParams(location.search).get("v")))&&/^[JSR][ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(invitation))location.replace('/iron-joker/game/?room='+encodeURIComponent(invitation));
 else {
  render();
+ if(typeof ResizeObserver==='function'){
+  const observer=new ResizeObserver(sizeStage);
+  observer.observe(game);observer.observe(rail);
+ }else window.addEventListener('resize',sizeStage);
  window.addEventListener('online',checkSeats);
  window.addEventListener('storage',e=>{if(!e.key||e.key.includes(seatPrefix))checkSeats()});
  document.addEventListener('visibilitychange',checkSeats);

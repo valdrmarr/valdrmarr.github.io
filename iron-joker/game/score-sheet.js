@@ -446,8 +446,8 @@ const GameScoreSheet = (() => {
     const table = document.getElementById("history");
     const target = document.getElementById("sheet-set-" + view.set);
     if (!target || !scroller) return;
-    const offset = target.getBoundingClientRect().top - table.getBoundingClientRect().top;
-    scroller.scrollTop = Math.max(0, offset - table.tHead.getBoundingClientRect().height);
+    // Measure in the ledger's layout coordinates, before its entrance tilt and scale.
+    scroller.scrollTop = Math.max(0, target.offsetTop - table.tHead.offsetHeight);
   }
   return {render, scrollToSet, writeScore, columnOrder, placeOrder, rankMark, ink};
 })();

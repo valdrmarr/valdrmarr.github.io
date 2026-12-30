@@ -167,9 +167,19 @@
 .lobby .homeArt .depthStage:hover{filter:none}
 .lobby .depthStage:disabled{opacity:1;cursor:default;pointer-events:none}
 .lobby .depthStage img,.lobby .depthStage canvas{width:100%;height:100%;display:block;pointer-events:none}
-.lobby.live .depthStage.pending img{animation:waitStill .22s .38s backwards}
-@keyframes waitStill{from{opacity:0}to{opacity:1}}
-@media(prefers-reduced-motion:reduce){.lobby.live .depthStage.pending img{animation:none}}
+/* The poster shows the end of the deal. Never flash it during shader startup.
+   Both the first live frame and the non-WebGL fallback remove pending. */
+.lobby.live .depthStage.pending img{visibility:hidden}
+/* When WebGL is unavailable, reveal the local artwork once, after the menu. */
+@media(prefers-reduced-motion:no-preference){
+ .lobby.live .depthStage.poster-intro img{animation:ij-poster-arrive .68s cubic-bezier(.22,.75,.24,1) backwards}
+ .lobby.live.club .poster-intro{--entry:translate(-7%,-6%) rotate(7deg)}
+ .lobby.live.fan .poster-intro{--entry:translateY(5%) rotate(-12deg);transform-origin:50% 80%}
+ .lobby.live.trick .poster-intro{--entry:perspective(660px) rotateY(-58deg) rotate(-16deg)}
+ .lobby.live.flight .poster-intro{--entry:translate(-5%,12%) rotate(-8deg)}
+ .lobby.live .depthStage.intro-held img{animation:none;opacity:0}
+}
+@keyframes ij-poster-arrive{from{opacity:0;transform:var(--entry)}to{opacity:1;transform:none}}
 .lobby.club .depthStage{left:0;top:4.717%;width:100%;height:90.566%}
 .lobby.trick .depthStage{left:50%;top:49%;width:242px;height:219.17px;transform:translate(-50%,-50%)}
 .lobby.trick.ls .depthStage{top:50%;width:200px;height:181.13px}
@@ -208,6 +218,14 @@
  mask-image:linear-gradient(90deg,transparent,#000 10% 90%,transparent);
 }
 .lobby.shortHome header{top:1.9%}
+/* The immersive Android shell still supplies a legacy .homeSafe offset.
+   Keep the header beside the camera and let the artwork use the full
+   height. Long names must stop before the central camera opening. */
+@media (orientation:portrait) and (max-width:760px){
+ :root:is([data-immersive],:fullscreen) .lobby:not(.ls) .homeSafe{top:0}
+ :root:is([data-immersive],:fullscreen) .lobby:not(.ls) header{top:clamp(5px,1vh,10px)}
+ :root:is([data-immersive],:fullscreen) .lobby:not(.ls) .homeProfile{max-width:calc(50% - 26px)}
+}
 .lobby.shortHome footer{bottom:1.2%;padding-top:.28em}
 .lobby.shortHome .homeLink{gap:.15em}
 .lobby.shortHome.trick .startButtons{top:595px}

@@ -71,11 +71,15 @@ function jokerDeclaration(entry, leading, trump) {
   const takes = !isTrump && suit === 0 ? "забирают" : "забирает";
   return {mode:"Заказ", instruction:name[0].toUpperCase() + name.slice(1) + " " + takes + " " + signs[suit]};
 }
-function suitChoice(container, suit, action, label = suits[suit]) {
+function suitChoice(container, suit, action, label = suits[suit], trump = null) {
   const control = button(container, "", action, "suit-button suit-" + suit);
   const symbol = make("b","suit-symbol",signs[suit]);
   symbol.setAttribute("aria-hidden", "true");
-  control.append(symbol, make("span","suit-name",suits[suit]));
+  if (suit === trump) {
+    control.classList.add("is-trump");
+    label += " · " + suits[suit];
+  }
+  control.append(symbol, make("span","suit-name",suit === trump ? "Козырь" : suits[suit]));
   control.setAttribute("aria-label", label);
   control.title = label;
 }
@@ -124,12 +128,40 @@ function readSave() {
     return saved ? JokerGame.restore(JSON.parse(saved)) : null;
   } catch { return null; }
 }
-function storeGame() {
+function storeGame(newId) {
+  if (!state || online || state.online) return false;
+  const warning = $("solo-save-warning");
   try {
     const raw = JSON.stringify(state);
     ClubStore.setItem(saveKey, raw);
+    if (newId) {
+      try { ClubStore.setItem("iron-joker.club-solo", newId); }
+      catch (error) {
+        // Keep the previous match and its identity together.
+        if (lastSoloSave === null) ClubStore.removeItem(saveKey);
+        else ClubStore.setItem(saveKey, lastSoloSave);
+        throw error;
+      }
+    }
     lastSoloSave = raw;
-  } catch {}
+  } catch {
+    if (!warning) {
+      const box = make("div","menu-links");
+      box.id = "solo-save-warning";
+      const message = make("p","","Партия не сохранена. Если закрыть игру, последние ходы могут потеряться.");
+      message.setAttribute("role","alert");
+      box.append(message);
+      button(box,"Повторить сохранение", () => {
+        if (storeGame()) $("rules").close();
+        else message.textContent = "Партия всё ещё не сохранена. Освободите место и повторите попытку.";
+      });
+      $("menu-online").after(box);
+      if (!$("rules").open) openDialog("rules");
+    }
+    return false;
+  }
+  warning?.remove();
+  return true;
 }
 const nicknameKey = "iron-joker.nickname";
 function savedPlayerName() {
@@ -198,6 +230,7 @@ function enterGame() {
 }
 function lobby() {
   botTurns.close();
+  $("solo-save-warning")?.remove();
   window.TableReactions?.reset();
   window.ScoreExport?.remember(null);
   cardGesture?.cancel();
@@ -801,7 +834,8 @@ function jokerChoices() {
       row.append(label);
       signs.forEach((_, suit) => {
         const call = jokerDeclaration({mode,suit}, true, state.trump);
-        suitChoice(row, suit, () => takeAction({type:"play", cardId:card.id, mode, suit}), title + " · " + call.instruction);
+        suitChoice(row, suit, () => takeAction({type:"play", cardId:card.id, mode, suit}),
+          title + " · " + call.instruction, state.trump);
       });
       actions.append(row);
     }
@@ -1041,7 +1075,20 @@ function paintOrders(view) {
   setAttr(balance,"title","Заказано " + ordered + " · в сдаче " + view.count);
   if (balance.textContent !== label) balance.textContent = label;
 }
-function seatOrderStats(stat, bid, won) {
+// A repaint or a restored match is not a new order, trick or score.
+function accentNumber(node) {
+  if (document.hidden || !node.animate) return;
+  if (TableMotionPrefs.reduced()) {
+    node.animate([{opacity:.4}, {opacity:1}], 140);
+    return;
+  }
+  node.animate([
+    {opacity:.25, transform:"scale(1)"},
+    {opacity:1, transform:"scale(1.23)", offset:.46},
+    {opacity:1, transform:"scale(1)"}
+  ], 160);
+}
+function seatOrderStats(stat, bid, won, eventType) {
   const result = won < bid ? "under" : won === bid ? "exact" : "over";
   if (!stat.classList.contains("order-stats")) {
     const ordered = make("span","","Заказ: ");
@@ -1053,8 +1100,14 @@ function seatOrderStats(stat, bid, won) {
   }
   const ordered = stat.firstElementChild.lastElementChild;
   const taken = stat.lastElementChild.lastElementChild;
-  if (ordered.textContent !== String(bid)) ordered.textContent = bid;
-  if (taken.textContent !== String(won)) taken.textContent = won;
+  if (ordered.textContent !== String(bid)) {
+    ordered.textContent = bid;
+    if (eventType === "bid") accentNumber(ordered);
+  }
+  if (taken.textContent !== String(won)) {
+    taken.textContent = won;
+    if (eventType === "trick" || eventType === "sweep") accentNumber(taken);
+  }
   if (taken.dataset.result !== result) taken.dataset.result = result;
 }
 function paintSeats(view, event) {
@@ -1093,7 +1146,7 @@ function paintSeats(view, event) {
     if (lottery || p.bid === null) {
       stat.classList.toggle("order-stats",false);
       setText(stat,lottery ? (view.dealer === i ? "Сдающий" : "За столом") : countText(count));
-    } else seatOrderStats(stat,p.bid,p.won);
+    } else seatOrderStats(stat,p.bid,p.won,event?.seat === i ? event.type : null);
     setAttr(stat,"title",p.bid === null ? "" : "Взято " + p.won + " · заказано " + p.bid);
     setHidden(hiddenHand,lottery || !count);
     const fanCount = Math.min(5,count);
@@ -1234,6 +1287,10 @@ function paint(view, event) {
   const scores = [view.phase,view.format,view.round,view.set,view.count,view.history.length,
     ...view.players.flatMap(p => [p.bid,p.won,p.points])].join("/");
   const scoreChanged = scores !== previousScores;
+  const totals = scoreChanged && event?.type === "score"
+    ? (view.format === "pairs" ? [$("team-us-points"), $("team-them-points")] : [$("sheet-total")])
+    : null;
+  const priorTotals = totals?.map(node => node.textContent);
   if (scoreChanged) {
     previousScores = scores;
     TableFormat.paint(view);
@@ -1264,6 +1321,9 @@ function paint(view, event) {
   setHidden($("player-hand"),lottery);
   $("last-open").toggleAttribute("disabled",!view.lastTrick);
   setText($("sheet-total"),String(view.players[0].points).replace("-", "−"));
+  totals?.forEach((node,i) => {
+    if (node.textContent !== priorTotals[i]) accentNumber(node);
+  });
   setAttr($("sheet-open"),"aria-label", view.format === "pairs" ? "Открыть лист счёта пар и игроков" : "Лист счёта. У вас " + view.players[0].points + " очков");
   document.querySelector("[data-deck]").classList.toggle("empty", !lottery && !view.remaining.length);
   if (scoreChanged) {
@@ -1542,6 +1602,25 @@ $("continue").onclick = () => {
   if (room) window.TableRoomUI.resumeSaved(room.code);
   else if (solo) { enterGame(); present(); }
 };
+// Index the existing rule text once. Keep the live score and format nodes
+// intact, so the current table's settings still update inside each topic.
+function prepareRuleBook(book) {
+  if (book.querySelector("details")) return;
+  for (const heading of book.querySelectorAll("h3")) {
+    const topic = document.createElement("details");
+    const summary = document.createElement("summary");
+    heading.before(topic);
+    summary.append(heading);
+    topic.append(summary);
+    while (topic.nextElementSibling && !topic.nextElementSibling.matches("h3")) {
+      topic.append(topic.nextElementSibling);
+    }
+    topic.addEventListener("toggle", () => {
+      if (!topic.open || book.inert) return;
+      book.scrollTo({top:topic.offsetTop, behavior:TableMotionPrefs.reduced() ? "auto" : "smooth"});
+    });
+  }
+}
 // Keep the same modal open between sections. Closing a modal resumes solo play.
 function menuPage(page) {
   const menu = $("rules");
@@ -1549,11 +1628,17 @@ function menuPage(page) {
   const link = name => menu.querySelector('[data-menu-target="' + name + '"]');
   menu.dataset.page = page;
   for (const section of menu.querySelectorAll("[data-menu-page]")) {
-    section.hidden = section.dataset.menuPage !== page;
+    // Retain each local scroll position. Inactive pages are immediately
+    // removed from hit testing and keyboard navigation, even mid-fade.
+    const inactive = section.dataset.menuPage !== page;
+    if ("inert" in section) {
+      section.inert = inactive;
+      section.hidden = false;
+    } else section.hidden = inactive;
   }
   $("menu-back").hidden = page === "main";
   $("rules-title").textContent = page === "main" ? "Меню игры" : link(page).textContent.trim();
-  menu.scrollTop = 0;
+  if (page === "book") prepareRuleBook(menu.querySelector('[data-menu-page="book"]'));
   if (menu.open) {
     const focus = page === "main" ? link(previous) : $("rules-title");
     focus?.focus({preventScroll:true});
@@ -1563,11 +1648,16 @@ for (const tab of $("rules").querySelectorAll("[data-menu-target]")) {
   tab.onclick = () => menuPage(tab.dataset.menuTarget);
 }
 $("menu-back").onclick = () => menuPage("main");
-$("rules").addEventListener("cancel", event => {
-  if ($("rules").dataset.page !== "main") {
-    event.preventDefault();
-    menuPage("main");
-  }
+// Some browsers make repeated native cancel events non-cancelable.
+function backFromMenuPage(event) {
+  if ($("rules").dataset.page === "main" || event.defaultPrevented || !event.cancelable) return;
+  event.preventDefault();
+  event.stopPropagation();
+  menuPage("main");
+}
+$("rules").addEventListener("cancel", backFromMenuPage);
+$("rules").addEventListener("keydown", event => {
+  if (event.key === "Escape" && !event.isComposing) backFromMenuPage(event);
 });
 $("restart").onclick = () => {
   $("rules").close();
@@ -1707,6 +1797,7 @@ document.querySelectorAll("dialog").forEach(d => {
 document.addEventListener("visibilitychange",scheduleAdvance);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && botTurns.busy) botTurns.close();
+  if (!document.hidden && !online && state && !state.online && !$("game").hidden) botTurns.prepare();
   if (!document.hidden && online && !playingFrames) paintTurnClock();
 });
 $("lobby-deck").append(

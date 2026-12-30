@@ -187,9 +187,9 @@ details[open] svg{transform:rotate(90deg)}
 .facepick .sel{outline:2px solid #ffe793;outline-offset:3px}
 #problem{color:#ffb996}#problem:empty{display:none}
 .brandmark{height:9em}.footlinks{justify-content:space-between;gap:.5em;flex-wrap:wrap}
-#toast{position:absolute;z-index:15;bottom:calc(11% + var(--bottom));left:50%;transform:translate(-50%,1em);width:max-content;max-width:88%;background:#07160bf5;color:var(--cream);padding:.8em 1.3em;font-size:clamp(13px,1cqw,17px);border:1px solid #dbb9779c;border-radius:1em;opacity:0;transition:.18s;pointer-events:none;box-shadow:0 6px 21px #0006}
+#toast{position:absolute;z-index:15;bottom:calc(11% + var(--bottom));left:50%;transform:translate(-50%,1em);width:max-content;max-width:88%;background:#07160bf5;color:var(--cream);padding:.8em 1.3em;font-size:clamp(13px,1cqw,17px);border:1px solid #dbb9779c;border-radius:1em;opacity:0;transition:opacity .2s ease,transform .2s cubic-bezier(.23,1,.32,1);pointer-events:none;box-shadow:0 6px 21px #0006}
 #toast.on{opacity:1;transform:translate(-50%,0)}
-@media(hover:hover){
+@media(hover:hover) and (pointer:fine){
 button:not(:disabled):hover{filter:brightness(1.12)}
 .choice:hover,.row button:hover,.sign:hover,.circle:hover,summary:hover,.nav button:hover,.textAction:hover{color:#ffdd94;background-color:#f5e1a20c}
 .hotkey:hover{filter:drop-shadow(0 2px 6px black) brightness(1.15)}
@@ -343,7 +343,7 @@ button:not(:disabled):hover{filter:brightness(1.12)}
 .nav button.active:after{bottom:1cqh;left:27%;right:27%}
 .nav.inner{left:max(1.65cqw,var(--l));right:max(1.65cqw,var(--r));height:var(--nav);border-radius:1.3em;background-color:#122f2663;bottom:calc(var(--bottom) + .75cqh)}
 .nav.inner button.active:after{bottom:.45cqh}
-@media(hover:hover){
+@media(hover:hover) and (pointer:fine){
  .mainButtons .play:hover,.mainButtons .with:hover{filter:brightness(1.08);transform:translateY(-1px)}
  .mainButtons button:hover:before{opacity:.75}
 }
@@ -402,7 +402,7 @@ button:not(:disabled):hover{filter:brightness(1.12)}
 .flagChoice .ico:last-child{margin-left:auto;color:var(--gold)}
 .flagChoice span:not(.flag){overflow-wrap:anywhere;min-width:0}
 .flagGrid .hint{grid-column:1/-1;padding:.8em .15em}
-@media(hover:hover){.flagChoice:hover,.flagButton:hover{background:#ffdfa516;border-color:#f6cb8f7a}}
+@media(hover:hover) and (pointer:fine){.flagChoice:hover,.flagButton:hover{background:#ffdfa516;border-color:#f6cb8f7a}}
 @container(max-height:520px) and (min-aspect-ratio:1/1){
  .flagDialog .bar{padding:.48em .92em}.flagDialog .poptext{padding:.66em 1em .82em}
  .flagDialog .flagPicker{gap:.62em}.flagGrid{gap:.42em}
@@ -490,7 +490,7 @@ button:not(:disabled):hover{filter:brightness(1.12)}
  background:#ffdf9d url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 13l5 5L20 6' fill='none' stroke='%2308291e' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/74% auto no-repeat
 }
 .editor .goldbtn{grid-column:1/-1;width:100%;justify-self:center;max-width:20em}
-@media(hover:hover){.facepick button:not(.sel):hover{transform:translateY(-2px);box-shadow:0 3px 13px #faad5944}}
+@media(hover:hover) and (pointer:fine){.facepick button:not(.sel):hover{transform:translateY(-2px);box-shadow:0 3px 13px #faad5944}}
 @container(max-height:650px) and (min-aspect-ratio:1/1){
  .pop.editProfile{width:min(94cqw,58em)}
  .editProfile .editor{grid-template-columns:40% minmax(0,1fr);gap:.8em 1.5em}
@@ -570,7 +570,7 @@ button:not(:disabled):hover{filter:brightness(1.12)}
 /* Original club palette. Only the main action has the burgundy glass finish. */
 :root{--plush:linear-gradient(150deg,#1c503b,#0c2e23)}
 body{font-weight:550}
-#app :is(h1,h2,.bigstat strong,.pod b,.play),#overlay h2{font-weight:650}
+:is(#app,.outgoing) :is(h1,h2,.bigstat strong,.pod b,.play),#overlay h2{font-weight:650}
 #app .mast h1{font-weight:700;letter-spacing:-.032em;line-height:1.16;padding:0 .085em}
 .mast .mark{filter:drop-shadow(0 3px 4px #180607aa)}
 #app .mainButtons .play{font-weight:650;letter-spacing:-.017em}
@@ -607,7 +607,7 @@ body{font-weight:550}
 @keyframes clubLight{0%{background-position:0 0;opacity:.64}100%{background-position:100% 0;opacity:1}}
 @keyframes clubSurface{0%{transform:translate3d(-4%,0,0) rotate(-1.5deg)}100%{transform:translate3d(5%,8%,0) rotate(2deg)}}
 @keyframes clubSweep{0%,9%{transform:translate3d(-51%,0,0)}74%,100%{transform:translate3d(51%,0,0)}}
-@media(hover:hover){.mainButtons .play:hover{filter:brightness(1.13);transform:translateY(-1px)}}
+@media(hover:hover) and (pointer:fine){.mainButtons .play:hover{filter:brightness(1.13);transform:translateY(-1px)}}
 @media(prefers-reduced-motion:reduce){
  .mainButtons .play i,.mainButtons .play:before,.mainButtons .play:after{animation:none}
 }
@@ -645,12 +645,12 @@ body{font-weight:550}
 @font-face{font-family:IJSerif;src:url('/iron-joker/Lora.ttf') format('truetype');font-weight:400 700;font-display:swap}
 @font-face{font-family:IJText;src:url('/iron-joker/Nunito.ttf') format('truetype');font-weight:200 1000;font-display:swap}
 :root{--logo:url("/iron-joker/mountain.svg");--flagSheet:url("/iron-joker/flags.webp");--lodge:url("/iron-joker/lodge.webp");--master:url("/iron-joker/master.webp")}
-#sound-toggle[data-muted=true] .soundOn,#sound-toggle:not([data-muted=true]) .soundOff{display:none}
-#sound-toggle>span,#soundSlot{display:contents}
-#mixer [data-mute-toggle]:after{content:"";width:2.9em;height:1.55em;border-radius:4em;flex:none;background:radial-gradient(circle at 74% center,#163729 28%,transparent 30%),#eec776}
-#mixer [data-muted=true]:after{background:radial-gradient(circle at 26% center,#fff9ed 28%,transparent 30%),#4d6e5f}
-#mixer input{--pct:100%}
-#mixer input:disabled{opacity:.5;cursor:default}
+[data-speaker][data-muted=true] .soundOn,[data-speaker]:not([data-muted=true]) .soundOff{display:none}
+[data-speaker]>span,#soundSlot{display:contents}
+.mixer [data-mute-toggle]:after{content:"";width:2.9em;height:1.55em;border-radius:4em;flex:none;background:radial-gradient(circle at 74% center,#163729 28%,transparent 30%),#eec776}
+.mixer [data-muted=true]:after{background:radial-gradient(circle at 26% center,#fff9ed 28%,transparent 30%),#4d6e5f}
+.mixer input{--pct:100%}
+.mixer input:disabled{opacity:.5;cursor:default}
 .pop:has(.gameSetup) .tabs button{white-space:normal}
 .deckList{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6em}
 .deckList .pressed{color:#ffe1a1;background:linear-gradient(#2c4b38,#173629);box-shadow:inset 0 0 0 1px #d4ae6780}

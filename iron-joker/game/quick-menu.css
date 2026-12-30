@@ -6,9 +6,17 @@ body[data-screen="game"] #rules-open {
   color: #f0dfb8;
 }
 body[data-screen="game"] #rules-open svg { width: 24px; height: 24px; }
-#rules[open] {
+#rules[data-page] {
+  --panel-ease: cubic-bezier(.23,1,.32,1);
+  position: fixed;
+  inset: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+  margin: auto;
+  overflow: hidden;
+  grid-template: auto minmax(0,1fr) / minmax(0,1fr);
+  height: min(406px, calc(var(--usable-height) - 24px));
+  max-height: calc(var(--usable-height) - 24px);
   --inset: clamp(14px, 4vw, 24px);
-  width: min(406px, calc(var(--usable-width) - 24px));
+  width: min(470px, calc(var(--usable-width) - 24px));
   padding: 0 var(--inset) var(--inset);
   border-radius: 20px;
   background: linear-gradient(155deg,#1c312b,#101c19 75%);
@@ -17,21 +25,23 @@ body[data-screen="game"] #rules-open svg { width: 24px; height: 24px; }
 }
 #rules::backdrop {
   background: #040e0cc2;
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
 }
-#rules[open][data-page="book"] { width: min(720px, calc(var(--usable-width) - 24px)); }
+#rules[open] { display: grid; }
 #rules .modal-head {
-  position: sticky; top: 0; z-index: 2;
+  display: grid;
+  grid-template-columns: 44px minmax(0,1fr) 44px;
+  text-align: center;
+  z-index: 2;
   margin: 0 calc(-1 * var(--inset)) 14px;
   padding: 11px var(--inset);
-  gap: 10px;
+  gap: 4px;
   background: #1a2f29;
   border-bottom: 1px solid var(--line);
 }
-#rules-title { flex: 1; font-size: clamp(1.36rem, 6vw, 1.8rem); outline: none; }
+#rules .modal-head > [data-close] { grid-column: 3; }
+#rules-title { grid-column: 2; font-size: clamp(1.2rem, 6vw, 1.8rem); outline: none; }
 body[data-screen="game"] dialog .close { min-width: 44px; min-height: 44px; }
-#rules .close { width: 40px; height: 40px; background: transparent; }
+#rules .close { width: 44px; height: 44px; background: transparent; }
 #menu-online {
   color: var(--gold-light); font-size: .79rem; line-height: 1.4; margin-bottom: 10px;
 }
@@ -64,8 +74,7 @@ body[data-screen="game"] dialog .close { min-width: 44px; min-height: 44px; }
 #rules .table-preference { width: 100%; }
 #rules .motion-setting { justify-content: space-between; }
 #rules .orientation-setting { margin: 12px 0; }
-#rules .rule-copy { padding: 0 1px; }
-#rules .rule-copy h3:first-child { margin-top: 0; }
+#rules .rule-copy { width: 100%; padding: 0 1px; }
 .mixer-level {
   display: grid; align-items: center;
   grid-template-columns: 1fr auto;
@@ -84,23 +93,127 @@ body[data-screen="game"] dialog .close { min-width: 44px; min-height: 44px; }
   margin-top: 12px; justify-content: center;
 }
 #rules [data-mute-toggle][data-muted="true"] { border-color: #daba77a1; color: var(--gold-light); }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   #rules :is(.close, .menu-links button, #restart, [data-mute-toggle]):hover {
     background: #dac18316; border-color: #d3b47680;
   }
   #resume-game:hover { filter: brightness(1.08); }
 }
 @media (max-height: 400px) {
-  #rules[open] { --inset: 14px; padding-bottom: 10px; }
+  #rules[data-page] { --inset: 14px; padding-bottom: 10px; }
   #rules .modal-head { padding-block: 5px; margin-bottom: 8px; }
   #rules-title { font-size: 1.45rem; }
   .menu-links { gap: 4px; }
-  .menu-links button, #restart, #resume-game { min-height: 42px; font-size: .9rem; }
+  .menu-links button, #restart, #resume-game { min-height: 44px; font-size: .9rem; }
   .menu-actions, #rules [data-mute-toggle] { margin-top: 9px; }
   #menu-online { font-size: .73rem; margin-bottom: 6px; }
   .mixer-level + .mixer-level, #rules .orientation-setting { margin-block: 5px; }
 }
+@media (min-width: 480px) and (max-height: 380px) {
+  #rules .mixer-level { grid-template-columns: 154px minmax(0,1fr) 52px; column-gap: 8px; }
+  #rules .mixer-level input { grid-area: 1 / 2; }
+  #rules .mixer-level output { text-align: right; }
+  #rules .mixer-level + .mixer-level, #rules .orientation-setting, #rules [data-mute-toggle] { margin-block: 0; }
+  #rules .orientation-setting { gap: 5px; }
+  #rules .orientation-setting:has(.orientation-note:not([hidden])) > span { display: none; }
+  #rules [data-menu-page] .tableMusic {
+    display: grid; align-items: center;
+    grid-template-columns: 154px minmax(0,1fr); gap: 8px; margin-block: 0;
+  }
+  #rules [data-menu-page] .tableMusic select { margin: 0; }
+}
 @media (max-width: 350px) {
   .menu-actions { flex-direction: column-reverse; }
   #rules .table-preference { font-size: .78rem; }
+}
+
+/* The header and close target stay fixed. Only the active page can scroll. */
+#rules [data-menu-page] {
+  grid-area: 2 / 1;
+  position: relative; min-width: 0; min-height: 0;
+  overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
+  scrollbar-width: thin;
+  opacity: 1; visibility: visible;
+  transition: opacity 200ms ease, transform 220ms var(--panel-ease), visibility 0s;
+}
+#rules [data-menu-page][inert] {
+  opacity: 0; pointer-events: none; visibility: hidden;
+  transition-duration: 125ms;
+}
+#rules [data-menu-page="main"] { display: flex; flex-direction: column; }
+#rules .menu-links { flex: 1; }
+#rules .menu-actions { flex: none; }
+#rules [data-menu-page="display"], #rules [data-menu-page="sound"] {
+  display: grid; align-content: space-evenly;
+}
+#rules [data-menu-page="sound"]:has(.musicStatus:not([hidden])) > * { margin-block: 0; }
+#rules .musicStatus { font-size: .79rem; line-height: 1.35; }
+#rules [data-menu-page] :focus-visible { outline-offset: -3px; }
+#rules .rule-copy summary {
+  display: flex; align-items: center; justify-content: space-between;
+  min-height: 46px; gap: 14px; cursor: pointer; list-style: none;
+}
+#rules .rule-copy summary::-webkit-details-marker { display: none; }
+#rules .rule-copy summary::after {
+  content: ""; flex: none; width: 7px; height: 7px; margin-right: 6px;
+  border: solid var(--gold-light); border-width: 0 1.6px 1.6px 0; transform: rotate(45deg);
+}
+#rules .rule-copy details[open] summary::after { transform: rotate(225deg); }
+#rules .rule-copy details { border-bottom: 1px solid var(--line); }
+#rules .rule-copy details[open] { padding-bottom: 14px; }
+#rules .rule-copy summary h3 { margin: 0; font-size: .95rem; font-weight: 580; }
+
+/* Native close releases focus immediately. Use discrete display/overlay
+   transitions so a second tap can reverse the exit without any timers. */
+#rules, #rules::backdrop {
+  --menu-time: 200ms;
+  opacity: 0;
+  transition: opacity var(--menu-time) ease, transform var(--menu-time) cubic-bezier(.32,.72,0,1),
+    overlay var(--menu-time) allow-discrete, display var(--menu-time) allow-discrete;
+}
+#rules:not([open]), #rules:not([open])::backdrop { pointer-events: none; }
+#rules[open], #rules[open]::backdrop { --menu-time: 250ms; opacity: 1; }
+html[data-motion] #rules[open] { animation: none; }
+@media (prefers-reduced-motion: no-preference) {
+  html[data-motion="full"] #rules { --menu-pose: translateY(17px) scale(.97); }
+  html[data-motion="full"] #rules:not([open]) { transform: var(--menu-pose); }
+  html[data-motion="full"] #rules [data-menu-page][inert] { transform: translateX(var(--inset)); }
+  html[data-motion="full"] #rules [data-menu-page="main"][inert] { transform: translateX(calc(-1 * var(--inset))); }
+  html[data-motion="full"] #rules .rule-copy summary::after,
+  html[data-motion="full"] :is(#rules button, #rules-open, #sheet-open, #last-open) {
+    transition: transform 160ms var(--panel-ease,cubic-bezier(.23,1,.32,1));
+  }
+  html[data-motion="full"] :is(#rules button, #rules-open, #sheet-open, #last-open):enabled:active {
+    transform: scale(.97);
+  }
+}
+html[data-motion="reduced"] #rules, html[data-motion="reduced"] #rules::backdrop { transition-duration: 140ms !important; }
+html[data-motion="reduced"] #rules [data-menu-page] { transition: opacity 140ms ease, visibility 0s !important; }
+html[data-motion="reduced"] #rules:not([open]), html[data-motion="reduced"] #rules:not([open])::backdrop,
+html[data-motion="reduced"] #rules [data-menu-page][inert] { transition-duration: 100ms !important; }
+@starting-style {
+  #rules[open], #rules[open]::backdrop { opacity: 0; }
+  #rules[open] { transform: var(--menu-pose, none); }
+}
+@supports not (transition-behavior: allow-discrete) {
+  @keyframes menu-enter { from { opacity: 0; transform: var(--menu-pose, none); } }
+  html[data-motion] #rules[open] { animation: menu-enter 250ms var(--panel-ease); }
+  html[data-motion="reduced"] #rules[open] { animation-duration: 140ms !important; }
+}
+
+/* Keep the card hint control in the same position as other settings. */
+@media (forced-colors:none) {
+ #rules .table-preference:has([data-card-hints]){justify-content:space-between}
+ #rules [data-card-hints] {
+  appearance:none; -webkit-appearance:none; order:1; flex:0 0 42px; width:42px; height:24px;
+  padding:3px; border:0; border-radius:14px; cursor:pointer; background:#53665f;
+ }
+ #rules [data-card-hints]::before {
+  content:""; display:block; width:18px; height:18px; border-radius:50%; background:#fff6e3;
+ }
+ #rules [data-card-hints]:checked{background:var(--gold-light)}
+ #rules [data-card-hints]:checked::before{background:#15251d;transform:translateX(18px)}
+ html[data-motion=full] #rules [data-card-hints]::before {
+  transition:transform 160ms var(--panel-ease),background-color 160ms ease;
+ }
 }

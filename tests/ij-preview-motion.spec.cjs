@@ -1,0 +1,48 @@
+// Test the same single-file playtest a player opens, including its offline CSP.
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {chromium} = require('playwright');
+const {join} = require('node:path');
+const {pathToFileURL} = require('node:url');
+const {tmpdir} = require('node:os');
+
+test('offline mobile preview · actual bid, joker, won trick, sheet and return', {timeout:60000},async t=>{
+  const browser=await chromium.launch({executablePath:process.env.CHROMIUM});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true,offline:true});
+  page.setDefaultTimeout(11000);
+  const errors=[],network=[];
+  page.on('pageerror',e=>{errors.push(e.message);console.error(e.message.slice(0,200))});
+  page.on('request',req=>{if(/^https?:/.test(req.url()))network.push(req.resourceType())});
+  const file=join(process.env.RUNNER_TEMP || tmpdir(),'Iron-Joker-Motion-Test.html');
+  await page.goto(pathToFileURL(file).href);
+  const frame=page.frameLocator('#preview');
+  const tap=s=>frame.locator(s).tap();
+  await tap('#app [data-a="go:play"]');
+  await tap('#app [data-a="launch:bots"]');
+  await tap('[data-bid="3"]');
+  const joker=frame.locator('#hand .available[data-card-id="0-6"]');
+  await joker.waitFor();
+  const point=await joker.evaluate(el=>{
+    const rect=el.getBoundingClientRect();
+    for(let i=1;i<9;i++){
+      const x=rect.width*i/10,y=rect.height/2;
+      if(el.contains(document.elementFromPoint(rect.x+x,rect.y+y)))return {x:rect.x+x,y:rect.y+y};
+    }
+  });
+  assert.ok(point,'a tap must reach the exposed joker');
+  await page.touchscreen.tap(point.x,point.y);
+  await tap('#actions [data-joker-mode="high"]');
+  await frame.locator('.seat[data-player="0"] .stat-won').filter({hasText:'1'}).waitFor();
+  await frame.locator('#seats .slot .card').first().waitFor({state:'detached'});
+  assert.equal(await frame.locator('#hand .card').count(),8);
+  await tap('#sheet-open');
+  await frame.locator('#sheet[open]').waitFor();
+  await tap('#sheet [data-close]');
+  await tap('#rules-open');
+  await tap('#restart');
+  await tap('#solo-leave-confirm');
+  await frame.locator('#app .lobby').waitFor();
+  assert.deepEqual(network,[]);
+  assert.deepEqual(errors,[]);
+});
