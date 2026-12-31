@@ -718,8 +718,9 @@ function bindCard(node, card) {
     }
     drag.axes = null;
   }
-  function prepareAxes() {
-    if (!window.CSS?.supports?.("animation-composition","add") ||
+  function prepareAxes(dx, dy) {
+    if (Math.abs(dx) >= axisLimit || Math.abs(dy) >= axisLimit ||
+        !window.CSS?.supports?.("animation-composition","add") ||
         typeof node.animate !== "function" || !TableMotion.canSeek?.() ||
         node.style.getPropertyPriority("transform")==="important") return;
     drag.axes = [];
@@ -730,8 +731,12 @@ function bindCard(node, card) {
         drag.axes.push(animation);
         if (animation.effect?.composite !== "add") return disposeAxes();
         animation.pause();
-        animation.currentTime = axisLimit;
+        animation.currentTime = axisLimit + (axis === "X" ? dx : dy);
       }
+      // Publish the pose only after both tracks were accepted. If either
+      // fails, drawDrag still owes the first inline transform to the finger.
+      drag.drawnX = dx;
+      drag.drawnY = dy;
     } catch { disposeAxes(); }
   }
   function dragPose() {
@@ -840,14 +845,15 @@ function bindCard(node, card) {
   function drawDrag() {
     if (!drag) return;
     drag.frame = null;
-    if (drag.dx === drag.drawnX && drag.dy === drag.drawnY) return;
+    const moveX = drag.dx !== drag.drawnX, moveY = drag.dy !== drag.drawnY;
+    if (!moveX && !moveY) return;
     drag.drawnX = drag.dx;
     drag.drawnY = drag.dy;
     if (drag.axes) {
       if (Math.abs(drag.dx) < axisLimit && Math.abs(drag.dy) < axisLimit) {
         try {
-          drag.axes[0].currentTime = axisLimit + drag.dx;
-          drag.axes[1].currentTime = axisLimit + drag.dy;
+          if (moveX) drag.axes[0].currentTime = axisLimit + drag.dx;
+          if (moveY) drag.axes[1].currentTime = axisLimit + drag.dy;
           return;
         } catch { /* Keep the exact position via the inline style below. */ }
       }
@@ -864,7 +870,7 @@ function bindCard(node, card) {
       clearTimeout(drag.holdTimer);
       drag.moved = true;
       if (!drag.waiting) node.classList.add("dragging");
-      prepareAxes();
+      prepareAxes(dx, dy);
     }
     // Track every crossing back into the fan even on high-rate touchscreens.
     // Recheck legality on a crossing, a table repaint, and always on release.

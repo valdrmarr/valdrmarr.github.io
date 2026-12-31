@@ -207,23 +207,43 @@ const TableMotion = (() => {
     return curve;
   }
 
-  // All flight/flip frames share their transform function list. For a hand
-  // settling from a compound transform to its CSS matrix, normalize matrices.
+  // Parse each control point once, including the points shared by adjacent
+  // segments. The fallback runs on the main thread in older WebViews.
+  function splitValue(value) {
+    const parts = String(value).split(/(-?(?:\d*\.\d+|\d+)(?:e[+-]?\d+)?)/gi);
+    for (let i=1;i<parts.length;i+=2) parts[i] = Number(parts[i]);
+    return parts;
+  }
+  function matrixParts(value) {
+    const matrix = new DOMMatrix(value === "none" ? undefined : value);
+    return splitValue("matrix3d(" + Array.from(matrix.toFloat64Array()).join(",") + ")");
+  }
   function interpolateValue(property, a, b) {
-    if (a === b) return () => a;
-    const numbers = /-?(?:\d*\.\d+|\d+)(?:e[+-]?\d+)?/gi;
-    const shape = value => String(value).replace(numbers, "#");
-    if (shape(a) !== shape(b)) {
-      if (property !== "transform") return t => t < .5 ? a : b;
-      const matrix = value => "matrix3d(" + Array.from(new DOMMatrix(value === "none" ? undefined : value).toFloat64Array()).join(",") + ")";
-      a = matrix(a);
-      b = matrix(b);
+    if (a.value === b.value) return () => a.value;
+    const first = a.value, last = b.value;
+    if (typeof first === "number" && typeof last === "number") {
+      return t => String(Math.round(mix(first,last,t)*100000)/100000);
     }
-    const pieces = String(a).split(numbers), starts = String(a).match(numbers)?.map(Number) || [];
-    const ends = String(b).match(numbers)?.map(Number) || [];
+    let from = a.parts ??= splitValue(first), to = b.parts ??= splitValue(last);
+    if (from.length !== to.length || from.some((v,i)=>!(i%2) && v!==to[i])) {
+      if (property !== "transform") return t => t < .5 ? first : last;
+      from = a.matrix ??= matrixParts(first);
+      to = b.matrix ??= matrixParts(last);
+    }
+    // Fold fixed units, perspective and axes into the surrounding strings.
+    // Only the components that move need work on a display callback.
+    const text = [from[0]], starts = [], ends = [];
+    for (let i=1; i<from.length; i+=2) {
+      if (from[i]===to[i]) text[text.length-1] += from[i] + from[i+1];
+      else {
+        starts.push(from[i]);
+        ends.push(to[i]);
+        text.push(from[i+1]);
+      }
+    }
     return t => {
-      let output = pieces[0];
-      for (let i=0;i<starts.length;i++) output += (starts[i] === ends[i] ? starts[i] : Math.round(mix(starts[i],ends[i],t)*100000)/100000) + pieces[i+1];
+      let output = text[0];
+      for (let i=0;i<starts.length;i++) output += Math.round(mix(starts[i],ends[i],t)*100000)/100000 + text[i+1];
       return output;
     };
   }
@@ -240,7 +260,7 @@ const TableMotion = (() => {
         [{t:f.offset ?? i/(frames.length-1), value:f[property], ease:easingCurve(f.easing)}]);
       if (points[0].t > 0) points.unshift({t:0, value:getComputedStyle(element)[property], ease:easingCurve()});
       if (points.at(-1).t < 1) points.push({t:1, value:getComputedStyle(element)[property]});
-      const blends = points.slice(1).map((p,i) => interpolateValue(property,points[i].value,p.value));
+      const blends = points.slice(1).map((p,i) => interpolateValue(property,points[i],p));
       return {property, points, blends};
     });
     if (reusableFrames.has(frames)) programs.set(frames, definitions);
@@ -784,7 +804,7 @@ const TableMotion = (() => {
     shadow.className = "card-flight-shadow";
     object.append(shadow);
     object.append(planes);
-    return {object, planes, shadow};
+    return {object, planes, shadow, front};
   }
 
   function motionLayer(){
@@ -1153,7 +1173,22 @@ const TableMotion = (() => {
       return null;
     }
   }
-  function prepareFlight(layer, from, to, {face, size, origin, flip, flipAxis = "y", via, duration, slam = false, insert = false, onLand, landing, departure, drawSide, drop = false, backs, prepared, plannedAt = 0,compile=false,glTile}, signal) {
+  // A played face belongs to its slot until the trick is picked up. Keep
+  // its detached print, shadow and wrapper for that one pickup. A replaced
+  // slot automatically drops the cache entry. A deck change can reprint a
+  // slot in place, so check the artwork before reusing the flight.
+  const playedFlights = new WeakMap();
+  function takePlayedFlight(face) {
+    const body = playedFlights.get(face);
+    if (!body) return;
+    playedFlights.delete(face);
+    if (body.front.dataset.edition !== face.dataset.edition ||
+        body.front.dataset.cardId !== face.dataset.cardId ||
+        body.front.className !== face.className) return;
+    body.frontFor = face;
+    return body;
+  }
+  function prepareFlight(layer, from, to, {face, size, origin, flip, flipAxis = "y", via, duration, slam = false, insert = false, onLand, landing, departure, drawSide, drop = false, backs, prepared, plannedAt = 0,compile=false,glTile, toPile = false}, signal) {
     if (!from || !to || signal.aborted) return;
     const width = Math.max(1, (size?.width ?? face?.offsetWidth) || Math.max(from.w,to.w));
     const height = Math.max(1, (size?.height ?? face?.offsetHeight) || Math.max(from.h,to.h));
@@ -1249,6 +1284,15 @@ const TableMotion = (() => {
     function release() {
       untrack?.();
       object.remove();
+      if (toPile && !signal.aborted && body.front) {
+        // The pickup has one plane. Strip the reverse only after the full
+        // flip and all its effects have been released from the live layer.
+        if (flip) {
+          planes.lastElementChild?.remove();
+          body.front.style.transform = "none";
+        }
+        playedFlights.set(face,body);
+      }
       if (backs && !signal.aborted && backs.length < 10) backs.push(body);
     }
     return {object, start, onLand, release, plannedAt};
@@ -1322,7 +1366,7 @@ const TableMotion = (() => {
       await waitReal(epoch-performance.now(),signal);
       if(signal.aborted)return;
       if(!TableFeedback.scheduleDeal?.(entries.length,gap,Math.max(0,performance.now()-epoch),signal)){
-        cardClock(entries.length,signal,epoch,gap,true).forEach(sound=>sound.then(()=>{
+        cardClock(entries.length,signal,epoch,gap).forEach(sound=>sound.then(()=>{
           if(!signal.aborted)TableFeedback.deal();
         }));
       }
@@ -1419,7 +1463,7 @@ const TableMotion = (() => {
       if (signal.aborted || closed) return;
       const now=performance.now();
       if (!onDraw && TableFeedback.scheduleDeal?.(entries.length,gap,Math.max(0,now-epoch),signal)) return;
-      const sounds=cardClock(entries.length,signal,epoch,gap,true);
+      const sounds=cardClock(entries.length,signal,epoch,gap);
       sounds.forEach((sound,i)=>sound.then(()=>{
         if (!closed && !signal.aborted) { if (onDraw) onDraw(i); else TableFeedback.deal(); }
       }));
@@ -1529,7 +1573,7 @@ const TableMotion = (() => {
       // radius on every frame would repaint the engraved face on mobile.
       for (const slot of lifted) slot.classList.add("tuck-lift");
       await Promise.all([
-        fly(below, lip, to, {face:back, size:to, insert:true, duration:260, onLand}, signal),
+        fly(below, lip, to, {face:back, size:to, insert:true, duration:260, onLand, toPile:true}, signal),
         ...covers.map(card => animate(card, [
           {transform:"none"},
           {transform:lift, offset:.26},
@@ -1616,7 +1660,7 @@ const TableMotion = (() => {
   // A single frame clock starts every card at its original absolute offset.
   // When a slow frame spans two starts, launch both in order. The watchdog
   // also releases queued cards if WebView suspends rAF but not JS timers.
-  function cardClock(count, signal, began, gap, native) {
+  function cardClock(count, signal, began, gap, mode = "cues") {
     const starts = [];
     const arrivals = Array.from({length:count}, () => new Promise(resolve => starts.push(resolve)));
 
@@ -1633,12 +1677,11 @@ const TableMotion = (() => {
       const before = next;
       while (next < count && now - began >= next * gap) starts[next++]();
       if (next === count) return stop();
-      // After a missed launch, coalesce overdue preparations at refresh
-      // boundaries. Never let a backlog of timers starve the next paint.
-      if (next - before > 1) native = false;
-      // Native flights already run independently on the compositor. Wake JS
-      // only for the next sound and preparation slot, not every refresh.
-      if (native) {
+      // Only the per-card fallback still has flights to prepare. A late
+      // audio cue in a submitted packet must not start an rAF polling loop
+      // for the rest of the deal, even when several slots expired together.
+      if (mode === "ahead" && next - before > 1) mode = "frame";
+      if (mode !== "frame") {
         const remaining = began + next * gap - performance.now();
         watchdog = setTimeout(() => tick(performance.now()), Math.max(1,Math.ceil(remaining)));
         return;
@@ -1848,7 +1891,7 @@ const TableMotion = (() => {
     }
     const packetStart = performance.now();
     // Prepare five future launches on the timeline. Audio keeps its actual slot.
-    const launches = cardClock(events.length, signal, packetStart, gap, lead > 0);
+    const launches = cardClock(events.length, signal, packetStart, gap, lead ? "ahead" : "frame");
     const cards = events.map(async (event, i) => {
       const own = event.seat === 0 ? slots.get(event.card?.id) : null;
       const show = temporaryHide(own);
@@ -1899,7 +1942,7 @@ const TableMotion = (() => {
       const plans = faces.map((face, i) => {
         const from = (own ? hand.get(face.dataset.cardId) : backs[i]) || anchor;
         return prepareFlight(layer, from, destinations[i], {
-          face, origin, size:destinations[i], flip:own ? null : "play", flipAxis, duration:200, slam:true,
+          face, origin, size:destinations[i], flip:own ? null : "play", flipAxis, duration:200, slam:true, toPile:true,
           landing:read => read(face), onLand:reveal[i]
         }, signal);
       }).filter(Boolean);
@@ -1950,7 +1993,7 @@ const TableMotion = (() => {
         previous && settleHand(previous, signal, remaining, measured),
         mode === "low" ? tuck(layer, start, finish, face, event.card, own, contact, signal, origin, tuckLayout)
           : fly(layer, start, finish, {face, origin, size:finish, flip:own ? null : lottery ? "show" : "play", flipAxis:position%2===0 ? "x" : "y",
-            duration, slam, drop:!!released, onLand:contact,
+            duration, slam, drop:!!released, onLand:contact, toPile:!lottery,
             drawSide:lottery && !tableDraw ? position : null,
             landing:read => read(face), departure:lottery ? read => read(deck()) : null}, signal)
       ]);
@@ -1976,7 +2019,8 @@ const TableMotion = (() => {
         const offset = index - (pile.length - 1) / 2;
         const via = {x:cx + offset * 2,y:cy - offset * 2,w:from.w*.94,h:from.h*.94,r:offset * 6};
         const end = at(target, from.w * .31, from.h * .31, -9);
-        return prepareFlight(layer, from, end, {face, origin, size:from, via, duration:400 / pace}, signal);
+        return prepareFlight(layer, from, end, {face, origin, size:from, via, duration:400 / pace,
+          prepared:takePlayedFlight(face)}, signal);
       }).filter(Boolean);
       await runFlights(layer, plans, signal);
     } finally { reveal.forEach(show => show()); }

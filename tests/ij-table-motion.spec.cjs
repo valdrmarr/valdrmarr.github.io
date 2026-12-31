@@ -181,6 +181,93 @@ for (const opts of [{}, {landscape:true}, {os:true}, {user:true}]) {
   });
 }
 
+test('a late audio cue does not make a native deal poll every frame', {timeout:15000}, async t => {
+  const page = await openTable(t, {});
+  const result = await page.evaluate(async () => {
+    let n = 16361;
+    state = JokerGame.create(500, () => (n=(Math.imul(n,1664525)+1013904223)>>>0)/4294967296,
+      'solo', ['Аня','Борис','Вера','Глеб'], 'novice', 'default');
+    JokerGame.takeTimeline(state);
+    JokerGame.next(state);
+    const packet = JokerGame.takeTimeline(state).filter(e=>e.type==='deal');
+    playingFrames = true;
+    enterGame();
+    paint({...packet[0].state,players:packet[0].state.players.map(p=>({...p,hand:[]}))});
+    await TableCards.ready();
+    await TableMotion.run([],()=>{});
+    const frames = window.TableFrames;
+    let sounds = 0, requests = 0;
+    TableFeedback.scheduleDeal = () => false;
+    TableFeedback.deal = () => {
+      if (++sounds!==1) return;
+      // Make the first cue span two further 87 ms deadlines, with the
+      // entire packet already submitted to the compositor.
+      const until = performance.now()+205;
+      while (performance.now()<until) {}
+    };
+    window.TableFrames = {...frames,request(callback) {
+      if (sounds && sounds<packet.length) requests++;
+      return frames.request(callback);
+    }};
+    try {
+      await TableMotion.run(packet,e=>paint(e.state,e));
+      return {sounds,requests,native:TableMotion.canSeek(),hand:$('hand').childElementCount};
+    } finally { window.TableFrames=frames; }
+  });
+  assert.deepEqual(result,{sounds:12,requests:0,native:true,hand:3});
+});
+
+test('pickup reuses matching prints and respects a deck reprinted in place', {timeout:25000}, async t => {
+  const page = await openTable(t, {});
+  const result = await page.evaluate(async () => {
+    let n = 16361;
+    state = JokerGame.create(500, () => (n=(Math.imul(n,1664525)+1013904223)>>>0)/4294967296,
+      'solo', ['Аня','Борис','Вера','Глеб'], 'novice', 'default');
+    JokerGame.next(state);
+    JokerGame.next(state);
+    for (let i=0; i<4; i++) JokerGame.bid(state,0,state.turn);
+    JokerGame.takeTimeline(state);
+    playingFrames = true;
+    enterGame();
+    paint(state);
+    await TableCards.ready();
+    await TableMotion.run([],()=>{});
+    const animate = Element.prototype.animate, played = new Map(), pickups = [];
+    Element.prototype.animate = function(keys, options) {
+      if (this.matches('.card-flight')) {
+        const print = this.querySelector('.card'), id = print.dataset.cardId;
+        if (options.duration === 375) played.set(id, print);
+        if (options.duration === 400) {
+          pickups.push({same:played.get(id)===print, deck:print.dataset.edition,
+            flat:this.querySelector('.flat-flight')?.childElementCount, pose:print.style.transform});
+        }
+      }
+      return animate.call(this,keys,options);
+    };
+    try {
+      for (let i=0; i<4; i++) {
+        const card = JokerGame.legalCards(state).find(c=>c.suit!==-1);
+        JokerGame.play(state,card.id,null,null,state.turn);
+        await TableMotion.run(JokerGame.takeTimeline(state),e=>paint(e.state,e));
+      }
+      // Retain the same slot elements and independently change one print.
+      const face = document.querySelector('#seats .slot .card');
+      const card = state.trick.find(e=>e.card.id===face.dataset.cardId).card;
+      const reprint = TableCards.create(card,{deck:'atlas'});
+      face.dataset.edition = reprint.dataset.edition;
+      face.replaceChildren(...reprint.childNodes);
+      await TableMotion.run([],()=>{},{collectSeat:state.winner});
+      return {plays:played.size,pickups,left:document.querySelectorAll('.card-flight').length};
+    } finally { Element.prototype.animate = animate; }
+  });
+  assert.equal(result.plays,4);
+  assert.equal(result.pickups.length,4);
+  assert.equal(result.pickups.filter(c=>c.same).length,3);
+  assert.equal(result.pickups.find(c=>!c.same).deck,'atlas');
+  assert.ok(result.pickups.every(c=>c.flat===1 && c.pose==='none'));
+  assert.equal(result.left,0);
+});
+
 // A slow capture listener (for example, the first audio unlock in a WebView)
 // must not turn a brief contact into a long press. Exercise the browser's
 // pointer + touch event sequence and a real restored, locally controlled hand.
