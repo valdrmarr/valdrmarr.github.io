@@ -1,9 +1,9 @@
 """Build the offline motion playtest from the checked-out client, without editing it."""
+import argparse
 import base64
 import json
 import posixpath
 import re
-import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1] / 'iron-joker'
@@ -68,7 +68,7 @@ def once(source, old, new):
     return source.replace(old, new)
 
 
-def script(path):
+def script(path, full_deal=False):
     if path in OMIT:
         return ''
     if path == 'pages-storage.js':
@@ -102,7 +102,8 @@ const previewAsset=path=>parent.previewURLs[path];
     elif path == 'game/app.js':
         src = once(src, 'state = JokerGame.create(penalty, undefined,', '''let seed = 18;
   state = JokerGame.create(penalty, () => (seed = seed * 16807 % 2147483647) / 2147483647,''')
-        src = once(src, '  enterGame();\n  runTimeline();', '''  JokerGame.next(state);
+        if not full_deal:
+            src = once(src, '  enterGame();\n  runTimeline();', '''  JokerGame.next(state);
   JokerGame.next(state);
   JokerGame.takeTimeline(state);
   enterGame();
@@ -111,7 +112,8 @@ const previewAsset=path=>parent.previewURLs[path];
         src = once(src, f'new URL("bot-turn.js?v={VERSION}", script)', 'parent.previewWorker')
         src = re.sub(r'"art/((?:bot-portraits|seat-\d)\.webp)"',r'previewAsset("game/art/\1")', src)
     elif path == 'game/game-bridge.js':
-        src = once(src, 'match !== state && state.phase === "lottery"', 'match !== state && state.round === 0 && state.phase === "bid" && state.players[0].bid === null')
+        if not full_deal:
+            src = once(src, 'match !== state && state.phase === "lottery"', 'match !== state && state.round === 0 && state.phase === "bid" && state.players[0].bid === null')
         src = once(src, 'new URL(location.href).searchParams', 'new URLSearchParams({club:parent.previewMode})')
         src = once(src, 'location.replace("/iron-joker/");', 'parent.showPreview("menu");')
         src = re.sub(r'      if \(screen\(\) === "game" && !state\?\.online\) \{.*?\n      \}', '', src, flags=re.S)
@@ -135,14 +137,16 @@ const previewAsset=path=>parent.previewURLs[path];
     return src
 
 
-def document(page):
+def document(page, full_deal=False):
     doc = read(page)
+    if full_deal and page == 'game/index.html':
+        doc = once(doc, 'id="fps-enabled" type="checkbox"', 'id="fps-enabled" type="checkbox" checked')
     doc = re.sub(r'<script>.*?</script>|<base [^>]+>|<meta property="og:image"[^>]+>', '', doc, flags=re.S)
     doc = re.sub(r'<link rel="(?!stylesheet)[^>]+>', '', doc)
     doc = re.sub(r'<link rel="stylesheet" href="([^"]+)">', lambda m:
                  '<style>' + styles(relative(page, m[1])) + '</style>', doc)
     doc = re.sub(r'<script [^>]*?src="([^"]+)"></script>', lambda m:
-                 '<script>' + script(relative(page, m[1])) + '</script>', doc)
+                 '<script>' + script(relative(page, m[1]), full_deal) + '</script>', doc)
     doc = doc.replace('src="art/avatars/flag.svg"', 'src="@@faces/0.jpg@@"')
     return doc.replace('</head>', '''<style>.volume:has(#music-enabled),.mixer-level:has(#music-enabled),
 .tableMusic{display:none!important}</style></head>''')
@@ -152,11 +156,11 @@ def encode(value):
     return json.dumps(value,ensure_ascii=False,separators=(',',':')).replace('<',r'\u003c')
 
 
-def build(destination):
+def build(destination, full_deal=False):
     resources = {name:[MIME[name.rsplit('.',1)[1]],base64.b64encode((ROOT/name).read_bytes()).decode()]
                  for name in FILES}
     worker = re.sub(r'importScripts\([^;]+;',lambda _:read('game/engine.js'),read('game/bot-turn.js'))
-    docs = [document('index.html'), document('game/index.html')]
+    docs = [document('index.html'), document('game/index.html', full_deal)]
     html = """<!doctype html><html lang="ru"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#061c16">
@@ -222,4 +226,9 @@ showPreview('menu');
 
 
 if __name__ == '__main__':
-    build(Path(sys.argv[1]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('destination', type=Path)
+    parser.add_argument('--full-deal', action='store_true',
+                        help='Play the opening and the full deal with local frame statistics enabled.')
+    args = parser.parse_args()
+    build(args.destination, args.full_deal)

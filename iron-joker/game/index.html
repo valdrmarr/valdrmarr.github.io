@@ -353,8 +353,10 @@
 <p id="gl-note" role="status">Эксперимент для классической колоды в четвёртой и пятой пульках.</p>
 <label class="table-preference"><input id="fps-enabled" type="checkbox"> FPS и время кадра</label>
 <section id="perf-summary" hidden aria-labelledby="perf-title">
-  <h3 id="perf-title">Плавность на этом устройстве</h3>
-  <p>Замер идёт при закрытом меню игры. Время кадра измеряется по сигналам браузера.</p>
+  <h3 id="perf-title">Полёт карт</h3>
+  <p>Замер идёт по сигналам браузера при закрытом меню. Паузы между полётами исключены. Карты, летящие вместе, считаются один раз.</p>
+  <table aria-labelledby="perf-title"><thead><tr><th>Действие</th><th>FPS</th><th>P95, мс</th><th>Пик, мс</th><th>Дольше<br>25 мс</th></tr></thead><tbody id="perf-flights"></tbody></table>
+  <h3>Весь этап с паузами</h3>
   <table><thead><tr><th>Этап</th><th>FPS</th><th>P95, мс</th><th>Пик, мс</th><th>Дольше<br>50 мс</th></tr></thead><tbody id="perf-data"></tbody></table>
   <p id="perf-extra"></p>
   <button type="button" id="perf-reset">Начать замер заново</button>

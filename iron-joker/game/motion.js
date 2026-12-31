@@ -18,7 +18,7 @@ const TableMotion = (() => {
   }
   const easeOut = "cubic-bezier(.333333,1,.666667,1)";
   const easeInExpo = "cubic-bezier(.95,.05,.795,.035)";
-  let active;
+  let active, flightProbe;
 
   // Animation timings share a clock. Thinking time is in real milliseconds.
   const pace = 1.5;
@@ -323,7 +323,8 @@ const TableMotion = (() => {
       Object.assign(element.style,resting);
       throw error;
     }
-    return {finished, effect:{setKeyframes, getComputedTiming:()=>({endTime:delay+options.duration})}, finish:() => render(1), cancel() {
+    return {finished, get startTime() { return started == null ? null : started-delay; },
+      effect:{setKeyframes, getComputedTiming:()=>({endTime:delay+options.duration})}, finish:() => render(1), cancel() {
       release(); Object.assign(element.style,resting);
     }};
   }
@@ -1188,7 +1189,7 @@ const TableMotion = (() => {
     body.frontFor = face;
     return body;
   }
-  function prepareFlight(layer, from, to, {face, size, origin, flip, flipAxis = "y", via, duration, slam = false, insert = false, onLand, landing, departure, drawSide, drop = false, backs, prepared, plannedAt = 0,compile=false,glTile, toPile = false}, signal) {
+  function prepareFlight(layer, from, to, {face, size, origin, flip, flipAxis = "y", via, duration, slam = false, insert = false, onLand, landing, departure, drawSide, drop = false, backs, prepared, plannedAt = 0,compile=false,glTile, toPile = false, kind = "play"}, signal) {
     if (!from || !to || signal.aborted) return;
     const width = Math.max(1, (size?.width ?? face?.offsetWidth) || Math.max(from.w,to.w));
     const height = Math.max(1, (size?.height ?? face?.offsetHeight) || Math.max(from.h,to.h));
@@ -1258,6 +1259,9 @@ const TableMotion = (() => {
       submit(shadow,shade,timing);
       if (rotation) submit(planes,rotation,timing);
       if (build) { body.compiled=build;return; }
+      // Observe the actual travel clock, never the shadow, the flip, the
+      // shuffle or an idle animation compiled for a future deal.
+      flightProbe?.(kind, moving, delay, timing.duration, signal);
       if (body.compiled && body.compiled!==reusable)discardPending(body.compiled.tracks);
       body.compiled=null;
       const end = effects.length;
@@ -1357,6 +1361,7 @@ const TableMotion = (() => {
       ticket=window.TableGL.start(layer,entries.map(e=>e.spec),epoch,gap,signal);
     }catch{ /* Fall through to the native tracks without a visible frame. */ }
     if(!ticket){discardPending(effects);return null;}
+    flightProbe?.("deal", {startTime:epoch}, 0, duration+(entries.length-1)*gap, signal);
     if(pulse)early.cued=pulse.finished.then(()=>true,()=>false);
     let release;
     const rendering=ticket.then(kind=>{
@@ -1508,7 +1513,7 @@ const TableMotion = (() => {
         const position=seat==null?0:Number(seatFor(seat).dataset.seat);
         return {own:face,plan:prepareFlight(layer,start,finish,{
           face,origin,size:finish,flip:"show",flipAxis:position%2===0?"x":"y",
-          duration:aceTiming.flight,drawSide:seat==null?null:position,
+          kind:"lottery",duration:aceTiming.flight,drawSide:seat==null?null:position,
           landing:measure=>measure(face),departure:measure=>measure(source)
         },signal)};
       });
@@ -1638,7 +1643,7 @@ const TableMotion = (() => {
     const show = temporaryHide(face);
     async function slide(from, to) {
       await Promise.all([
-        fly(layer, from, to, {face:back, origin, size:pack, insert:true, duration:cutSlide}, signal),
+        fly(layer, from, to, {face:back, origin, size:pack, insert:true, duration:cutSlide, kind:"trump"}, signal),
         animate(lid, [
           {translate:"0 0"}, {translate:"2px -4px", offset:.35},
           {translate:"2px -4px", offset:.68}, {translate:"0 0"}
@@ -1648,11 +1653,11 @@ const TableMotion = (() => {
     try {
       TableFeedback.move();
       if (returning) {
-        await fly(layer, display, lip, {face, origin, size:display, flip:"turn-down", flipAxis:"x", duration:returnTurn}, signal);
+        await fly(layer, display, lip, {face, origin, size:display, kind:"trump", flip:"turn-down", flipAxis:"x", duration:returnTurn}, signal);
         await slide(lip, pack);
       } else {
         await slide(pack, lip);
-        await fly(layer, lip, display, {face, origin, size:display, flip:"show", flipAxis:"x", duration:295-cutSlide, onLand:TableFeedback.reveal}, signal);
+        await fly(layer, lip, display, {face, origin, size:display, kind:"trump", flip:"show", flipAxis:"x", duration:295-cutSlide, onLand:TableFeedback.reveal}, signal);
       }
     } finally { lid.remove(); show(); }
   }
@@ -1805,7 +1810,7 @@ const TableMotion = (() => {
       const flip = exposedSource ? (own ? null : "hide") : (own ? "deal" : null);
       if (!origin) origin = layer.getBoundingClientRect();
       return prepareFlight(layer, from, arrive(anchor), {face,origin,glTile,size:exposedSource || (own ? anchor : null),
-        prepared:packetStart==null ? mounted?.[i] : null,
+        kind:"deal", prepared:packetStart==null ? mounted?.[i] : null,
         backs:face || (mounted && packetStart==null) ? null : backs, plannedAt:lead ? packetStart + i * gap : 0,
         flip,flipAxis:own || position%2===0 ? "x" : "y",duration:250,
         departure:exposedSource ? null : read => read(source),
@@ -1993,7 +1998,7 @@ const TableMotion = (() => {
         previous && settleHand(previous, signal, remaining, measured),
         mode === "low" ? tuck(layer, start, finish, face, event.card, own, contact, signal, origin, tuckLayout)
           : fly(layer, start, finish, {face, origin, size:finish, flip:own ? null : lottery ? "show" : "play", flipAxis:position%2===0 ? "x" : "y",
-            duration, slam, drop:!!released, onLand:contact, toPile:!lottery,
+            duration, slam, drop:!!released, onLand:contact, toPile:!lottery, kind:event.type,
             drawSide:lottery && !tableDraw ? position : null,
             landing:read => read(face), departure:lottery ? read => read(deck()) : null}, signal)
       ]);
@@ -2020,7 +2025,7 @@ const TableMotion = (() => {
         const via = {x:cx + offset * 2,y:cy - offset * 2,w:from.w*.94,h:from.h*.94,r:offset * 6};
         const end = at(target, from.w * .31, from.h * .31, -9);
         return prepareFlight(layer, from, end, {face, origin, size:from, via, duration:400 / pace,
-          prepared:takePlayedFlight(face)}, signal);
+          kind:"pickup", prepared:takePlayedFlight(face)}, signal);
       }).filter(Boolean);
       await runFlights(layer, plans, signal);
     } finally { reveal.forEach(show => show()); }
@@ -2309,7 +2314,7 @@ const TableMotion = (() => {
               const show = temporaryHide(face);
               try {
                 TableFeedback.move();
-                await fly(layer,source,finish,{face,origin,size:finish,flip:"show",flipAxis:"x",duration:295,onLand:TableFeedback.reveal},signal);
+                await fly(layer,source,finish,{face,origin,size:finish,kind:"trump",flip:"show",flipAxis:"x",duration:295,onLand:TableFeedback.reveal},signal);
               }
               finally { show(); }
             } else await accent(document.getElementById("trump"), 135, signal,i===0?preload:null);
@@ -2329,6 +2334,7 @@ const TableMotion = (() => {
 
   return {run, cancel, landingAngle, gameDuration, lotteryPause:aceTiming.winner, revealPause, startsFreshDeck, releasePose,
     prepareDeck,discardReserve,prepareSurface,
+    observeFlights(listener) { flightProbe = listener; },
     canSeek:()=>verifiedClock==="native" && !reduced(),
     openLobbyFan, closeLobbyFan, animateArtwork};
 })();

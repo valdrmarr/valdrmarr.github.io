@@ -8,10 +8,15 @@
   const panel = document.getElementById("perf-summary"), rows = document.getElementById("perf-data");
   const extra = document.getElementById("perf-extra");
   const labels = ["Лобби","Раздача","Заказ","Ход","Боты","Итоги"];
-  // One lazy histogram per stage, at most 48 KiB altogether. Compute the
+  const flightRows = document.getElementById("perf-flights");
+  const kinds = {lottery:"Жребий", deal:"Раздача", trump:"Козырь", play:"Ход", pickup:"Взятка"};
+  // One lazy histogram per row, at most 87 KiB altogether. Compute the
   // nearest-rank percentile only when the report is visible.
   const limit = 2000;
-  const records = labels.map(() => ({count:0, ms:0, max:0, slow:0, verySlow:0, bins:null}));
+  const empty = () => ({count:0, frames:0, ms:0, max:0, slow:0, verySlow:0, bins:null});
+  const records = labels.map(empty);
+  const flights = Object.fromEntries(Object.keys(kinds).map(name=>[name,empty()]));
+  const pending = [], periods = [];
   let id = null, previous = null, start, lastStage, frames, worst, active = true;
   let observer = null, observerType = "", blocked = 0, observedFrom = 0;
 
@@ -35,6 +40,51 @@
       if (rank <= 0) return ms;
     }
     return "≥" + limit;
+  }
+  function record(row, delta, threshold) {
+    if (!row.bins) row.bins = new Uint32Array(limit + 1);
+    row.bins[Math.min(limit,Math.round(delta))]++;
+    row.ms += delta;
+    row.count++;
+    row.max = Math.max(row.max,delta);
+    if (delta > threshold) row.slow++;
+    if (delta > 100) row.verySlow++;
+  }
+
+  function follow(kind, clock, delay, duration, signal) {
+    pending.push({row:flights[kind], clock, delay, duration, signal});
+  }
+  // Read the real start time after the browser commits the animation.
+  // A packet may be retimed before its first frame. Coalesce overlapping
+  // cards on its shared clock, but leave the gaps between ace draws empty.
+  function sampleFlights(time) {
+    let kept = 0;
+    for (const item of pending) {
+      const {clock, row, signal} = item;
+      if (signal.aborted || clock.playState === "idle") continue;
+      const epoch = clock.startTime;
+      if (!Number.isFinite(epoch) || clock.pending) {
+        pending[kept++] = item;
+        continue;
+      }
+      const begin = epoch + item.delay, end = begin + item.duration;
+      const last = periods.at(-1);
+      if (last && last.row === row && last.signal === signal && begin <= last.end && end >= last.begin) {
+        last.begin = Math.min(last.begin,begin);
+        last.end = Math.max(last.end,end);
+      } else periods.push({begin,end,row,signal});
+    }
+    pending.length = kept;
+    kept = 0;
+    for (const period of periods) {
+      const {begin,end,row,signal} = period;
+      if (signal.aborted) continue;
+      if (time >= begin && time < end) row.frames++;
+      const delta = Math.min(time,end) - Math.max(previous,begin);
+      if (delta > 0) record(row,delta,25);
+      if (time < end) periods[kept++] = period;
+    }
+    periods.length = kept;
   }
 
   // Never request buffered entries, source URLs, attribution or script data.
@@ -73,23 +123,31 @@
     finally { pending.disconnect(); }
   }
 
+  function writeRow(body, label, row) {
+    const tr = document.createElement("tr");
+    const values = row.count ? [Math.round(1000*row.frames/row.ms),percentile(row),Math.round(row.max),row.slow] : ["—","—","—","—"];
+    for (const content of [label,...values]) {
+      const cell = document.createElement("td");
+      cell.textContent = content;
+      tr.append(cell);
+    }
+    body.append(tr);
+  }
   function report() {
     panel.hidden = !control.checked;
     if (panel.hidden || !rules.open || !active || document.hidden) return;
+    if (flightRows) {
+      const body = document.createDocumentFragment();
+      for (const [name,label] of Object.entries(kinds)) writeRow(body,label,flights[name]);
+      flightRows.replaceChildren(body);
+    }
     const body = document.createDocumentFragment();
     let total = 0, slow = 0, verySlow = 0;
     records.forEach((row,index) => {
       total += row.count;
       slow += row.slow;
       verySlow += row.verySlow;
-      const tr = document.createElement("tr");
-      const values = row.count ? [Math.round(1000*row.count/row.ms),percentile(row),Math.round(row.max),row.slow] : ["—","—","—","—"];
-      for (const content of [labels[index],...values]) {
-        const cell = document.createElement("td");
-        cell.textContent = content;
-        tr.append(cell);
-      }
-      body.append(tr);
+      writeRow(body,labels[index],row);
     });
     rows.replaceChildren(body);
     const timing = observerType === "long-animation-frame" ? "Блокировки по LoAF — " + Math.round(blocked) + " мс."
@@ -105,14 +163,10 @@
     if (!measuring()) return;
     if (previous == null) start = time;
     else if (time > previous) {
+      if (pending.length || periods.length) sampleFlights(time);
       const delta = time - previous, row = records[lastStage];
-      if (!row.bins) row.bins = new Uint32Array(limit + 1);
-      row.bins[Math.min(limit,Math.round(delta))]++;
-      row.ms += delta;
-      row.count++;
-      row.max = Math.max(row.max,delta);
-      if (delta > 50) row.slow++;
-      if (delta > 100) row.verySlow++;
+      row.frames++;
+      record(row,delta,50);
       worst = Math.max(worst, delta);
       frames++;
       const span = time - start;
@@ -133,6 +187,8 @@
     id = previous = null;
     worst = frames = 0;
     meter.hidden = !measuring();
+    pending.length = periods.length = 0;
+    if (typeof TableMotion !== "undefined") TableMotion.observeFlights?.(meter.hidden ? null : follow);
     report();
     if (!meter.hidden) {
       meter.textContent = "Замер FPS…";
@@ -142,10 +198,7 @@
   }
   document.getElementById("perf-reset").addEventListener("click", () => {
     stopObserver();
-    for (const row of records) {
-      row.count = row.ms = row.max = row.slow = row.verySlow = 0;
-      row.bins = null;
-    }
+    for (const row of [...records,...Object.values(flights)]) Object.assign(row,empty());
     blocked = 0;
     observerType = "";
     update();

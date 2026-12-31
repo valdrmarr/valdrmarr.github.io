@@ -6,7 +6,7 @@ const {join} = require('node:path');
 const {pathToFileURL} = require('node:url');
 const {tmpdir} = require('node:os');
 
-test('offline mobile preview · actual bid, joker, won trick, sheet and return', {timeout:60000},async t=>{
+test('offline mobile preview · actual bid, joker, won trick, sheet and return', {timeout:90000},async t=>{
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM});
   t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true,offline:true});
@@ -24,6 +24,11 @@ test('offline mobile preview · actual bid, joker, won trick, sheet and return',
   const tap=s=>frame.locator(s).tap();
   await tap('#app [data-a="go:play"]');
   await tap('#app [data-a="launch:bots"]');
+  const measured=await frame.locator('#fps-enabled').isChecked();
+  if (measured) {
+    await frame.locator('#game[data-phase="lottery"]').waitFor();
+    await frame.locator('[data-bid="3"]').waitFor({timeout:45000});
+  }
   await tap('[data-bid="3"]');
   const joker=frame.locator('#hand .available[data-card-id="0-6"]');
   await joker.waitFor();
@@ -44,6 +49,21 @@ test('offline mobile preview · actual bid, joker, won trick, sheet and return',
   await frame.locator('#sheet[open]').waitFor();
   await tap('#sheet [data-close]');
   await tap('#rules-open');
+  if (measured) {
+    await tap('#display-open');
+    const stats=frame.locator('#perf-flights');
+    await stats.waitFor();
+    const values=()=>stats.evaluate(body=>Array.from(body.rows,tr=>Array.from(tr.cells,td=>td.textContent)));
+    const rows=await values();
+    assert.deepEqual(rows.map(row=>row[0]),['Жребий','Раздача','Козырь','Ход','Взятка']);
+    for (const row of rows) {
+      assert.ok(row.slice(1).every(value=>Number.isFinite(Number(value))),row.join(' '));
+      assert.ok(Number(row[1])>0,row.join(' '));
+    }
+    await tap('#perf-reset');
+    assert.ok((await values()).every(row=>row.slice(1).every(value=>value==='—')));
+    await tap('#menu-back');
+  }
   await tap('#restart');
   await tap('#solo-leave-confirm');
   await frame.locator('#app .lobby').waitFor();
