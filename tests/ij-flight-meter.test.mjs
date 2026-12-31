@@ -15,8 +15,9 @@ function meter(){
     if (!controls.has(id)) controls.set(id,node());
     return controls.get(id);
   };
-  let sample,observe,refresh;
+  let sample,observe,refresh,now=0;
   const context={
+    performance:{now:()=>now},
     document:{getElementById:get,createElement:node,createDocumentFragment:node,addEventListener(){}},
     window:{addEventListener(){},TableFrames:{
       request(fn){assert.ok(!sample);sample=fn;return 1},cancel(){sample=null}
@@ -31,7 +32,8 @@ function meter(){
   get('fps-enabled').change();
   const signal={aborted:false};
   return {
-    step(time){const fn=sample;sample=null;fn(time)},
+    at(time){now=time},
+    step(time){now=time;const fn=sample;sample=null;fn(time)},
     add(kind,clock,delay,duration,token=signal){observe(kind,clock,delay,duration,token)},
     reset(){get('perf-reset').click()},
     close(){get('rules').open=false;refresh()},
@@ -88,4 +90,39 @@ test('closing the menu never revives a pending flight and a reset clears all mot
   assert.deepEqual(report['Козырь'],['—','—','—','—']);
   m.reset();m.close();m.step(1400);m.step(1800);
   for(const values of Object.values(m.report()))assert.deepEqual(values,['—','—','—','—']);
+});
+
+
+test('a finished run includes the last gap and even a flight missed between two callbacks',async()=>{
+  const m=meter(), run=new AbortController();
+  const {promise,resolve}=Promise.withResolvers();
+  const clock={startTime:75,finished:promise};
+  m.step(0);
+  m.add('play',{startTime:10},0,100,run.signal);
+  for (const t of [30,50,70]) m.step(t);
+  m.add('pickup',clock,0,40,run.signal);
+  m.at(116);
+  resolve();
+  await Promise.resolve();
+  // Cleanup cancels settled tracks and closes their shared signal before rAF.
+  clock.startTime=null;
+  clock.playState='idle';
+  run.abort();
+  m.step(140);
+  const report=m.report();
+  assert.deepEqual(report['Ход'],[30,40,40,1]);
+  assert.deepEqual(report['Взятка'],[0,40,40,1]);
+});
+
+test('an interrupted deal ends at cancellation and never counts a future draw',()=>{
+  const m=meter(), run=new AbortController();
+  m.step(0);
+  m.add('deal',{startTime:10},0,200,run.signal);
+  m.add('lottery',{startTime:10},500,100,run.signal);
+  m.step(25);m.step(55);
+  m.at(80);run.abort();
+  m.step(700);
+  const report=m.report();
+  assert.deepEqual(report['Раздача'],[29,30,30,1]);
+  assert.deepEqual(report['Жребий'],['—','—','—','—']);
 });

@@ -16,7 +16,7 @@
   const empty = () => ({count:0, frames:0, ms:0, max:0, slow:0, verySlow:0, bins:null});
   const records = labels.map(empty);
   const flights = Object.fromEntries(Object.keys(kinds).map(name=>[name,empty()]));
-  const pending = [], periods = [];
+  const pending = [], periods = [], stoppedAt = new WeakMap();
   let id = null, previous = null, start, lastStage, frames, worst, active = true;
   let observer = null, observerType = "", blocked = 0, observedFrom = 0;
 
@@ -52,7 +52,19 @@
   }
 
   function follow(kind, clock, delay, duration, signal) {
-    pending.push({row:flights[kind], clock, delay, duration, signal});
+    const item = {row:flights[kind], clock, delay, duration, signal};
+    pending.push(item);
+    // A whole flight can finish during a single missed frame. Cleanup calls
+    // cancel(), which would erase its native start time before the next rAF.
+    clock.finished?.then(()=>{
+      if (!signal.aborted) item.finishedStart = clock.startTime;
+    },()=>{});
+    // run() also aborts its signal on normal completion. Clip at the actual
+    // stop time instead of losing the last interval on a late callback.
+    if (!stoppedAt.has(signal) && signal.addEventListener) {
+      stoppedAt.set(signal,Infinity);
+      signal.addEventListener("abort",()=>stoppedAt.set(signal,performance.now()),{once:true});
+    }
   }
   // Read the real start time after the browser commits the animation.
   // A packet may be retimed before its first frame. Coalesce overlapping
@@ -61,9 +73,10 @@
     let kept = 0;
     for (const item of pending) {
       const {clock, row, signal} = item;
-      if (signal.aborted || clock.playState === "idle") continue;
-      const epoch = clock.startTime;
-      if (!Number.isFinite(epoch) || clock.pending) {
+      const finished = Number.isFinite(item.finishedStart);
+      if (!finished && (signal.aborted || clock.playState === "idle")) continue;
+      const epoch = finished ? item.finishedStart : clock.startTime;
+      if (!Number.isFinite(epoch) || (!finished && clock.pending)) {
         pending[kept++] = item;
         continue;
       }
@@ -77,8 +90,9 @@
     pending.length = kept;
     kept = 0;
     for (const period of periods) {
-      const {begin,end,row,signal} = period;
-      if (signal.aborted) continue;
+      const {begin,row,signal} = period;
+      const end = signal.aborted ? Math.min(period.end,stoppedAt.get(signal) ?? 0) : period.end;
+      if (end <= begin) continue;
       if (time >= begin && time < end) row.frames++;
       const delta = Math.min(time,end) - Math.max(previous,begin);
       if (delta > 0) record(row,delta,25);
