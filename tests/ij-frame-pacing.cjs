@@ -1,5 +1,7 @@
 // CHROMIUM=/usr/bin/chromium node tests/ij-frame-pacing.cjs --cpu=9 --size=320x568x2
 // Optional --scene=play|deal|opening|jokers|menu|panels, --theme=club, IJ_WEB_ROOT.
+// --cold applies the slowdown before navigation. --trace includes presentation times.
+// Use --scene=tap or --scene=drag separately for a cold solo turn with real card effects.
 // Only count Chromium display events inside actual motion. The graphics stack,
 // display clock and user input of a physical phone still require device tests.
 // fps = presentations / active seconds. A 375 ms track covers 22.5 refresh
@@ -12,11 +14,14 @@ const {parseArgs} = require('node:util');
 const {chromium} = require(process.env.IJ_PLAYWRIGHT || 'playwright');
 const {values} = parseArgs({options:{
   cpu:{type:'string',default:'9'}, size:{type:'string',default:'320x568x2'},
-  theme:{type:'string',default:'club'}, scene:{type:'string',default:'all'}
+  theme:{type:'string',default:'club'}, scene:{type:'string',default:'all'},
+  cold:{type:'boolean'}, trace:{type:'boolean'}
 }});
 const [width,height,deviceScaleFactor] = values.size.split('x').map(Number);
 const rate = Number(values.cpu);
 const scenes = ['deal','play','opening','jokers','menu','panels'];
+const touch = ['tap','drag'].includes(values.scene);
+if (touch) scenes.push(values.scene);
 assert.ok(values.scene === 'all' || scenes.includes(values.scene));
 assert.ok(rate >= 1 && rate <= 20 && Number.isFinite(rate));
 assert.match(values.size,/^\d+x\d+x\d+(?:\.\d+)?$/);
@@ -47,6 +52,23 @@ function seed({theme,scene}) {
   localStorage.setItem(prefix+'muted','1');
   localStorage.setItem(prefix+'club-settings',JSON.stringify({theme}));
   if (scene === 'menu') return;
+  if (scene === 'tap' || scene === 'drag') {
+    localStorage.setItem(prefix+'music','0');
+    localStorage.setItem(prefix+'volume.music','0');
+    localStorage.setItem(prefix+'muted','0');
+    document.addEventListener('DOMContentLoaded',()=>{
+      let n=11;
+      const game = JokerGame.create(500,()=>((n=(Math.imul(n,1664525)+1013904223)>>>0)/4294967296),
+        'solo',['Я',null,null,null],'pro','default');
+      JokerGame.next(game);
+      JokerGame.next(game);
+      JokerGame.bid(game,0,0);
+      JokerGame.takeTimeline(game);
+      game.players[0].avatar = 'face0';
+      state = game;
+    },{capture:true,once:true});
+    return;
+  }
   document.addEventListener('DOMContentLoaded',()=>{
     let n = scene === 'jokers' ? 9 : 16361;
     const random = () => (n = (Math.imul(n,1664525)+1013904223)>>>0)/4294967296;
@@ -65,6 +87,11 @@ async function prepare(scene) {
   await document.fonts.ready;
   if (scene === 'menu') {
     await new Promise(r=>setTimeout(r,2000));
+    return;
+  }
+  if (scene === 'tap' || scene === 'drag') {
+    await TableCards.ready();
+    await new Promise(r=>setTimeout(r,650));
     return;
   }
   playingFrames = true;
@@ -208,6 +235,54 @@ async function exercise(scene) {
   }
 }
 
+// A saved lead with the actual solo worker, first audio unlock and touch path.
+// Do not call TableMotion.run here. The application owns the first move.
+async function gesture(page,client,scene) {
+  const target = await page.evaluate(()=>{
+    const button = document.querySelector('#hand .available[data-card-id="0-10"]');
+    if (!button) throw Error('The recorded lead is not playable');
+    const r = button.getBoundingClientRect(), y = Math.round(r.top+.48*r.height), xs = [];
+    for (let x=Math.ceil(r.left);x<r.right;x++) {
+      if (document.elementFromPoint(x,y)?.closest('.card')===button) xs.push(x);
+    }
+    if (!xs.length) throw Error('No reachable point on the card');
+    const native = Element.prototype.animate;
+    const test = window.turnSample = {flights:[],collected:0,contact:0};
+    window.addEventListener('touchstart',e=>{ if(e.isTrusted) test.contact++; },{capture:true,once:true});
+    Element.prototype.animate = function(...args) {
+      const a = native.apply(this,args);
+      if (!this.classList.contains('card-flight')) return a;
+      const {delay,duration} = a.effect.getTiming();
+      const id = this.querySelector('.card')?.dataset.cardId;
+      const name = duration===400 ? 'pickup' : id==='0-10' ? 'own' : 'opponent';
+      const row = {name,duration,id};
+      test.flights.push(row);
+      a.ready.then(()=>{ if (Number.isFinite(a.startTime)) row.start=a.startTime+delay; },()=>{});
+      if (name==='pickup') a.finished.then(()=>{test.collected++;},()=>{});
+      return a;
+    };
+    return {x:xs[Math.floor(xs.length/2)],y};
+  });
+  const send = (type,dy=0)=>client.send('Input.dispatchTouchEvent',{type,
+    touchPoints:type==='touchEnd'?[]:[{x:target.x,y:target.y+dy,id:1,radiusX:4,radiusY:4}]});
+  await send('touchStart');
+  if (scene==='drag') for (let i=1;i<=12;i++) await send('touchMove',-9*i);
+  await send('touchEnd');
+  await page.waitForFunction(()=>turnSample.collected>=4,null,{timeout:22000,polling:150});
+  const turn = await page.evaluate(()=>({...turnSample,left:state.players[0].hand.length}));
+  assert.equal(turn.contact,1);
+  assert.equal(turn.left,8);
+  const last = turn.flights.findLastIndex(t=>t.name==='pickup');
+  const tracks = turn.flights.slice(0,last+1);
+  assert.equal(tracks[0].name,'own','First flight missing or rendered by the fallback clock');
+  assert.ok(tracks[0].duration>0 && (scene==='drag' ? tracks[0].duration<375 : tracks[0].duration===375));
+  const cards = tracks.filter(t=>t.name==='pickup').map(t=>t.id);
+  assert.equal(new Set(cards).size,4);
+  assert.ok(cards.includes('0-10'));
+  assert.equal(new Set(tracks.filter(t=>t.name==='opponent').map(t=>t.id)).size,3);
+  return tracks;
+}
+
 function summarize(frames,tracks) {
   const rows = [];
   for (const name of new Set(tracks.map(t=>t.name))) {
@@ -248,10 +323,17 @@ async function measure(browser,scene) {
     const errors = [];
     page.on('pageerror',err=>errors.push(err.message));
     const client = await ctx.newCDPSession(page);
+    const cold = !!values.cold || touch;
+    if (cold) await client.send('Emulation.setCPUThrottlingRate',{rate});
+    const assets = new Set();
+    if (touch) page.on('response',r=>{
+      const name = new URL(r.url()).pathname.split('/').pop();
+      if (r.ok() && ['foley.js','card-play.mp3','joker-hit.mp3'].includes(name)) assets.add(name);
+    });
     await page.goto(origin+'/iron-joker/'+(scene==='menu'?'index.html':'game/index.html?club=solo&motion=full'));
     await page.evaluate(prepare,scene);
     const version = await page.locator('meta[name=application-version]').getAttribute('content');
-    await client.send('Emulation.setCPUThrottlingRate',{rate});
+    if (!cold) await client.send('Emulation.setCPUThrottlingRate',{rate});
     await client.send('Performance.enable');
     const {metrics} = await client.send('Performance.getMetrics');
     const start = metrics.find(m=>m.name==='NavigationStart').value*1000;
@@ -261,7 +343,8 @@ async function measure(browser,scene) {
     });
     await client.send('Tracing.start',{categories:'-*,benchmark,disabled-by-default-devtools.timeline.frame',
       transferMode:'ReportEvents'});
-    const tracks = await page.evaluate(exercise,scene);
+    const tracks = touch ? await gesture(page,client,scene) : await page.evaluate(exercise,scene);
+    if (touch) assert.equal(assets.size,3,'Missing packed card sounds or one of the two MP3 effects');
     await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
     const complete = new Promise(done=>client.once('Tracing.tracingComplete',done));
     await client.send('Tracing.end');
@@ -270,11 +353,12 @@ async function measure(browser,scene) {
     assert.ok(tracks.length && frames.length,'Missing animations or display trace');
     const rows = summarize(frames.sort((a,b)=>a-b),tracks);
     const expected = {deal:{first12:12,next24:24},play:{own:2,opponent:6,pickup:8},
-      opening:{opening:11},jokers:{low:2,high:1},menu:{slide:5,rise:4,curtain:3},panels:{dialog:2}};
+      tap:{own:1,pickup:4},drag:{own:1,pickup:4},opening:{opening:11},jokers:{low:2,high:1},menu:{slide:5,rise:4,curtain:3},panels:{dialog:2}};
     for (const [name,n] of Object.entries(expected[scene])) {
       assert.equal(rows.find(row=>row.name===name)?.tracks,n,scene+' / '+name);
     }
-    console.log(JSON.stringify({scene,version,chromium:browser.version(),size:values.size,cpu:rate,theme:values.theme,rows}));
+    console.log(JSON.stringify({scene,version,chromium:browser.version(),size:values.size,cpu:rate,cold,
+      theme:values.theme,rows,...(values.trace ? {frames,tracks} : {})}));
   } finally { await ctx.close(); }
 }
 
