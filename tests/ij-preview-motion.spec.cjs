@@ -67,6 +67,21 @@ test('offline mobile preview · actual bid, joker, won trick, sheet and return',
   await tap('#restart');
   await tap('#solo-leave-confirm');
   await frame.locator('#app .lobby').waitFor();
+  await tap('#app [data-a="go:settings"]');
+  await tap('#app [data-a="deckList"]');
+  const chooser=frame.locator('#deck-choices');
+  await chooser.waitFor();
+  assert.equal(await chooser.locator('.deck-option').count(),4);
+  const samples=await chooser.locator('.deck-illustration').evaluateAll(els=>Promise.all(els.map(async el=>{
+    const src=getComputedStyle(el).backgroundImage.slice(5,-2);
+    const img=new Image();
+    img.src=src;
+    await img.decode();
+    return src.startsWith('blob:')&&img.naturalWidth>0;
+  })));
+  assert.ok(samples.length===9&&samples.every(Boolean),'all three other decks must decode offline');
+  await tap('#deck-choices [data-deck-id="atlas"]');
+  await frame.locator('#app .deck-picker [data-edition="atlas"]').first().waitFor();
   assert.deepEqual(network,[]);
   assert.deepEqual(errors,[]);
 });

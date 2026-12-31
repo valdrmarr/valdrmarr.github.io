@@ -18,12 +18,14 @@ FILES = [
     *[f'game/fonts/{font}-{charset}-wght-normal.woff2' for font in ('inter','cormorant-garamond')
       for charset in ('cyrillic','latin')],
     'game/art/bot-portraits.webp', 'game/art/classic-courts.webp',
+    *[p.relative_to(ROOT).as_posix() for p in sorted((ROOT/'game/art/decks').iterdir())
+      if p.suffix in ('.svg', '.webp')],
     *[f'game/art/round-{i}.webp' for i in range(1,6)],
     *[f'game/art/seat-{i}.webp' for i in range(4)],
 ]
 LICENSES = ['Lora-OFL.txt', 'Nunito-OFL.txt', 'themes/Oswald-OFL.txt',
             'game/fonts/OFL-inter.txt', 'game/fonts/OFL-cormorant-garamond.txt',
-            'flag-icons-LICENSE.txt', 'AB-notice.txt']
+            'flag-icons-LICENSE.txt', 'AB-notice.txt', 'game/art/decks/CREDITS.txt']
 MIME = {'png':'image/png','ttf':'font/ttf','woff2':'font/woff2','svg':'image/svg+xml','webp':'image/webp',
         'jpg':'image/jpeg','mp3':'audio/mpeg','wav':'audio/wav'}
 OMIT = {'music.js', 'progress.js', 'account.js', 'transport.js', 'game/server-rooms.js',
@@ -85,7 +87,6 @@ const previewAsset=path=>parent.previewURLs[path];
         src = once(src, 'function depart(target){', 'function depart(target){ if (window.frameElement) return;')
     if path == 'menu.js':
         src = once(src, "mode('С друзьями','Создать стол или войти по коду'", "mode('С друзьями','Онлайн недоступен в демоверсии'")
-        src = src.replace('Object.keys(deckCatalog)', "['default']")
         src = src.replace('/iron-joker/mountain.svg', '@@mountain.svg@@')
         for key, size in [('id','thumb'),('theme.id','thumb'),('state.theme','still')]:
             src = once(src, "/iron-joker/themes/'+%s+'-%s.webp" % (key,size),
@@ -128,8 +129,8 @@ const previewAsset=path=>parent.previewURLs[path];
         src = re.sub(r'const url = id => .*?;', 'const url = id => previewAsset("faces/0.jpg");',src)
     elif path == 'game/cards.js':
         src = once(src, 'image.src = src;', 'image.src = previewAsset("game/" + src.split("?")[0]);')
-    elif path == 'game/table-options.js':
-        src = src.replace('of JokerGame.deckIds', 'of ["default"]')
+        src = once(src, '''print.style.backgroundImage = 'url("art/decks/' + file + '")';''',
+                   '''print.style.backgroundImage = 'url("' + previewAsset("game/art/decks/" + file) + '")';''')
     elif path == 'game/feedback.js':
         src = once(src, 'read("music") === "0" ? 0 : readVolume("music")', '0')
         src = once(src, 'fetch(clip.url)', 'fetch(previewAsset("game/" + clip.url))')
