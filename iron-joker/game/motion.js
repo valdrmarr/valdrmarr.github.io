@@ -33,7 +33,7 @@ const TableMotion = (() => {
   });
   const cutSlide = 90;
   const returnTurn = 180;
-  const revealPause = view => view.set === 1 && view.indicator && !reduced()
+  const revealPause = view => view.indicator && !reduced()
     ? 725 - cutSlide - returnTurn : 725;
 
   // Only the fourth landing leads into a winner cue and an automatic pickup.
@@ -612,7 +612,7 @@ const TableMotion = (() => {
     });
   }
   // Keep the full angle, including the last frame. A concealed card tips
-  // around X through 270° into the hand. The exposed trump stays face up.
+  // around X through 270° into the hand.
   const handTurn = [[0,180,0], ...halfTurn(.12, 1, 180, 360, 0)];
   const playedTurn = [...halfTurn(0, .96, 180, 0, -5), [1,0,0]];
   const lowTurn = [...halfTurn(0,.40,180,0,-5), ...halfTurn(.56,1,0,180,5)];
@@ -626,7 +626,7 @@ const TableMotion = (() => {
       const end = .9;
       return [[0,180,0],[end*.27,176,-3],[end*.67,89,-8],[end*.9,12,-3],[end,0,0],[1,0,0]];
     }
-    if (flip === "hide" || flip === "turn-down") {
+    if (flip === "turn-down") {
       return [[0,0,0],[.18,4,2],[.52,90,8],[.8,170,3],[.91,180,0],[1,180,0]];
     }
     return null;
@@ -1215,6 +1215,7 @@ const TableMotion = (() => {
     }
     const body = prepared || backs?.pop() || flightBody(face,flip,flipAxis);
     const {object, planes, shadow} = body;
+    if (kind === "lottery") object.classList.add("ace-flight");
     if (!prepared) object.style.opacity = "";
     if (prepared && face && !compile) fitFront(body,face,flip,flipAxis);
     if (face && flip) planes.classList?.remove?.("flat-flight");
@@ -1224,7 +1225,7 @@ const TableMotion = (() => {
     if (!origin) origin = layer.getBoundingClientRect();
     const pose = p => "translate3d(" + (p.x - origin.left - width / 2) + "px," + (p.y - origin.top - height / 2) + "px,0)" +
       " rotate(" + p.r + "deg) scale(" + p.w / width + "," + p.h / height + ")";
-    const trajectory = {pose, via, slam, insert, drawSide, drop, fade:flip === "hide" || !face,
+    const trajectory = {pose, via, slam, insert, drawSide, drop, fade:!face,
       opponent};
     const signature = prepared ? [from.x,from.y,from.w,from.h,from.r,to.x,to.y,to.w,to.h,to.r,width,height,origin.left,origin.top,flipAxis,flip].join('/') : null;
     const cached=signature && body.compiled?.signature===signature ? body.compiled : null;
@@ -1237,7 +1238,9 @@ const TableMotion = (() => {
       const packet = slot != null;
       const draw = packet && flip==="show";
       const delay = packet ? slot : plannedAt ? Math.max(0,plannedAt-epoch) : 0;
-      const timing = {duration:gameDuration(duration), easing:"linear", fill:packet?"none":"both", delay};
+      // An ace draw must still cover its pile if the compositor reaches
+      // the end before the main thread can reveal the stationary print.
+      const timing = {duration:gameDuration(duration), easing:"linear", fill:draw?"forwards":packet?"none":"both", delay};
       function schedulePath(keys) {
         if (!draw && (packet || delay) && !trajectory.fade) {
           keys[0].opacity = 1;
@@ -1275,7 +1278,7 @@ const TableMotion = (() => {
         effects.push(effect);
         return effect;
       }
-      const moving = submit(object,schedulePath(path), {...timing,easing,fill:packet?"none":delay?"forwards":"both"});
+      const moving = submit(object,schedulePath(path), {...timing,easing,fill:packet?timing.fill:delay?"forwards":"both"});
       submit(shadow,shade,timing);
       if (rotation) submit(planes,rotation,timing);
       if (build) { body.compiled=build;return; }
@@ -1406,14 +1409,21 @@ const TableMotion = (() => {
   }
 
   function nativePacket(layer, entries, gap, signal, onArrival, onDraw, earliest, leadIn=0, early) {
-    const effects=[], plans=[], landings=[], masks=[];
+    const effects=[], plans=[], landings=[], masks=[], revealDraw=[];
     // In a preloaded packet the first card needs its own epoch. Keeping a
     // zero delay on the first path avoids a compositor stall on takeover
     // from the pulse. If the shuffle already ended, use relative delays.
     const offset=early?.trump?0:leadIn;
     let end=0,ready,finished,pulse;
+    function release(i) {
+      // Exchange both prints in one paint, even after a delayed finish
+      // event. The next draw stays on its original compositor clock.
+      revealDraw[i]?.();
+      plans[i]?.release();
+      plans[i]=null;
+    }
     function cleanup() {
-      for (const p of plans) p.release();
+      for (let i=0;i<plans.length;i++) if (plans[i]) release(i);
     }
     try {
       for (const {own,plan} of entries) {
@@ -1422,8 +1432,9 @@ const TableMotion = (() => {
         const start=effects.length;
         end=plan.start(null,effects,offset+i*gap);
         landings.push(effects[start]);
-        // Reveal the real card at the same time as its flying copy ends.
-        if (own) {
+        if (onDraw) {
+          revealDraw[i]=temporaryHide(own);
+        } else if (own) {
           // Keep the same visibility state as the per-card path. Using
           // opacity here promotes neighbouring overlapping cards and
           // changes rasterisation of the printed indices in the fan.
@@ -1502,7 +1513,10 @@ const TableMotion = (() => {
       return wake();
     },()=>{});
     finished.forEach((result,i)=>result.then(()=>{
-      if (!closed && !signal.aborted) onArrival(i);
+      if (!closed && !signal.aborted) {
+        if (onDraw) release(i);
+        onArrival(i);
+      }
     },()=>{}));
     // Bound a stalled pending play task as well as a lost finished event.
     const lead=earliest ? Math.max(0,earliest-performance.now()) : 0;
@@ -1734,8 +1748,8 @@ const TableMotion = (() => {
     const indicator = document.querySelector("[data-indicator] .card");
     const fromReveal = counts.every(count=>count===3) && first.seat===first.state.leader &&
       !!indicator && indicator.dataset.cardId===first.state.indicator?.id;
-    const exposed = fromReveal && first.state.set !== 1 ? footprint(indicator) : null;
-    if (fromReveal && first.state.set === 1) {
+    // Finish the blind return before any hand receives a card.
+    if (fromReveal) {
       await cutForTrump(layer, indicator, true, signal);
       if (signal.aborted) return;
     }
@@ -1816,24 +1830,22 @@ const TableMotion = (() => {
       showCount(event.seat);
     };
     function entry(event,i,own,packetStart,lead,glTile){
-      const exposedSource = i===0 ? exposed : null;
       const seat = seats[event.seat];
       const position = Number(seat.dataset.seat);
       const anchor = anchorAt(own || destinations[event.seat],own?null:seat);
       const start = anchorAt(source);
-      if (!(exposedSource || start) || !anchor) return;
+      if (!start || !anchor) return;
       const w = Math.max(24, Math.min(start?.w || anchor.w, 49));
-      const from = exposedSource || start;
       const angle = ((i + position) % 7) - 3;
       const arrive = point => own || !point ? point : at(point, w * .6, w * .88, angle);
-      const face = exposedSource ? indicator : own;
-      const flip = exposedSource ? (own ? null : "hide") : (own ? "deal" : null);
+      const face = own;
+      const flip = own ? "deal" : null;
       if (!origin) origin = layer.getBoundingClientRect();
-      return prepareFlight(layer, from, arrive(anchor), {face,origin,glTile,size:exposedSource || (own ? anchor : null),
+      return prepareFlight(layer, start, arrive(anchor), {face,origin,glTile,size:own ? anchor : null,
         kind:"deal", prepared:packetStart==null ? mounted?.[i] : null,
         backs:face || (mounted && packetStart==null) ? null : backs, plannedAt:lead ? packetStart + i * gap : 0,
         flip,flipAxis:own || position%2===0 ? "x" : "y",duration:250,
-        departure:exposedSource ? null : read => read(source),
+        departure:read => read(source),
         landing:read => arrive(read(own || playerAnchor(seat)) || (!own && read(seat.querySelector(".avatar") || seat)))}, signal);
     }
     if (events.length>1 && events.length<=36 && canSchedule()) {
@@ -1911,7 +1923,7 @@ const TableMotion = (() => {
     const lead = verifiedClock === "native" ? 5 : 0;
     if (lead) {
       for (let i=0;i<Math.min(events.length,lead+1);i++) {
-        if (events[i].seat!==0 && !(i===0 && exposed)) backs.push(flightBody(null,null,"y"));
+        if (events[i].seat!==0) backs.push(flightBody(null,null,"y"));
       }
     }
     const packetStart = performance.now();
@@ -2276,7 +2288,7 @@ const TableMotion = (() => {
             await wait(58, signal);
           } else if (event.type === "trump" && event.card) {
             TableFeedback.reveal();
-            if (holdOpenTrump && event.state.set === 1) await wait(revealPause(event.state), signal);
+            if (holdOpenTrump) await wait(revealPause(event.state), signal);
           } else if (event.type === "sweep") {
             TableFeedback.declare("high");
             if (TableFeedback.audible()) await wait(90, signal);
@@ -2350,17 +2362,9 @@ const TableMotion = (() => {
             const face = document.querySelector("[data-indicator] .card");
             const finish = footprint(face);
             const source = footprint(deck());
-            if (event.card && finish && source && event.state.set === 1) {
+            if (event.card && finish && source) {
               await cutForTrump(layer, face, false, signal, source, finish);
               if (holdOpenTrump) await wait(revealPause(event.state), signal);
-            } else if (event.card && finish && source) {
-              const origin = layer.getBoundingClientRect();
-              const show = temporaryHide(face);
-              try {
-                TableFeedback.move();
-                await fly(layer,source,finish,{face,origin,size:finish,kind:"trump",flip:"show",flipAxis:"x",duration:295,onLand:TableFeedback.reveal},signal);
-              }
-              finally { show(); }
             } else await accent(document.getElementById("trump"), 135, signal,i===0?preload:null);
           }
         }

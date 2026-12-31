@@ -60,7 +60,7 @@
     if(!window.Worker || !HTMLCanvasElement.prototype.transferControlToOffscreen ||
        !window.createImageBitmap || !window.WebGL2RenderingContext)return disable("Unsupported browser");
     try{
-      worker=new Worker("gl-worker.js?v=0.7.22",{name:"Iron Joker cards"});
+      worker=new Worker("gl-worker.js?v=0.7.23",{name:"Iron Joker cards"});
       canvas=document.createElement("canvas");
       canvas.setAttribute("aria-hidden","true");
       canvas.style.cssText="position:absolute;inset:0;width:100%;height:100%;pointer-events:none";

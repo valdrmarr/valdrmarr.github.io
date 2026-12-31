@@ -436,7 +436,7 @@ const botTurns = (() => {
   function prepare() {
     if (worker || state.difficulty === "novice" || typeof Worker !== "function") return;
     try {
-      const current = new Worker(new URL("bot-turn.js?v=0.7.22", script));
+      const current = new Worker(new URL("bot-turn.js?v=0.7.23", script));
       worker = current;
       current.onmessage = ({data}) => {
         if (worker !== current) return;

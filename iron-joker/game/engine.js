@@ -176,7 +176,7 @@ const JokerGame = (() => {
   }
 
   function completeDeal(state) {
-    if (state.set === 1 && state.phase === "reveal" && state.indicator) {
+    if (state.phase === "reveal" && state.indicator) {
       // Old saves may still have the shown card on top. Slip the actual card back
       // into a blind cut before dealing, including when a saved reveal resumes.
       const pack = state.remaining;
@@ -490,15 +490,13 @@ const JokerGame = (() => {
       }
     }
     const opponents = startingOrder.filter(s => s !== seat);
-    // In the third set the exposed top card is dealt to the original leader.
-    // In set one it goes back into a blind cut, so its owner remains unknown.
-    const fixed = state.set === 3 ? state.indicator?.id : null;
+    // Both exposed trumps return to a blind cut. Only a public play
+    // can identify an opponent as the owner of an unseen card.
     const capacity = [0,0,0,0];
     const pool = [];
     for (const card of deckFaces) {
       if (seen.has(card.id)) continue;
-      const owner = card.id === state.earlyHigh?.card.id ? state.earlyHigh.seat
-        : card.id === fixed ? clockwise(state, state.dealer) : null;
+      const owner = card.id === state.earlyHigh?.card.id ? state.earlyHigh.seat : null;
       const possible = opponents.filter(s => (owner === null || owner === s) &&
         !voidSuits[s].has(card.suit) && (card.suit < 0 || card.rank <= ceilings[s][card.suit]));
       for (const s of possible) capacity[s]++;

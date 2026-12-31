@@ -7,9 +7,10 @@ final class PageTest {
         int count=0;
         for(String file:args) {
             String s=Files.readString(Paths.get(file));
-            String version=file.contains("0722")?"0.7.22":file.contains("0721")?"0.7.21":"0.7.20";
+            String version=file.contains("0722")?"0.7.22":file.contains("0721")?"0.7.21":
+                file.contains("0720")?"0.7.20":"0.7.23";
             String code="70"+version.substring(4);
-            for(int install:new int[]{7019,7020,7021,7022}){
+            for(int install:new int[]{7019,7020,7021,7022,7023}){
                 check(DirectPage.message(s,install).equals("ij-direct:"+install+":"+code+":"+version));
                 count++;
             }

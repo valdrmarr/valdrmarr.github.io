@@ -10,10 +10,10 @@ if [[ ! -x "$tools/apksigner" || ! -x "$tools/zipalign" || ! -x "$tools/aapt" ]]
 fi
 cd "$root/mobile/club-android"
 dir="$PWD"
-base_version='0.7.21'
-base_sha='d4ef6ca370e067a4d58798edb24520e38e4b95606ba04368a75c9188942ad52d'
-version='0.7.22'
-code=7022
+base_version='0.7.22'
+base_sha='82eb0af73f7d0899c82466ac91e5734efc8cc9f6a9a3f3a118389aa2a43e8a4f'
+version='0.7.23'
+code=7023
 v="${version//./}"
 receipt="$dir/direct-$v.txt"
 candidate_sha="$(sed -n '1p' "$receipt")"
@@ -24,6 +24,7 @@ stage="$(mktemp -d "$RUNNER_TEMP/ijbuild.XXXXXXXX")"
 cd "$stage"
 curl --proto '=https' --proto-redir '=https' -fsSL --retry 4 --max-time 180   "https://github.com/valdrmarr/valdrmarr.github.io/releases/download/iron-joker-v$base_version/Iron-Joker-$base_version-direct.apk" -o base.apk
 echo "$base_sha  base.apk" | sha256sum -c -
+node "$dir/direct/ij-update.spec.cjs" --logic base.apk
 for page in index.html game/index.html; do
   grep -Fq "name=\"application-version\" content=\"$version\"" "$root/iron-joker/$page"
 done
