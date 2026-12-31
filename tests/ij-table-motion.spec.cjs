@@ -338,7 +338,7 @@ test('pickup reuses matching prints and respects a deck reprinted in place', {ti
 // A slow capture listener (for example, the first audio unlock in a WebView)
 // must not turn a brief contact into a long press. Exercise the browser's
 // pointer + touch event sequence and a real restored, locally controlled hand.
-test('320×568 · trusted tap survives a delayed touchend, hold still inspects', {timeout:20000}, async t => {
+async function openTouchTable(t) {
   const page = await browser.newPage({viewport:{width:320,height:568}, isMobile:true,
     hasTouch:true, deviceScaleFactor:2, offline:true, serviceWorkers:'block'});
   const errors=[];
@@ -386,9 +386,27 @@ test('320×568 · trusted tap survives a delayed touchend, hold still inspects',
   const end=()=>client.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   const move=(dx,dy)=>client.send('Input.dispatchTouchEvent',{type:'touchMove',
     touchPoints:[{x:target.x+dx,y:target.y+dy,id:1}]});
+  return {page,target,client,start,move,end};
+}
+
+// The input test selects the fast path independently of the time taken
+// by assertions and CDP round trips. Do not change the animation timeline,
+// event timestamps, timers or frame measurements.
+async function burst(page) {
+  await page.evaluate(()=>{
+    const now=performance.now();
+    if(cardGesture)cardGesture.lastDraw=now;
+    performance.now=()=>now;
+  });
+  return ()=>page.evaluate(()=>{ delete performance.now; });
+}
+
+test('320×568 · trusted tap survives a delayed touchend, hold still inspects', {timeout:20000}, async t => {
+  const {page,target,client,start,move,end}=await openTouchTable(t);
   // Start vertically, add the other axis and return to the starting X.
   // Cancel the drag without a move or a residual scroll before the hold.
   await start();
+  const resume=await burst(page);
   await move(0,-42);
   await page.waitForFunction(()=>cardGesture?.drawnY===-42);
   // Web Animations converts the millisecond clock to seconds and back.
@@ -403,6 +421,7 @@ test('320×568 · trusted tap survives a delayed touchend, hold still inspects',
   await move(0,-80);
   await page.waitForFunction(()=>cardGesture?.drawnY===-80);
   assert.deepEqual(await axes(),[8192,8192-80]);
+  await resume();
   await client.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});
   await page.waitForFunction(()=>!cardGesture&&!document.querySelector('#hand .dragging'));
   await page.evaluate(()=>Promise.allSettled(document.querySelector('#hand')
@@ -413,16 +432,225 @@ test('320×568 · trusted tap survives a delayed touchend, hold still inspects',
   await end();
   assert.equal(await page.evaluate(()=>state.trick.length),0);
   await page.waitForFunction(()=>!cardGesture&&!document.querySelector('#hand .dragging'));
-  await page.evaluate(async()=>{
+  await page.evaluate(async id=>{
     await Promise.allSettled(document.querySelector('#hand').getAnimations({subtree:true})
       .filter(a=>a instanceof CSSTransition).map(a=>a.finished));
+    // Check the real first transform, including the duration of the
+    // complete tap flight. The card must not drop to the resting fan.
+    const card=document.querySelector('#hand [data-card-id="'+id+'"]');
+    const r=card.getBoundingClientRect();
+    const rest=r.top+r.height/2;
+    const animate=Element.prototype.animate;
+    window.takeoffs=[];
+    Element.prototype.animate=function(keys,timing) {
+      const result=animate.call(this,keys,timing);
+      if(this.matches('.card-flight') && this.querySelector('[data-card-id="'+id+'"]')) {
+        const pose=new DOMMatrix(keys[0].transform);
+        const start=pose.m42+parseFloat(this.style.height)/2;
+        takeoffs.push({rise:rest-start,tilt:pose.b,duration:timing.duration});
+      }
+      return result;
+    };
     window.addEventListener('touchend',()=>{
       const until=performance.now()+265;
       while(performance.now()<until){} // Stall this one event, with no intervening timer.
     },{capture:true,once:true});
-  });
+  },target.id);
   await page.touchscreen.tap(target.x,target.y);
   await page.waitForFunction(()=>!playingFrames && state.trick.length===1,null,{timeout:4500});
   assert.deepEqual(await page.evaluate(()=>state.trick.map(e=>e.card.id)),[target.id]);
   assert.equal(await page.locator('#hand button').count(),8);
+  const flights=await page.evaluate(()=>takeoffs);
+  assert.equal(flights.length,1);
+  assert.equal(flights[0].duration,375);
+  assert.ok(flights[0].rise>5,'the card must leave from its lifted position');
+  assert.ok(Math.abs(flights[0].tilt)<.001,'the button is straight at takeoff');
+});
+
+test('sound notice and early Joker preserve space for the status line', async t => {
+  const page=await openTable(t,{});
+  for(const [width,height] of [[320,568],[568,320]]){
+    await page.setViewportSize({width,height});
+    const result=await page.evaluate(()=>{
+      $('rules-open').click();
+      $('sound-open').click();
+      const panel=$('rules').querySelector('[data-menu-page=sound]');
+      const status=panel.querySelector('.musicStatus');
+      status.textContent='Изменения сохранены';
+      status.hidden=false;
+      const margins=[...panel.children].map(el=>getComputedStyle(el).marginBlock);
+      $('menu-back').click();
+      $('display-open').click();
+      const orientation=$('rules').querySelector('.orientation-setting');
+      const title=orientation.querySelector(':scope > span');
+      const note=orientation.querySelector('.orientation-note');
+      const captions=[true,false].map(hidden=>{
+        note.hidden=hidden;
+        return getComputedStyle(title).display!=='none';
+      });
+      $('rules').close();
+      const button=document.createElement('button');
+      button.className='slam-action';
+      button.textContent='Джокер сверху';
+      $('dock-actions').replaceChildren(button);
+      const label=$('status').parentElement;
+      const wrap=getComputedStyle(label).overflowWrap;
+      button.remove();
+      return {margins,captions,wrap};
+    });
+    assert.deepEqual(result.margins,Array(5).fill('0px'));
+    assert.deepEqual(result.captions,[true,width<480]);
+    assert.equal(result.wrap,'anywhere');
+  }
+});
+
+test('sparse touch samples · settle on the finger before a diagonal release', {timeout:24000}, async t=>{
+  const {page,target,client,start,move,end}=await openTouchTable(t);
+  async function stroke(){
+    await start();
+    for(let i=0;i<8;i++){
+      const x=i*3, y=-24-i*13;
+      if(i) await page.waitForTimeout(45);
+      await move(x,y);
+      await page.waitForFunction(([x,y])=>cardGesture?.drawnX===x && cardGesture.drawnY===y,[x,y]);
+    }
+  }
+  await stroke();
+  // A fast burst after a slow diagonal must restore both independent
+  // tracks even if the horizontal coordinate has stopped changing.
+  const pose=()=>page.evaluate(()=>TableMotion.releasePose(cardGesture.node).pose);
+  await page.evaluate(()=>cardGesture.glide.finish());
+  const before=await pose();
+  const resume=await burst(page);
+  for(let i=1;i<=5;i++){
+    const dy=-115-i;
+    await move(21,dy);
+    await page.waitForFunction(y=>cardGesture?.drawnY===y,dy);
+  }
+  const after=await pose();
+  await resume();
+  assert.ok(Math.abs(after.x-before.x)<.05 && Math.abs(after.y-before.y+5)<.05);
+  await client.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});
+  await page.waitForFunction(()=>!cardGesture && !document.querySelector('#hand .dragging'));
+  await page.evaluate(()=>Promise.allSettled(document.querySelector('#hand')
+    .getAnimations({subtree:true}).map(a=>a.finished)).then(()=>{}));
+  assert.deepEqual(await page.evaluate(()=>[state.trick.length,scrollX,scrollY]),[0,0,0]);
+  await stroke();
+  const grip=await page.evaluate(id=>{
+    const button=document.querySelector('#hand [data-card-id="'+id+'"]');
+    const step=button.getAnimations().find(a=>a.effect.getKeyframes()
+      .at(-1).transform?.startsWith('translate3d('));
+    if(!step)throw Error('Missing intermediate motion on a sparse stroke');
+    const pose=()=>TableMotion.releasePose(button).pose;
+    step.pause();
+    step.currentTime=step.effect.getTiming().duration;
+    const final=pose();
+    step.currentTime=0;
+    const first=pose();
+    // Freeze the compositor at the start of its last step. A release
+    // here still needs to reach the actual finger on both axes.
+    window.starts=[];
+    const animate=Element.prototype.animate;
+    Element.prototype.animate=function(keys,timing){
+      const anim=animate.call(this,keys,timing);
+      if(this.matches('.card-flight') && this.querySelector('[data-card-id="'+id+'"]')){
+        const m=new DOMMatrix(keys[0].transform);
+        starts.push({x:m.m41+parseFloat(this.style.width)/2,
+          y:m.m42+parseFloat(this.style.height)/2,ms:timing.duration});
+      }
+      return anim;
+    };
+    window.held=button;
+    return {final,first};
+  },target.id);
+  assert.ok(grip.first.x<grip.final.x && grip.first.y>grip.final.y);
+  await end();
+  await page.waitForFunction(()=>!playingFrames && state.trick.length===1,null,{timeout:5000});
+  const [ids,poses,residue]=await page.evaluate(()=>[state.trick.map(v=>v.card.id),starts,
+    [held.style.transform,held.classList.contains('dragging'),held.getAnimations().length]]);
+  assert.deepEqual(ids,[target.id]);
+  assert.deepEqual(residue,['',false,0]);
+  assert.equal(poses.length,1);
+  assert.ok(poses[0].ms>0 && poses[0].ms<375);
+  assert.ok(Math.hypot(poses[0].x-grip.final.x,poses[0].y-grip.final.y)<.05,'drag left its release point');
+});
+
+test('320×568 · a touch at the lower edge must play the same card', {timeout:20000}, async t=>{
+  const {page,client,end}=await openTouchTable(t);
+  // Chromium may hit-test again for the click following a touch. If the
+  // button leaves the grip too early the click can play its neighbour.
+  const point=await page.evaluate(()=>{
+    const cards=[...document.querySelectorAll('#hand button.available')];
+    for (const card of cards.slice(2,-2)) {
+      if (card.classList.contains('joker')) continue;
+      const rect=card.getBoundingClientRect(),xs=[];
+      const y=Math.min(innerHeight-3,Math.floor(rect.bottom)-3);
+      for(let x=Math.ceil(rect.left);x<rect.right;x++){
+        if(document.elementFromPoint(x,y)?.closest('.card')===card)xs.push(x);
+      }
+      if(xs.length<9)continue;
+      window.edgePress=[];
+      for (const type of ['touchstart','touchend','click']) {
+        window.addEventListener(type,e=>edgePress.push({
+          type,at:e.timeStamp,id:e.target.closest('.card')?.dataset.cardId,trusted:e.isTrusted
+        }),{capture:true,passive:true,once:true});
+      }
+      return {id:card.dataset.cardId,x:xs[Math.floor(xs.length/2)],y};
+    }
+    throw Error('No exposed lower edge in the restored fan');
+  });
+  const down=client.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:point.x,y:point.y,id:1}]});
+  // Give a 120 ms lift enough time to finish while staying below the hold.
+  await page.waitForTimeout(132);
+  await Promise.all([down,end()]);
+  await page.waitForFunction(()=>edgePress.length===3);
+  const events=await page.evaluate(()=>edgePress);
+  assert.deepEqual(events.map(e=>e.type),['touchstart','touchend','click']);
+  assert.ok(events.every(e=>e.trusted&&e.id===point.id),JSON.stringify(events));
+  const duration=events[1].at-events[0].at;
+  assert.ok(duration>0&&duration<220,'this contact must be a tap');
+  await page.waitForFunction(()=>!playingFrames&&state.trick.length===1,null,{timeout:5000});
+  assert.deepEqual(await page.evaluate(()=>state.trick.map(e=>e.card.id)),[point.id]);
+});
+
+test('score sheet · keep the scroll position when reversing a high refresh dismissal', {timeout:19000}, async t=>{
+  const {page}=await openTouchTable(t);
+  const outcomes=await page.evaluate(async()=>{
+    const scroller=document.querySelector('#sheet-scroll'), sheet=document.querySelector('#sheet');
+    const frames=window.TableFrames;
+    const wait=()=>Promise.allSettled(sheet.getAnimations().map(a=>a.finished));
+    const records=[];
+    for(const [high,gutter,quiet] of [[false,false,false],[true,false,false],[true,true,false],[true,false,true]]){
+      window.TableFrames={...frames,highRefresh:high};
+      document.documentElement.dataset.motion=quiet?'reduced':'full';
+      scroller.style.borderRight=gutter?'2px solid transparent':'';
+      document.querySelector("#sheet-open").focus();
+      document.querySelector('#sheet-open').click();
+      await wait();
+      const pos=()=>[scroller.scrollTop,scroller.clientWidth,scroller.clientHeight];
+      scroller.scrollTop=78;
+      const open=getComputedStyle(scroller).overflowY, before=pos();
+      sheet.close();
+      const closed=getComputedStyle(scroller).overflowY, during=pos();
+      const focused=document.activeElement.id==='sheet-open';
+      document.querySelector('#sheet-open').click();
+      await wait();
+      const after=getComputedStyle(scroller).overflowY;
+      scroller.scrollTop=78;
+      records.push({high,gutter,quiet,attr:scroller.hasAttribute("data-overlay-scroll"),motion:document.documentElement.dataset.motion,open,closed,after,before,during,again:pos(),focused});
+      sheet.close();
+      await wait();
+    }
+    window.TableFrames=frames;
+    return records;
+  });
+  for(const [index,item] of outcomes.entries()){
+    assert.equal(item.open,'auto');
+    assert.equal(item.closed,index===1?'hidden':'auto',JSON.stringify(outcomes));
+    assert.equal(item.after,'auto');
+    assert.ok(item.focused);
+    assert.equal(item.before[0],78);
+    assert.deepEqual(item.during,item.before);
+    assert.deepEqual(item.again,item.before);
+  }
 });

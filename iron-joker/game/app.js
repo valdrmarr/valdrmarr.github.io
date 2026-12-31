@@ -711,12 +711,14 @@ function canDropCard(card) {
 const passiveCardMove = typeof window.PointerEvent==="function" && !!window.CSS?.supports?.("touch-action","none");
 function bindCard(node, card) {
   let drag = null;
-  let returning, suppressClick = false;
+  let returning, suppressClick = false, touchTap = false;
   // Each moving axis owns one paused track. A straight lift can stay
   // vertical until the finger actually moves sideways. Keep the authored
   // lift, tilt and shadows on the card itself.
   const axisLimit = 8192;
   function disposeAxes() {
+    try { drag.glide?.cancel(); } catch { /* detached view */ }
+    drag.glide = null;
     for (const a of drag.axes || []) {
       try { a?.cancel(); } catch { /* detached view */ }
     }
@@ -734,8 +736,44 @@ function bindCard(node, card) {
     }
     track.currentTime = axisLimit + offset;
   }
-  function dragPose() {
-    return "translate3d(" + drag.drawnX + "px," + drag.drawnY + "px,0) " + drag.transform;
+  function dragPose(x = drag.drawnX, y = drag.drawnY) {
+    return "translate3d(" + x + "px," + y + "px,0) " + drag.transform;
+  }
+  // Keep the immediate grip on a fast screen. When a run of touch
+  // samples arrives too slowly, interpolate only the last few pixels
+  // toward the known contact. Never extrapolate past the finger.
+  function followTouch(fromX, fromY) {
+    const now = performance.now();
+    const gap = now - (drag.lastDraw ?? now);
+    drag.lastDraw = now;
+    // A short moving average keeps one missed frame from constantly
+    // switching tracks. A pause starts a new stroke at full speed.
+    drag.interval = drag.interval == null || gap >= 180 ? 16 : .6 * drag.interval + .4 * gap;
+    // A single missed refresh on a 90/120 Hz display should not turn
+    // an otherwise direct drag into a series of eased movements.
+    const threshold = window.TableFrames?.highRefresh ? 36 : 23;
+    if (drag.interval < (drag.glide ? 17 : threshold)) {
+      if (drag.glide) {
+        drag.glide.cancel();
+        drag.glide = null;
+        // The prior pose replaced both axes, even if only one changed.
+        seekAxis(0,drag.drawnX);
+        seekAxis(1,drag.drawnY);
+        return true;
+      }
+      return false;
+    }
+    if (!drag.glide) {
+      disposeAxes();
+      drag.axes = [];
+    }
+    const x = fromX - drag.drawnX, y = fromY - drag.drawnY;
+    const fraction = Math.min(.75,4 / Math.hypot(x,y));
+    const start = dragPose(drag.drawnX + fraction*x, drag.drawnY + fraction*y);
+    drag.glide?.cancel();
+    drag.glide = node.animate([{transform:start},{transform:dragPose()}],
+      {duration:36, fill:"both", easing:"linear"});
+    return true;
   }
   // A still finger can inspect an overlapping card without playing it.
   // The gesture never changes its target, even if another card slides under it.
@@ -757,13 +795,22 @@ function bindCard(node, card) {
   }
   node.onclick = event => {
     if (node.classList.contains("available") && !drag?.inspecting &&
-        (!suppressClick || (event.detail === 0 && event.pointerType !== "touch"))) choose(card);
+        (!suppressClick || (event.detail === 0 && event.pointerType !== "touch"))) {
+      // WebKit may label the click following touchend as a mouse click.
+      // The button owns this contact until its click or the next press.
+      const tap = event.isTrusted && event.detail > 0 && (touchTap ||
+        event.pointerType === "touch" || event.sourceCapabilities?.firesTouchEvents);
+      touchTap = false;
+      choose(card,tap ? {id:card.id, tapped:true} : null);
+    }
   };
   function reset(cancelled) {
     if (!drag) return;
     clearTimeout(drag.holdTimer);
     cancelTableFrame(drag.frame);
-    const pose = drag.axes ? dragPose() : node.style.transform;
+    // On cancellation return from the visible pose, even halfway through a step.
+    const pose = cancelled && drag.glide && node.isConnected ? getComputedStyle(node).transform :
+      drag.axes ? dragPose() : node.style.transform;
     disposeAxes();
     suppressClick = cancelled || drag.moved || drag.waiting;
     if (cancelled && drag.moved && node.isConnected && !TableMotionPrefs.reduced() && typeof node.animate === "function") {
@@ -796,7 +843,7 @@ function bindCard(node, card) {
   function begin(id, point, touch, event = point) {
     cardGesture?.cancel();
     returning?.cancel();
-    suppressClick = false;
+    suppressClick = touchTap = false;
     const round = displayedState.round;
     const ids = new Set(onFelt(displayedState).players[0].hand.map(c => c.id));
     function sameHand(view) {
@@ -842,11 +889,13 @@ function bindCard(node, card) {
     drag.frame = null;
     const moveX = drag.dx !== drag.drawnX, moveY = drag.dy !== drag.drawnY;
     if (!moveX && !moveY) return;
+    const fromX = drag.drawnX, fromY = drag.drawnY;
     drag.drawnX = drag.dx;
     drag.drawnY = drag.dy;
     if (drag.axes) {
       if (Math.abs(drag.dx) < axisLimit && Math.abs(drag.dy) < axisLimit) {
         try {
+          if (drag.touch && followTouch(fromX,fromY)) return;
           if (moveX) seekAxis(0,drag.dx);
           if (moveY) seekAxis(1,drag.dy);
           return;
@@ -906,6 +955,7 @@ function bindCard(node, card) {
     move(point,true);
     // Let ordinary taps (including the early Joker menu) use the native click.
     if (!drag.moved && !drag.waiting) {
+      touchTap = drag.touch && !drag.inspecting;
       if (drag.inspecting && event.cancelable) event.preventDefault();
       reset(!!drag.inspecting);
       return;
@@ -920,6 +970,9 @@ function bindCard(node, card) {
     let release = null;
     try {
       if (drag.moved && card.suit !== -1) {
+        // Resolve the grip to the last delivered point and add any final
+        // movement before the hand is replaced. No frame is drawn between.
+        drag.glide?.finish();
         release = TableMotion.releasePose(node,drag.dx-drag.drawnX,drag.dy-drag.drawnY);
       }
     } catch {

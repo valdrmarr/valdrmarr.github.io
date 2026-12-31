@@ -1977,6 +1977,23 @@ const TableMotion = (() => {
     if (!signal.aborted) await strike(signal);
   }
 
+  // A touch click can arrive after :active has cleared. Hold the lift
+  // through the snapshot. Starting a flight with a stale layout pose
+  // would pull the lifted card back down on the very first visible frame.
+  async function waitForLift(card,signal) {
+    if (!card.getAnimations) return waitReal(120,signal);
+    try {
+      // A landscape tap can enter fullscreen and retarget the CSS lift.
+      // Finish the new transition before measuring the resized hand.
+      for (let i=0; i<2 && !signal.aborted; i++) {
+        const lift = card.getAnimations().filter(a => a.playState !== "finished" &&
+          (a.transitionProperty === "translate" || a.transitionProperty === "rotate"));
+        if (!lift.length) break;
+        await finishTogether(lift,signal);
+      }
+    } catch { /* A partial WebView can still use the current card pose. */ }
+  }
+
   async function play(event, paint, layer, signal, released) {
     const lottery = event.type === "lottery";
     const previous = !lottery && event.seat === 0 ? handLayout() : null;
@@ -2199,14 +2216,21 @@ const TableMotion = (() => {
       early.task=deal(packet,paint,layer,signal,null,early);
       early.task.catch(()=>{});
     }
+    let pressed;
     try {
       const still = reduced();
       const first = frames[0];
-      const released = release && first?.type === "play" && first.seat === 0 && !first.automatic &&
-        first.card.id === release.id ? release.pose : null;
+      const origin = release && first?.type === "play" && first.seat === 0 && !first.automatic &&
+        first.card.id === release.id ? release : null;
+      const released = origin?.pose;
+      if (!still && origin?.tapped) {
+        pressed = handCards().find(card=>card.dataset.cardId===origin.id);
+        pressed?.classList.add("committed");
+      }
       // Replace the hand card with the flight in this same paint. A cold
       // clock probe can otherwise leave the reset fan visible for a frame.
       if (!still && !released) await checkAnimationClock(layer, signal);
+      if (pressed && !signal.aborted) await waitForLift(pressed,signal);
       if (signal.aborted) return;
       let warm=still || retained ? null : warmBacks(frames,signal);
       if (startsFreshDeck(frames)) {
@@ -2342,6 +2366,7 @@ const TableMotion = (() => {
         }
       }
     } finally {
+      pressed?.classList.remove("committed");
       controller.abort();
       if(retained)window.removeEventListener("resize",invalidateGeometry);
       early?.unlock();

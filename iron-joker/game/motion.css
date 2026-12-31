@@ -135,9 +135,6 @@
   -webkit-backface-visibility: hidden;
   backface-visibility: hidden;
 }
-/* Phone opponents keep both printed sides, their natural drop shadows
-   and the full 3D turn. Skip the moving blur and subpixel paper grain. */
-.card-flight.compact-flight .card::after { content: none; }
 .card-flight-shadow {
   position: absolute;
   inset: 1%;
@@ -170,7 +167,7 @@
   rotate: var(--tilt);
   transition: translate 120ms cubic-bezier(.33,1,.67,1), rotate 120ms ease-out, filter 140ms;
 }
-#hand .card.selected, #hand .card:focus-visible, #hand button.available:active, #hand button.dragging {
+#hand .card.selected, #hand .card:focus-visible, #hand button.available:is(:active,.committed), #hand button.dragging {
   z-index: 2;
   translate: 0 -18px;
   rotate: 0deg;

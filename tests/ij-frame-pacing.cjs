@@ -3,6 +3,8 @@
 // --cold applies the slowdown before navigation. --trace includes presentation times.
 // --headed uses the selected display's clock. 12.5 ms is 1.5 refresh
 // periods at 120 Hz, just as 25 ms is 1.5 periods at 60 Hz.
+// With --scene=drag use --card-pixels=free --trace to follow the top edge during a swipe.
+// With --scene=tap use --card-pixels=free to check the lift and start of the flight.
 // With --scene=whole or --scene=deal use --card-pixels=busy or --card-pixels=free separately for visual checks.
 // Use --scene=entry for a cold start from the club through the four-seat entrance.
 // Use --scene=tap or --scene=drag separately for a cold solo turn with real card effects.
@@ -28,7 +30,8 @@ const touch = ['tap','drag'].includes(values.scene);
 const pixels = values['card-pixels'];
 if (pixels!=null) {
   assert.ok(['busy','free'].includes(pixels));
-  assert.ok(['whole','deal'].includes(values.scene));
+  if (touch) assert.equal(pixels,'free');
+  else assert.ok(['whole','deal'].includes(values.scene));
   assert.equal(values.theme,'club');
   assert.equal(values.size,'320x568x2');
 }
@@ -387,7 +390,7 @@ async function exercise(scene) {
 // A saved lead with the actual solo worker, first audio unlock and touch path.
 // Do not call TableMotion.run here. The application owns the first move.
 async function gesture(page,client,scene) {
-  const target = await page.evaluate(()=>{
+  const target = await page.evaluate(traceFinger=>{
     const button = document.querySelector('#hand .available[data-card-id="0-10"]');
     if (!button) throw Error('The recorded lead is not playable');
     const r = button.getBoundingClientRect(), y = Math.round(r.top+.48*r.height), xs = [];
@@ -397,6 +400,12 @@ async function gesture(page,client,scene) {
     if (!xs.length) throw Error('No reachable point on the card');
     const native = Element.prototype.animate;
     const test = window.turnSample = {flights:[],collected:0,contact:0,inputs:0,poses:[],offsets:[]};
+    if (traceFinger) test.contacts=[];
+    function writeY(offset) {
+      if (offset===(test.offsets.at(-1)??0)) return;
+      test.poses.push(performance.now());
+      test.offsets.push(offset);
+    }
     window.addEventListener('touchstart',e=>{
       if(e.isTrusted){ test.contact++; test.pressed=e.timeStamp; }
     },{capture:true,once:true,passive:true});
@@ -407,7 +416,10 @@ async function gesture(page,client,scene) {
     // Record only the continuous stroke delivered to this card, separately
     // from its subsequent free flight and the bots' replies.
     button.addEventListener('touchmove',e=>{
-      if (e.isTrusted && button.classList.contains('dragging')) test.inputs++;
+      if (e.isTrusted && button.classList.contains('dragging')) {
+        test.inputs++;
+        if (traceFinger) test.contacts.push([e.timeStamp,e.changedTouches[0].clientY-y]);
+      }
     },{passive:true});
     Element.prototype.animate = function(...args) {
       const a = native.apply(this,args);
@@ -421,11 +433,15 @@ async function gesture(page,client,scene) {
         const neutral = args[1].duration/2;
         Object.defineProperty(a,'currentTime',{...time,set(value) {
           time.set.call(this,value);
-          const offset = value-neutral;
-          if (offset===(test.offsets.at(-1)??0)) return;
-          test.poses.push(performance.now());
-          test.offsets.push(offset);
+          writeY(value-neutral);
         }});
+      }
+      // Count the target once, not the intermediate pixels the compositor
+      // produces. Capture the visible grip separately in the screenshot run.
+      if (this===button && this.classList.contains('dragging') &&
+          args[0]?.length===2 && args[0][1].transform?.startsWith('translate3d(')) {
+        writeY(parseFloat(args[0][1].transform.split(',')[1]));
+        test.interpolated=(test.interpolated||0)+1;
       }
       if (!this.classList.contains('card-flight')) return a;
       const {delay,duration} = a.effect.getTiming();
@@ -438,7 +454,7 @@ async function gesture(page,client,scene) {
       return a;
     };
     return {x:xs[Math.floor(xs.length/2)],y};
-  });
+  },!!pixels && scene==='drag');
   const send = (type,dy=0)=>client.send('Input.dispatchTouchEvent',{type,
     touchPoints:type==='touchEnd'?[]:[{x:target.x,y:target.y+dy,id:1,radiusX:4,radiusY:4}]});
   const down = send('touchStart');
@@ -468,7 +484,10 @@ async function gesture(page,client,scene) {
   assert.equal(turn.left,8);
   const last = turn.flights.findLastIndex(t=>t.name==='pickup');
   const tracks = turn.flights.slice(0,last+1);
-  if(scene==='tap') tracks[0].heldMs=turn.heldMs;
+  if(scene==='tap') {
+    tracks[0].heldMs=turn.heldMs;
+    if (pixels) tracks[0].pressed=turn.pressed;
+  }
   assert.equal(tracks[0].name,'own','First flight missing or rendered by the fallback clock');
   assert.ok(tracks[0].duration>0 && (scene==='drag' ? tracks[0].duration<375 : tracks[0].duration===375));
   const cards = tracks.filter(t=>t.name==='pickup').map(t=>t.id);
@@ -477,11 +496,12 @@ async function gesture(page,client,scene) {
   assert.equal(new Set(tracks.filter(t=>t.name==='opponent').map(t=>t.id)).size,3);
   if (scene==='drag') {
     const {poses,inputs,offsets}=turn, start=poses[0], duration=poses.at(-1)-start;
-    assert.ok(inputs>1 && duration>0,'No continuous native Y seeks for the selected card');
+    assert.ok(inputs>1 && duration>0,'No continuous Y samples for the selected card');
     assert.equal(poses.length,offsets.length);
     assert.ok(offsets.every((y,i)=>Number.isFinite(y) && y!==(i?offsets[i-1]:0)),
       'Position trace includes a stationary seek');
-    tracks.unshift({name:'finger',start,duration,inputs,poses,offsets});
+    tracks.unshift({name:'finger',start,duration,inputs,poses,offsets,
+      interpolated:turn.interpolated||0,contacts:turn.contacts});
   }
   return tracks;
 }
@@ -582,7 +602,7 @@ async function measure(browser,scene) {
     const {metrics} = await client.send('Performance.getMetrics');
     let start = metrics.find(m=>m.name==='NavigationStart').value*1000;
     const frames = [], shots = [];
-    const probe = pixels && require('./ij-deal-pixels.cjs');
+    const probe = pixels && require(touch ? './ij-touch-pixels.cjs' : './ij-deal-pixels.cjs');
     if (probe) await page.evaluate(probe.setup,pixels);
     client.on('Tracing.dataCollected',({value})=>{
       for (const e of value) {
