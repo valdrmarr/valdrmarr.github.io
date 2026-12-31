@@ -3,6 +3,8 @@
 // --cold applies the slowdown before navigation. --trace includes presentation times.
 // --headed uses the selected display's clock. 12.5 ms is 1.5 refresh
 // periods at 120 Hz, just as 25 ms is 1.5 periods at 60 Hz.
+// With --scene=whole or --scene=deal use --card-pixels=busy or --card-pixels=free separately for visual checks.
+// Use --scene=entry for a cold start from the club through the four-seat entrance.
 // Use --scene=tap or --scene=drag separately for a cold solo turn with real card effects.
 // Only count Chromium display events inside actual motion. The graphics stack,
 // display clock and user input of a physical phone still require device tests.
@@ -17,13 +19,21 @@ const {chromium} = require(process.env.IJ_PLAYWRIGHT || 'playwright');
 const {values} = parseArgs({options:{
   cpu:{type:'string',default:'9'}, size:{type:'string',default:'320x568x2'},
   theme:{type:'string',default:'club'}, scene:{type:'string',default:'all'},
-  cold:{type:'boolean'}, trace:{type:'boolean'}, headed:{type:'boolean'}
+  'card-pixels':{type:'string'},cold:{type:'boolean'}, trace:{type:'boolean'}, headed:{type:'boolean'}
 }});
 const [width,height,deviceScaleFactor] = values.size.split('x').map(Number);
 const rate = Number(values.cpu);
 const scenes = ['deal','play','opening','jokers','menu','panels','scores','whole'];
 const touch = ['tap','drag'].includes(values.scene);
-if (touch) scenes.push(values.scene);
+const pixels = values['card-pixels'];
+if (pixels!=null) {
+  assert.ok(['busy','free'].includes(pixels));
+  assert.ok(['whole','deal'].includes(values.scene));
+  assert.equal(values.theme,'club');
+  assert.equal(values.size,'320x568x2');
+}
+const entry = values.scene==='entry';
+if (touch || entry) scenes.push(values.scene);
 assert.ok(values.scene === 'all' || scenes.includes(values.scene));
 assert.ok(rate >= 1 && rate <= 20 && Number.isFinite(rate));
 assert.match(values.size,/^\d+x\d+x\d+(?:\.\d+)?$/);
@@ -36,7 +46,8 @@ const effects = new Set(['game/audio/card-play.mp3','game/audio/card-foley.wav',
 function local(route) {
   const request = route.request(), url = new URL(request.url());
   if (request.method() === 'GET' && url.origin === origin && url.pathname.startsWith('/iron-joker/')) {
-    const relative = decodeURIComponent(url.pathname.slice('/iron-joker/'.length));
+    const relative = decodeURIComponent(url.pathname.slice('/iron-joker/'.length)) +
+      (url.pathname.endsWith('/') ? 'index.html' : '');
     const file = resolve(root, relative);
     if (file.startsWith(root+sep) && statSync(file,{throwIfNoEntry:false})?.isFile() &&
         realpathSync(file).startsWith(root+sep) &&
@@ -54,6 +65,28 @@ function seed({theme,scene}) {
   localStorage.setItem(prefix+'muted','1');
   localStorage.setItem(prefix+'club-settings',JSON.stringify({theme}));
   if (scene === 'menu') return;
+  if (scene === 'entry') {
+    localStorage.setItem(prefix+'nickname','Тест');
+    localStorage.setItem(prefix+'music','0');
+    localStorage.setItem(prefix+'volume.music','0');
+    if (!location.pathname.includes('/game/')) return;
+    let n=16361;
+    Math.random = ()=>((n=(Math.imul(n,1664525)+1013904223)>>>0)/4294967296);
+    const sample = window.entrySample = {tracks:[],finished:false};
+    window.addEventListener('animationstart',e=>{
+      if (e.animationName!=='ij-dive') return;
+      const list = e.target.getAnimations({subtree:true});
+      const main = list.find(a=>a.animationName==='ij-dive');
+      const seats = list.filter(a=>a.animationName==='ij-dive-seat');
+      const {delay,duration} = main.effect.getTiming();
+      sample.tracks.push({name:'dive',duration,start:main.startTime+delay,players:seats.length,
+        clocks:seats.map(a=>a.startTime),screen:document.body.dataset.screen});
+    });
+    window.addEventListener('animationend',e=>{
+      if (e.animationName==='ij-dive') sample.finished=true;
+    });
+    return;
+  }
   if (scene === 'tap' || scene === 'drag') {
     localStorage.setItem(prefix+'music','0');
     localStorage.setItem(prefix+'volume.music','0');
@@ -289,7 +322,8 @@ async function exercise(scene) {
     if (!node?.classList?.contains('card-flight') || seen.has(a)) return;
     seen.add(a);
     const cut = scene==='deal' && a.effect.getTiming().duration!==375;
-    watch(a,cut ? 'trump' : active);
+    const row=watch(a,cut ? 'trump' : active);
+    window.ijProof?.watch(a,row);
   }
   Element.prototype.animate = function(...args) {
     const a = native.apply(this,args);
@@ -468,6 +502,25 @@ function summarize(frames,tracks) {
   return rows;
 }
 
+// The navigation resets the document clock. Resolve NavigationStart on
+// the destination and keep only the table entrance, never the loading gap.
+async function enterTable(page) {
+  await page.locator('#app [data-a="launch:bots"]').tap({timeout:60000});
+  await page.waitForFunction(()=>window.entrySample?.finished,null,{timeout:65000,polling:120});
+  const {tracks,theme} = await page.evaluate(()=>({
+    tracks:entrySample.tracks,theme:document.documentElement.dataset.theme
+  }));
+  assert.equal(theme,values.theme);
+  assert.equal(tracks.length,1);
+  const [table]=tracks;
+  assert.equal(table.players,4);
+  assert.equal(table.screen,'game');
+  assert.equal(table.duration,560);
+  assert.ok(Number.isFinite(table.start) && table.start>0);
+  assert.ok(table.clocks.every(t=>Math.abs(t-table.start)<.1));
+  return tracks;
+}
+
 async function measure(browser,scene) {
   const ctx = await browser.newContext({offline:true,serviceWorkers:'block',viewport:{width,height},
     deviceScaleFactor,isMobile:true,hasTouch:true});
@@ -477,7 +530,12 @@ async function measure(browser,scene) {
     await ctx.addInitScript(seed,{theme:values.theme,scene});
     const page = await ctx.newPage();
     const errors = [];
-    page.on('pageerror',err=>errors.push(err.message));
+    page.on('pageerror',err=>{
+      // Cross-document transitions are optional on WebViews. The actual
+      // table and its four seats must animate even if the snapshot is skipped.
+      if (entry && err.name==='InvalidStateError' && !err.stack && err.message.includes('ViewTransition opt-in disabled')) return;
+      errors.push(err.message);
+    });
     const client = await ctx.newCDPSession(page);
     // A Chrome window includes its toolbar, even in new headless mode. If
     // only the outer bounds match the phone, Viz can discard frames whose
@@ -485,36 +543,72 @@ async function measure(browser,scene) {
     // Keep Playwright's mobile viewport, DPR and all flight geometry intact.
     const {windowId} = await client.send('Browser.getWindowForTarget');
     await client.send('Browser.setContentsSize',{windowId,width,height});
-    const cold = !!values.cold || touch;
+    const cold = !!values.cold || touch || entry;
     if (cold) await client.send('Emulation.setCPUThrottlingRate',{rate});
     const assets = new Set();
     if (touch) page.on('response',r=>{
       const name = new URL(r.url()).pathname.split('/').pop();
       if (r.ok() && ['foley.js','card-play.mp3','joker-hit.mp3'].includes(name)) assets.add(name);
     });
-    await page.goto(origin+'/iron-joker/'+(scene==='menu'?'index.html':'game/index.html?club=solo&motion=full'));
+    if (entry) {
+      await page.goto(origin+'/iron-joker/',{timeout:75000});
+      await page.evaluate(()=>document.fonts.ready);
+      await page.locator('#app [data-a="go:play"]').tap({timeout:25000});
+      await page.locator('#app [data-a="launch:bots"]').waitFor({timeout:25000});
+      await page.waitForFunction(()=>!document.querySelector('#game .outgoing'),null,{timeout:25000});
+    } else {
+      await page.goto(origin+'/iron-joker/'+(scene==='menu'?'index.html':'game/index.html?club=solo&motion=full'));
+      await page.evaluate(prepare,scene);
+    }
     const viewport = await page.evaluate(()=>[innerWidth,innerHeight,devicePixelRatio]);
     assert.deepEqual(viewport,[width,height,deviceScaleFactor],'Changed mobile viewport');
-    await page.evaluate(prepare,scene);
     const version = await page.locator('meta[name=application-version]').getAttribute('content');
     if (!cold) await client.send('Emulation.setCPUThrottlingRate',{rate});
     await client.send('Performance.enable');
     const {metrics} = await client.send('Performance.getMetrics');
-    const start = metrics.find(m=>m.name==='NavigationStart').value*1000;
-    const frames = [];
+    let start = metrics.find(m=>m.name==='NavigationStart').value*1000;
+    const frames = [], shots = [];
+    const probe = pixels && require('./ij-deal-pixels.cjs');
+    if (probe) await page.evaluate(probe.setup,pixels);
     client.on('Tracing.dataCollected',({value})=>{
-      for (const e of value) if (e.name==='Display::FrameDisplayed') frames.push(e.ts/1000-start);
+      for (const e of value) {
+        if (e.name==='Display::FrameDisplayed') frames.push(e.ts/1000);
+        if (probe && e.name==='Screenshot' && e.args?.snapshot) shots.push([e.ts/1000,e.args.snapshot]);
+      }
     });
-    await client.send('Tracing.start',{categories:'-*,benchmark,disabled-by-default-devtools.timeline.frame',
+    await client.send('Tracing.start',{categories:'-*,benchmark,disabled-by-default-devtools.timeline.frame'+
+      (probe?',disabled-by-default-devtools.screenshot':''),
       transferMode:'ReportEvents'});
-    const tracks = touch ? await gesture(page,client,scene) : await page.evaluate(exercise,scene);
+    const tracks = entry ? await enterTable(page) : touch ? await gesture(page,client,scene) : await page.evaluate(exercise,scene);
+    if (entry) {
+      const {metrics} = await client.send('Performance.getMetrics');
+      start = metrics.find(m=>m.name==='NavigationStart').value*1000;
+      assert.equal(await page.locator('meta[name=application-version]').getAttribute('content'),version);
+      assert.deepEqual(await page.evaluate(()=>[innerWidth,innerHeight,devicePixelRatio]),viewport);
+    }
     if (touch) assert.equal(assets.size,3,'Missing packed card sounds or one of the two MP3 effects');
     await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
     const complete = new Promise(done=>client.once('Tracing.tracingComplete',done));
     await client.send('Tracing.end');
     await complete;
+    let used=0;
+    for (const timestamp of frames) if (timestamp>=start) frames[used++]=timestamp-start;
+    frames.length=used;
     assert.deepEqual(errors,[]);
     assert.ok(tracks.length && frames.length,'Missing animations or display trace');
+    if (probe) {
+      await client.send('Emulation.setCPUThrottlingRate',{rate:1});
+      return await probe.verify({page,tracks,shots,frames,start,mode:pixels,trace:values.trace,
+        scene,version,chromium:browser.version(),size:values.size,cpu:rate});
+    }
+    // The shade reaches zero at 94.5%. By then all ten folds are
+    // outside the clipped stage. Preserve the full reversible clock for
+    // inspection, but never count its stationary tail as a missed frame.
+    if (scene==='menu') for (const track of tracks) {
+      if (track.name!=='curtain' || track.duration!==1360) continue;
+      track.timelineMs=track.duration;
+      track.duration*=.945;
+    }
     const rows = summarize(frames.sort((a,b)=>a-b),tracks);
     if (scene==='drag') {
       const {inputs,poses,duration}=tracks[0];
@@ -522,7 +616,8 @@ async function measure(browser,scene) {
       Object.assign(rows[0],{inputs,poses:poses.length,updatesHz:+(1000*gaps.length/duration).toFixed(2),
         poseP95ms:+gaps[Math.ceil(gaps.length*.95)-1].toFixed(2),poseMaxMs:+gaps.at(-1).toFixed(2)});
     }
-    const expected = {deal:{first12:12,next24:24,trump:4},whole:{whole36:36},play:{own:2,opponent:6,pickup:8},
+    if (entry) assert.ok(frames.at(-1)>=tracks[0].start+tracks[0].duration,'Incomplete display clock');
+    const expected = {entry:{dive:1},deal:{first12:12,next24:24,trump:4},whole:{whole36:36},play:{own:2,opponent:6,pickup:8},
       tap:{own:1,pickup:4},drag:{finger:1,own:1,pickup:4},opening:{opening:11},jokers:{low:2,high:1},
       menu:{slide:5,rise:4,curtain:3,editIn:1,editOut:1,deckListIn:1,deckListOut:1,
         aboutIn:1,aboutOut:1,setupIn:1,setupOut:1},

@@ -196,14 +196,32 @@ test('the covered screen drops out only after the dissolve and returns on revers
       return [a,b].map(el => Number(getComputedStyle(el).opacity));
     };
     const mid = pose(.475), covered = pose(.7);
+    // The timing benchmark stops at the last visible property change,
+    // even though the full 1360 ms animation can still be reversed.
+    const stage = game.querySelector('.ij-velvet').getBoundingClientRect();
+    const folds = [...game.querySelectorAll('.ij-velvet .drape i')];
+    const shade = b.querySelector('.ij-shade');
+    const tail = [.945,.95,.96,.98,.999].map(at => {
+      const screens = pose(at);
+      const visible = folds.filter(el => {
+        const r = el.getBoundingClientRect();
+        return r.left < stage.right && r.right > stage.left;
+      });
+      return {screens,shade:getComputedStyle(shade).opacity,visible:visible.length};
+    });
+    pose(.7);
     game.querySelector('#clubNav [data-a="go:home"]').dispatchEvent(
       new MouseEvent('click',{detail:1,bubbles:true,cancelable:true}));
     const direction = a.getAnimations()[0].playbackRate;
-    return {mid,covered,direction,back:pose(.475)};
+    return {mid,covered,direction,back:pose(.475),tail,folds:folds.length};
   });
   assert.equal(sample.mid[0], 1);
   assert.ok(sample.mid[1] > 0 && sample.mid[1] < 1);
   assert.deepEqual(sample.covered, [0,1]);
+  assert.equal(sample.folds, 10);
+  for (const pose of sample.tail) {
+    assert.deepEqual(pose,{screens:[0,1],shade:'0',visible:0});
+  }
   assert.equal(sample.direction, -1);
   assert.deepEqual(sample.back, sample.mid);
   await settled(page, 'home');

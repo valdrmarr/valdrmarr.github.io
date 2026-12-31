@@ -922,6 +922,9 @@ const TableMotion = (() => {
     body.front=body.frontFor=body.compiled=null;
     back.style.transform="none";
     body.planes.classList.remove("flat-flight");
+    // Staged backs must be transparent until the next packet takes over.
+    body.object.style.opacity="0";
+    body.object.style.transform="";
     spares.push(body);
   }
   function prepareSpares(){
@@ -1237,8 +1240,15 @@ const TableMotion = (() => {
         }
         return keys;
       }
-      if (draw) object.style.transform = "scale(0)";
-      else if ((delay || packet) && object.style.opacity!=="0") object.style.opacity = "0";
+      // Commit the resting transform at launch, after retargeting any
+      // prebuilt curves. A delayed card with constant opacity on a
+      // transparent wrapper can stay invisible until the next JS paint.
+      // With fill:none the moving transform alone reveals the card for
+      // its flight. Backs still fade along the original opacity curve.
+      if (packet && !compile) {
+        object.style.transform = "scale(0)";
+        if (!draw) object.style.opacity = trajectory.fade ? "0" : "1";
+      } else if ((delay || packet) && object.style.opacity!=="0") object.style.opacity = "0";
       const build=compile?{signature,curve:{path,easing},slot,tracks:[],flip,flipAxis}:null;
       if(packet && !build && body.compiled)body.compiled=retime(body.compiled,slot);
       const reusable=body.compiled && body.compiled.slot===slot && body.compiled.flip===flip &&
