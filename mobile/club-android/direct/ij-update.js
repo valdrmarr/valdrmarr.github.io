@@ -3,8 +3,8 @@
   // Only the direct Android package loads this script. The download destination
   // never comes from a message or from the release description.
   const apk = 'https://github.com/valdrmarr/valdrmarr.github.io/releases/download/android-latest/Iron-Joker.apk';
-  const key = 'ij.direct.newer.7021';
-  const pattern = /^ij-direct:7021:([1-9][0-9]{0,9}):([0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5})$/;
+  const key = 'ij.direct.newer.7022';
+  const pattern = /^ij-direct:7022:([1-9][0-9]{0,9}):([0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5})$/;
   const ttl = 24 * 60 * 60 * 1000;
   let next = '', confirmedAt = 0, expiry, port, pending, sent, dialog, status, details, download, retry;
 
@@ -42,7 +42,7 @@
   function apply(message, persist, time = Date.now()) {
     const match = typeof message === 'string' && pattern.exec(message);
     if (!match || Number(match[1]) > 2147483647) return false;
-    next = Number(match[1]) > 7021 ? match[2] : '';
+    next = Number(match[1]) > 7022 ? match[2] : '';
     confirmedAt = time;
     if (persist) {
       try {
@@ -97,7 +97,7 @@
       return el;
     }
     add('h2', 'Обновление игры').id = 'ij-version-title';
-    add('p', 'Ирон Джокер · Android 0.7.21');
+    add('p', 'Ирон Джокер · Android 0.7.22');
     status = add('strong', '');
     status.setAttribute('role', 'status');
     details = add('p', '');

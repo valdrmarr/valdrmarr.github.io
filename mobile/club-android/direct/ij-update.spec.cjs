@@ -3,22 +3,33 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
-// Browser-independent smoke test. Supply the original signed 7020 APK.
-// node ij-update.spec.cjs --logic /path/to/Iron-Joker-0.7.20-direct.apk
-function checkMigration(base) {
+// Browser-independent smoke test. Supply the original signed 7021 APK.
+// node ij-update.spec.cjs --logic /path/to/Iron-Joker-0.7.21-direct.apk
+// Offline source-only preflight. The release check still requires the signed APK.
+function priorUpdater(base,sourceOnly) {
+  if(sourceOnly) {
+    const prior=fs.readFileSync(base,'utf8').replace(/\r\n/g,'\n');
+    const digest=require('node:crypto').createHash('sha256').update(prior).digest('hex');
+    assert.equal(digest,'bc4b06ce8427a9fd4826c241ad7878be3e6c4f67d03f932281381128b2044e31',
+      'Supply the original 7021 ij-update.js');
+    return prior;
+  }
   const {execFileSync} = require('node:child_process');
-  const vm = require('node:vm');
   const extract = [
     'from pathlib import Path',
     'from zipfile import ZipFile',
     'import sys, hashlib',
     'with Path(sys.argv[1]).open("rb") as f:',
-    '    if hashlib.file_digest(f,"sha256").hexdigest()!="0bd93e020765a1cae2e61f6ae36c651191bf781e5720ec7bac8c715113673a21":',
-    '        raise ValueError("Unexpected 7020 APK")',
+    '    if hashlib.file_digest(f,"sha256").hexdigest()!="d4ef6ca370e067a4d58798edb24520e38e4b95606ba04368a75c9188942ad52d":',
+    '        raise ValueError("Unexpected 7021 APK")',
     '    with ZipFile(f) as z: sys.stdout.buffer.write(z.read("assets/www/ij-update.js"))'
   ].join('\n');
-  const old = execFileSync(process.env.PYTHON || (process.platform==='win32'?'python.exe':'python3'),
+  return execFileSync(process.env.PYTHON || (process.platform==='win32'?'python.exe':'python3'),
     ['-I','-B','-X','utf8','-c',extract,path.resolve(base)], {encoding:'utf8'});
+}
+function checkMigration(base,sourceOnly) {
+  const vm = require('node:vm');
+  const old = priorUpdater(base,sourceOnly);
   const next = fs.readFileSync(path.join(__dirname,'ij-update.js'),'utf8');
   const data = new Map();
   const storage = {getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
@@ -68,29 +79,30 @@ function checkMigration(base) {
   }
   const prior=ui(old);
   assert.equal(prior.label(),undefined);
-  prior.send('ij-direct:7020:7021:0.7.21');
+  prior.send('ij-direct:7021:7022:0.7.22');
   assert.equal(prior.label(),'Обновить');
-  prior.check('ij-direct:7020:7021:0.7.21','Доступна версия 0.7.21',true);
-  assert.ok(data.has('ij.direct.newer.7020'));
+  prior.check('ij-direct:7021:7022:0.7.22','Доступна версия 0.7.22',true);
+  assert.ok(data.has('ij.direct.newer.7021'));
   const current=ui(next);
   assert.equal(current.label(),undefined,'Old cached update is invisible');
-  for(const message of ['ij-direct:7020:7021:0.7.21','ij-direct:7021:7020:0.7.20','ij-direct:7021:7021:0.7.21']){
+  for(const message of ['ij-direct:7021:7022:0.7.22','ij-direct:7022:7021:0.7.21','ij-direct:7022:7022:0.7.22']){
     current.send(message);
     assert.equal(current.label(),undefined);
   }
   current.showSettings();
   assert.equal(current.label(),'Проверить обновления');
-  current.check('ij-direct:7021:7021:0.7.21','Установлена последняя версия',false);
-  current.check('ij-direct:7021:7022:0.7.22','Доступна версия 0.7.22',true);
-  assert.equal(current.label(),'Обновить до 0.7.22');
-  current.check('ij-direct:7021:7021:0.7.21','Установлена последняя версия',false);
+  current.check('ij-direct:7022:7022:0.7.22','Установлена последняя версия',false);
+  current.check('ij-direct:7022:7023:0.7.23','Доступна версия 0.7.23',true);
+  assert.equal(current.label(),'Обновить до 0.7.23');
+  current.check('ij-direct:7022:7022:0.7.22','Установлена последняя версия',false);
   assert.equal(current.label(),'Проверить обновления');
-  assert.ok(!data.has('ij.direct.newer.7021'));
-  console.log('PASS 7020 to 7021 update button, stale cache isolation and manual checks');
+  assert.ok(!data.has('ij.direct.newer.7022'));
+  console.log(sourceOnly?'SOURCE ONLY':'SIGNED BASE', 'PASS 7021 to 7022 update button, stale cache isolation and manual checks');
 }
-if (process.argv[2]==='--logic') {
-  if (!process.argv[3]) throw Error('Supply the signed 7020 base APK');
-  checkMigration(process.argv[3]);
+if (['--logic','--logic-source'].includes(process.argv[2])) {
+  const sourceOnly=process.argv[2]==='--logic-source';
+  if (!process.argv[3]) throw Error(sourceOnly?'Supply 7021 ij-update.js':'Supply the signed 7021 base APK');
+  checkMigration(process.argv[3],sourceOnly);
   return;
 }
 const {chromium} = require('playwright');
@@ -98,10 +110,10 @@ const {chromium} = require('playwright');
 if (!process.argv[2]) throw new Error('Expected a path to the extracted APK assets/www');
 const www = path.resolve(process.argv[2]);
 const js = path.resolve(process.argv[3] || path.join(__dirname,'ij-update.js'));
-const current = 'ij-direct:7021:7021:0.7.21';
-const previous = 'ij-direct:7021:7020:0.7.20';
-const newer = 'ij-direct:7021:7022:0.7.22';
-const key = 'ij.direct.newer.7021';
+const current = 'ij-direct:7022:7022:0.7.22';
+const previous = 'ij-direct:7022:7021:0.7.21';
+const newer = 'ij-direct:7022:7023:0.7.23';
+const key = 'ij.direct.newer.7022';
 const ttl = 24 * 60 * 60 * 1000;
 const link = 'https://github.com/valdrmarr/valdrmarr.github.io/releases/download/android-latest/Iron-Joker.apk';
 const host = 'https://ij.local';
@@ -127,7 +139,7 @@ async function run(browser, width, height, theme) {
     localStorage.setItem('iron-joker.nickname','Влад');
     localStorage.setItem('iron-joker.club-settings',JSON.stringify({theme}));
     // The prior app saw the release before it was installed.
-    localStorage.setItem('ij.direct.newer.7020', JSON.stringify({message:'ij-direct:7020:7021:0.7.21', time:Date.now()}));
+    localStorage.setItem('ij.direct.newer.7021', JSON.stringify({message:'ij-direct:7021:7022:0.7.22', time:Date.now()}));
   },theme);
   const button = p.locator('#app #ij-download');
   const lobby = p.locator('#app .lobby.'+theme);
@@ -183,8 +195,8 @@ async function run(browser, width, height, theme) {
   },reply);
   await p.goto(host+'/');
   await home(false);
-  for (const data of [current, previous, 'ij-direct:7020:7022:0.7.22',
-    'ij-direct:7021:2147483648:0.7.22','ij-direct:7021:7022:https://foo.local/','error']) {
+  for (const data of [current, previous, 'ij-direct:7021:7023:0.7.23',
+    'ij-direct:7022:2147483648:0.7.23','ij-direct:7022:7023:https://foo.local/','error']) {
     await send(data);
     await home(false);
   }
@@ -201,11 +213,11 @@ async function run(browser, width, height, theme) {
   await home(true);
   await p.evaluate(reply=>{window.reply=reply; window.stub.port1.postMessage('ij-update-probe')}, newer);
   await button.click();
-  await status.getByText('Доступна версия 0.7.22').waitFor();
+  await status.getByText('Доступна версия 0.7.23').waitFor();
   assert.equal(await dialog.locator('a').getAttribute('href'),link);
   await back();
   await settings();
-  await verify('Обновить до 0.7.22');
+  await verify('Обновить до 0.7.23');
   await p.evaluate(()=>window.reply='error');
   await button.click();
   await status.getByText('Не удалось проверить версию').waitFor();
@@ -260,6 +272,6 @@ async function run(browser, width, height, theme) {
     for(const args of [[360,800,'club'],[844,390,'fan'],[320,568,'trick'],[412,915,'flight'],[640,320,'club']])
       await run(b,...args);
     assert.deepEqual(errors,[]);
-    console.log('PASS Android 7021 update visibility, expiry, cached planes, retry, dialog, installed-version migration');
+    console.log('PASS Android 7022 update visibility, expiry, cached planes, retry, dialog, installed-version migration');
   } finally {await b.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});
