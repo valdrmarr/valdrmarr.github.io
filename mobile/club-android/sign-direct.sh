@@ -28,7 +28,7 @@ for page in index.html game/index.html; do
   grep -Fq "name=\"application-version\" content=\"$version\"" "$root/iron-joker/$page"
 done
 bash "$dir/direct/compile.sh"
-echo '73fb0733fa7fe9aa44d622301b1b3f0d7c4ec8f0eeb2e2caa25326e47f79f47d  '"$dir/direct/classes2.dex" | sha256sum -c -
+echo 'e5d351d3502e2d077874262905680bec6574653509b7f825ec94852c3cc4896a  '"$dir/direct/classes2.dex" | sha256sum -c -
 python3 -I -B -X utf8 "$dir/build_$v.py" base.apk "$root/iron-joker" candidate.apk
 echo "$candidate_sha  candidate.apk" | sha256sum -c -
 "$tools/zipalign" -c -P 16 4 candidate.apk
