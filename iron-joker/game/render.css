@@ -3,6 +3,13 @@
    Do not clip: the shadow extends beyond the card in every pose. */
 .card-flight { contain: size layout style; }
 .card-flight > .card-flight-planes > .card { contain: size layout style; }
+/* This layer already fills the felt between its safe insets. The last
+   draw changes the dealer's label while the ace is still flying. Keep that
+   layout inside the seats, above the deck, without clipping a single pile. */
+#game[data-phase="lottery"] #seats {
+  contain: size layout;
+  z-index: 3;
+}
 /* Opponent backs have absolute positions. Retain their original vector
    layout while the empty fan is invisible, before the deal starts. They
    stay hidden from sight, hit testing and the accessibility tree. */
