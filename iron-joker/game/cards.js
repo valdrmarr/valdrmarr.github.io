@@ -33,21 +33,23 @@ window.TableCards = (() => {
 
   // Hold just this deck's decoded sheets. Starting in the lobby gives even
   // the first cards out of the pack a chance to paint in the same frame.
-  function artwork(deck) {
+  function artwork(deck, preview) {
     const files = [];
-    if (deck === "default" || deck === "russian") files.push("art/classic-courts.webp?v=0.3.0");
+    if (deck === "default" || (deck === "russian" && !preview)) files.push("art/classic-courts.webp?v=0.3.0");
     if (deck !== "default") {
       const base = "art/decks/" + editionFor(deck) + "-";
-      files.push("art/decks/" + backFile(deck), ...suitFiles.map(suit => base + suit + ".webp"));
-      if (deck !== "russian") files.push(base + "joker-black.webp", base + "joker-red.webp");
+      const suits = preview ? preview.map(i=>suitFiles[i]) : suitFiles;
+      files.push("art/decks/" + backFile(deck), ...suits.map(suit => base + suit + ".webp"));
+      if (!preview && deck !== "russian") files.push(base + "joker-black.webp", base + "joker-red.webp");
     }
     return files;
   }
 
-  function preload(src) {
-    if (warm.has(src)) return warm.get(src).loaded;
+  function preload(src, cache) {
+    if (cache?.has(src)) return cache.get(src).loaded;
     const image = new Image();
     image.decoding = "async";
+    if (!cache) image.fetchPriority = "low";
     image.src = src;
     const decoded = image.decode ? image.decode() : new Promise((resolve, reject) => {
       image.onload = resolve;
@@ -55,17 +57,23 @@ window.TableCards = (() => {
     });
     const loaded = decoded.then(() => true, () => {
       // Keep the vector indices usable on failure. Retry on the next deal.
-      if (warm.get(src)?.image === image) warm.delete(src);
+      if (cache?.get(src)?.image === image) cache.delete(src);
       return false;
     });
-    warm.set(src, {image, loaded});
+    cache?.set(src, {image, loaded});
     return loaded;
+  }
+
+  // Only the three sample cards. Leave the decoded sheets in the browser
+  // cache without retaining other editions for the lifetime of the menu.
+  function preparePreview(deck, king, queen) {
+    for (const src of artwork(deck, [king, queen])) preload(src);
   }
 
   function ready() {
     if (!prepared) {
       const id = generation;
-      prepared = Promise.all(artwork(activeDeck).map(preload)).then(results => {
+      prepared = Promise.all(artwork(activeDeck).map(src=>preload(src, warm))).then(results => {
         const ok=results.every(Boolean);
         if (!ok && generation===id) prepared=null;
         return ok;
@@ -233,5 +241,5 @@ window.TableCards = (() => {
     node.setAttribute("aria-label","Рубашка карты");
     return prepare(node, deck, {});
   }
-  return Object.freeze({create, back, setDeck, ready});
+  return Object.freeze({create, back, setDeck, ready, preparePreview});
 })();

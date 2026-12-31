@@ -256,7 +256,7 @@ function moveDialog(opening,nested=false){
  const current=opening?pose:getComputedStyle(panel);
  const start={opacity:current.opacity,transform:current.transform};
  if(still){delete start.transform;delete rest.transform}
- panel.getAnimations().forEach(a=>a.cancel());
+ if(!opening)panel.getAnimations().forEach(a=>a.cancel());
 
  return panel.animate(opening?[start,rest]:[start,still?{opacity:0}:pose],{
   duration,easing:still?'linear':sheet?drawer:easeOut,fill:opening?'none':'forwards'
@@ -370,7 +370,7 @@ function restore(saved){
  if($('scroll'))$('scroll').scrollTop=saved.scroll
 }
 function refresh(){if(run){refreshPending=true;return}const saved=remember();render();restore(saved)}
-function dialog(title,content){
+function dialog(title,content,prepare){
  clearTimeout(toastTimer);$('toast').className='';
  const nested=!!modal;
  if(!nested)opener=document.activeElement;
@@ -378,7 +378,15 @@ function dialog(title,content){
  box.inert=false;
  modal=title;app.inert=rail.inert=true;box.innerHTML='<section class="pop" role="dialog" aria-modal="true" aria-label="'+title+'"><div class="bar"><h2>'+title+'</h2>'+ib('x','close','Закрыть','circle')+'</div><div class="poptext">'+content+'</div></section>';box.hidden=false;
  if(box.querySelector('.gameSetup'))box.firstElementChild.classList.add('setupSheet');
+ // Apply the final panel dimensions and select a single focus target
+ // before any focus, scroll or animation measurement can force layout.
+ const focus=prepare?.(box.firstElementChild);
  if(canAnimate())moveDialog(true,nested);
+ if(focus){
+  focus.focus({preventScroll:true});
+  focus.scrollIntoView?.({block:'nearest'});
+  return
+ }
  const first=box.querySelector('input:not([readonly])');
  if(first&&first.id!=='nickname'&&(first.id!=='flagQuery'||matchMedia('(pointer:fine)').matches))first.focus();
  else box.querySelector('.sel, .bar button')?.focus({preventScroll:true})
@@ -644,6 +652,7 @@ function settle(r){
  retire(app===r.a?r.b:r.a);
  if(refreshPending){refreshPending=false;refresh()}
  if(next&&next[0]!==view)show(...next);
+ else if(view==='settings')prepareCatalog();
  else if(view==='home'&&!ClubShell.quiet())releaseDepth?.resume?.();
 }
 function finishRun(){
@@ -870,13 +879,27 @@ function setupMatch(){
  info('Первое число — обычный штраф, второе — в «Параде слонов». При выборе 500 штраф всегда одинаковый.')+btn('launch:bots','Начать с ботами','goldbtn wide')+btn('close','Готово','plainbtn wide')+'</div>');
  bindSheet(box.firstElementChild)
 }
+const previewCards=new Map();
 function deckPreview(deck){
+ if(previewCards.has(deck))return previewCards.get(deck);
  if(!window.TableCards||!window.TableBack||typeof JokerGame==='undefined')return ico('cards');
  const {king,queen}=deckCatalog[deck];
  const back=TableCards.back({deck});
  const k=TableCards.create({id:'preview-king',suit:king,rank:13},{deck});
  const q=TableCards.create({id:'preview-queen',suit:queen,rank:12},{deck});
- return '<span class="deck-preview" aria-hidden="true">'+back.outerHTML+k.outerHTML+q.outerHTML+'</span>'
+ const html='<span class="deck-preview" aria-hidden="true">'+back.outerHTML+k.outerHTML+q.outerHTML+'</span>';
+ previewCards.set(deck,html);
+ return html
+}
+// Start only after the last requested page settles. The picker already
+// shows the selected edition. Never make a transition wait for artwork.
+function prepareCatalog(){
+ if(document.hidden||modal||navigator.connection?.saveData||!window.TableCards?.preparePreview)return;
+ for(const id of decks){
+  if(id===state.deckId)continue;
+  const {king,queen}=deckCatalog[id];
+  TableCards.preparePreview(id,king,queen)
+ }
 }
 function deckButton(){
  const copy='<span><small>Колода</small><strong>'+deckCatalog[state.deckId].name+'</strong></span>';
@@ -888,13 +911,11 @@ function openDeckCatalog(){
   const copy='<span><strong>'+name+'</strong><small>'+description+'</small></span>';
   return btn('deck:'+i,deckPreview(id)+copy,'deck-option','data-deck-id="'+id+'" aria-pressed="'+(state.deckId===id)+'"')
  }).join('');
- dialog('Колода стола',choices+(hasSavedTable()?info('Выбранная колода появится в новой партии.'):''));
- const panel=box.querySelector('.pop');
- panel.classList.add('deckDialog');
- panel.querySelector('.poptext').id='deck-choices';
- const selected=panel.querySelector('[aria-pressed="true"]');
- selected.focus({preventScroll:true});
- selected.scrollIntoView?.({block:'nearest'})
+ dialog('Колода стола',choices+(hasSavedTable()?info('Выбранная колода появится в новой партии.'):''),panel=>{
+  panel.classList.add('deckDialog');
+  panel.querySelector('.poptext').id='deck-choices';
+  return panel.querySelector('[aria-pressed="true"]')
+ })
 }
 function chooseDeck(index){
  const next=decks[index];

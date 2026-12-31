@@ -37,6 +37,54 @@ async function menu(t,theme,width,height,reducedMotion='no-preference'){
 const act=(page,action)=>page.locator('#app [data-a="'+action+'"], #overlay:not([inert]) [data-a="'+action+'"]').click();
 const finished=p=>p.locator('.outgoing').waitFor({state:'detached'});
 const current=p=>p.locator('#clubNav [aria-current]').getAttribute('data-a');
+test('deck gallery settles before warming only the sample prints, with a single focus target', async t=>{
+  const p=await menu(t,'club',320,568);
+  const seen=new Set();
+  p.on('request',req=>{
+    if(req.url().includes('/art/decks/'))seen.add(new URL(req.url()).pathname.split('/').at(-1));
+  });
+  await p.evaluate(()=>{
+    window.focused=[];
+    document.addEventListener('focusin',e=>{
+      if(e.target.closest('#overlay'))focused.push(e.target.dataset.a);
+    });
+    Object.defineProperty(navigator,'connection',{configurable:true,value:{saveData:true}});
+  });
+  await act(p,'go:settings');
+  await finished(p);
+  assert.equal(seen.size,0);
+  await act(p,'go:home');
+  await finished(p);
+  await p.evaluate(()=>{navigator.connection.saveData=false;});
+  const ready=p.waitForRequest(req=>req.url().includes('russian-clubs.webp'));
+  await act(p,'go:settings');
+  await finished(p);
+  await ready;
+  assert.deepEqual([...seen].sort(),['atlas-back.svg','atlas-clubs.webp','atlas-diamonds.webp',
+    'bee-back.svg','english-hearts.webp','english-spades.webp',
+    'russian-back.webp','russian-clubs.webp','russian-hearts.webp']);
+  await act(p,'deckList');
+  assert.deepEqual(await p.evaluate(()=>focused),['deck:0']);
+  await act(p,'deck:3');
+  const panel=p.locator('.deckDialog');
+  await panel.waitFor({state:'detached'});
+  await p.evaluate(()=>{focused.length=0;});
+  await act(p,'deckList');
+  assert.deepEqual(await p.evaluate(()=>focused),['deck:3']);
+  const cards=await panel.evaluate(async el=>{
+    await Promise.all(el.getAnimations().map(a=>a.finished));
+    const list=el.querySelector('#deck-choices'),box=list.getBoundingClientRect();
+    const selected=el.querySelector('[aria-pressed=true]'),row=selected.getBoundingClientRect();
+    return {focus:document.activeElement===selected,shown:row.bottom<=box.bottom+1&&row.top>=box.top-1,
+      editions:[...list.querySelectorAll('.deck-option')].map(b=>
+        [...b.querySelectorAll('.card')].map(c=>c.dataset.edition))};
+  });
+  assert.deepEqual(cards,{focus:true,shown:true,
+    editions:['default','bee','atlas','russian'].map(deck=>[deck,deck,deck])});
+  await p.keyboard.press('Escape');
+  assert.equal(await p.evaluate(()=>document.activeElement.dataset.a),'deckList');
+});
+
 test('rail colours blend on layers with one accessible name per button', async t=>{
   const p=await menu(t,'club',320,568);
   const rail=p.locator('#clubNav');
