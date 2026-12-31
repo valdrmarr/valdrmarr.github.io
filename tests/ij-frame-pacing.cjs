@@ -79,6 +79,10 @@ function seed({theme,scene}) {
     const packet = scene === 'opening' ? draw : JokerGame.takeTimeline(game);
     const first = packet[0].state;
     state = scene === 'opening' ? game : {...first,players:first.players.map(p=>({...p,hand:[]}))};
+    // The saved lottery already has its winner. On a cold start the
+    // 240 ms auto-advance can run before fonts or the load event, starting
+    // a second deal in the middle of the isolated opening replay.
+    if (scene === 'opening') playingFrames = true;
     window.fixture = {game,packet};
   },{capture:true,once:true});
 }
@@ -101,6 +105,7 @@ async function prepare(scene) {
   await new Promise(r=>setTimeout(r,650));
   await TableMotion.run([],()=>{});
   if (scene === 'opening') {
+    if (window.fixture.game.phase !== 'lottery') throw Error('Opening advanced before the replay');
     paint({...window.fixture.packet[0].state,lottery:[],firstDealer:null,dealer:null,leader:null,chooser:null});
   }
   if (!TableMotion.canSeek()) throw Error('Native clock missing. Cannot infer flight times from WAAPI.');
