@@ -397,7 +397,12 @@ async function gesture(page,client,scene) {
     if (!xs.length) throw Error('No reachable point on the card');
     const native = Element.prototype.animate;
     const test = window.turnSample = {flights:[],collected:0,contact:0,inputs:0,poses:[],offsets:[]};
-    window.addEventListener('touchstart',e=>{ if(e.isTrusted) test.contact++; },{capture:true,once:true});
+    window.addEventListener('touchstart',e=>{
+      if(e.isTrusted){ test.contact++; test.pressed=e.timeStamp; }
+    },{capture:true,once:true,passive:true});
+    window.addEventListener('touchend',e=>{
+      if(e.isTrusted) test.heldMs=e.timeStamp-test.pressed;
+    },{capture:true,once:true,passive:true});
     // Exclude the initial press, audio unlock and the time until release.
     // Record only the continuous stroke delivered to this card, separately
     // from its subsequent free flight and the bots' replies.
@@ -436,8 +441,14 @@ async function gesture(page,client,scene) {
   });
   const send = (type,dy=0)=>client.send('Input.dispatchTouchEvent',{type,
     touchPoints:type==='touchEnd'?[]:[{x:target.x,y:target.y+dy,id:1,radiusX:4,radiusY:4}]});
-  await send('touchStart');
-  if (scene==='drag') {
+  const down = send('touchStart');
+  if (scene==='tap') {
+    // A cold CPU-throttled renderer may take over 220 ms to acknowledge
+    // touchStart. Waiting for that reply before lifting the finger turns
+    // the intended tap into a genuine inspection. Dispatch on our clock.
+    await Promise.all([down,new Promise(resolve=>setTimeout(resolve,60)).then(()=>send('touchEnd'))]);
+  } else {
+    await down;
     // One second of 120 Hz input. Never block the next input sample on
     // a browser round trip. Chromium may coalesce samples on a busy CPU.
     const pending=[], start=performance.now();
@@ -447,14 +458,17 @@ async function gesture(page,client,scene) {
       pending.push(send('touchMove',-108*i/120));
     }
     await Promise.all(pending);
+    await send('touchEnd');
   }
-  await send('touchEnd');
-  await page.waitForFunction(()=>turnSample.collected>=4,null,{timeout:22000,polling:150});
+  await page.waitForFunction(tap=>turnSample.collected>=4 || (tap && turnSample.heldMs>=220),
+    scene==='tap',{timeout:22000,polling:150});
   const turn = await page.evaluate(()=>({...turnSample,left:state.players[0].hand.length}));
   assert.equal(turn.contact,1);
+  if(scene==='tap') assert.ok(turn.heldMs>0 && turn.heldMs<220,'Expected a tap, got '+turn.heldMs+' ms');
   assert.equal(turn.left,8);
   const last = turn.flights.findLastIndex(t=>t.name==='pickup');
   const tracks = turn.flights.slice(0,last+1);
+  if(scene==='tap') tracks[0].heldMs=turn.heldMs;
   assert.equal(tracks[0].name,'own','First flight missing or rendered by the fallback clock');
   assert.ok(tracks[0].duration>0 && (scene==='drag' ? tracks[0].duration<375 : tracks[0].duration===375));
   const cards = tracks.filter(t=>t.name==='pickup').map(t=>t.id);
