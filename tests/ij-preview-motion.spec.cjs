@@ -27,8 +27,13 @@ test('offline mobile preview · actual bid, joker, won trick, sheet and return',
   const measured=await frame.locator('#fps-enabled').isChecked();
   if (measured) {
     await frame.locator('#game[data-phase="lottery"]').waitFor();
-    await frame.locator('[data-bid="3"]').waitFor({timeout:45000});
   }
+  const bid=frame.locator('[data-bid="3"]');
+  await bid.waitFor({timeout:measured?45000:11000});
+  // The same seeded draw must survive a worker handoff at the trump cut.
+  const ids=await frame.locator('#hand .card[data-card-id]').evaluateAll(cards=>cards.map(c=>c.dataset.cardId).sort());
+  assert.deepEqual(ids,['0-11','0-6','1-6','1-7','2-14','3-12','3-14','3-8','3-9']);
+  assert.ok(await bid.isEnabled(),'the opening bids must leave 3 legal');
   await tap('[data-bid="3"]');
   const joker=frame.locator('#hand .available[data-card-id="0-6"]');
   await joker.waitFor();

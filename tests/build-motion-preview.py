@@ -100,9 +100,21 @@ const previewAsset=path=>parent.previewURLs[path];
    btn('close','Готово','plainbtn wide'));break;""", src, flags=re.S)
         src = re.sub(r'const invitation=new URLSearchParams.*?\nelse \{', '{', src, flags=re.S)
         src = re.sub(r'async function inspectSeat\(.*?\n\}', 'async function inspectSeat(){return null}', src, flags=re.S)
+    elif path == 'game/engine.js':
+        # A WeakMap does not follow the table through postMessage. Carry the
+        # preview's seed with the cards so even the blind cut after the trump
+        # reveal matches the synchronous game. Leave the actual rules intact.
+        src = once(src, 'const randomSources = new WeakMap();', '''function previewRng(s) {
+    return () => (s.previewSeed = s.previewSeed * 16807 % 2147483647) / 2147483647;
+  }''')
+        src = once(src, 'const deck = shuffledDeck(rng);', '''const initial = {previewSeed:18};
+    rng = previewRng(initial);
+    const deck = shuffledDeck(rng);''')
+        src = once(src, 'randomSources.set(state, rng);', 'state.previewSeed = initial.previewSeed;')
+        src = src.replace('randomSources.get(state) || Math.random', 'previewRng(state)')
+        if 'randomSources' in src:
+            raise ValueError('Unexpected source of randomness in the preview')
     elif path == 'game/app.js':
-        src = once(src, 'state = JokerGame.create(penalty, undefined,', '''let seed = 18;
-  state = JokerGame.create(penalty, () => (seed = seed * 16807 % 2147483647) / 2147483647,''')
         if not full_deal:
             src = once(src, '  enterGame();\n  runTimeline();', '''  JokerGame.next(state);
   JokerGame.next(state);
@@ -160,7 +172,7 @@ def encode(value):
 def build(destination, full_deal=False):
     resources = {name:[MIME[name.rsplit('.',1)[1]],base64.b64encode((ROOT/name).read_bytes()).decode()]
                  for name in FILES}
-    worker = re.sub(r'importScripts\([^;]+;',lambda _:read('game/engine.js'),read('game/bot-turn.js'))
+    worker = re.sub(r'importScripts\([^;]+;',lambda _:script('game/engine.js'),read('game/bot-turn.js'))
     docs = [document('index.html'), document('game/index.html', full_deal)]
     html = """<!doctype html><html lang="ru"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
