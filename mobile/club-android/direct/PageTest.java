@@ -1,0 +1,23 @@
+package io.github.valdrmarr.ironjoker;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+final class PageTest {
+    static void check(boolean ok){ if(!ok) throw new AssertionError(); }
+    public static void main(String[] args)throws Exception {
+        int count=0;
+        for(String file:args) {
+            String s=Files.readString(Paths.get(file));
+            String version=file.contains("0721")?"0.7.21":"0.7.20";
+            String code=version.equals("0.7.20")?"7020":"7021";
+            for(int install:new int[]{7019,7020,7021}){
+                check(DirectPage.message(s,install).equals("ij-direct:"+install+":"+code+":"+version));
+                count++;
+            }
+            for(String invalid:new String[]{null,"",s+s,s.replace("github.com/valdrmarr","wrong.invalid/other"),s.replace("Версия ","removed"),s.replace("<code>","<b>"),s.replace("-direct.apk","-other.apk"),s.replace("https://valdrmarr.github.io/","http://localhost/")}) {
+                check(DirectPage.message(invalid,7020)==null);
+                count++;
+            }
+        }
+        System.out.println("Passed "+count+" checks");
+    }
+}
