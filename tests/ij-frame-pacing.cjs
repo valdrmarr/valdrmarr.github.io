@@ -1,5 +1,5 @@
 // CHROMIUM=/usr/bin/chromium node tests/ij-frame-pacing.cjs --cpu=9 --size=320x568x2
-// Optional --scene=play|deal|opening|jokers|menu|panels, --theme=club, IJ_WEB_ROOT.
+// Optional --scene=play|deal|opening|jokers|menu|panels|scores, --theme=club, IJ_WEB_ROOT.
 // --cold applies the slowdown before navigation. --trace includes presentation times.
 // Use --scene=tap or --scene=drag separately for a cold solo turn with real card effects.
 // Only count Chromium display events inside actual motion. The graphics stack,
@@ -19,7 +19,7 @@ const {values} = parseArgs({options:{
 }});
 const [width,height,deviceScaleFactor] = values.size.split('x').map(Number);
 const rate = Number(values.cpu);
-const scenes = ['deal','play','opening','jokers','menu','panels'];
+const scenes = ['deal','play','opening','jokers','menu','panels','scores'];
 const touch = ['tap','drag'].includes(values.scene);
 if (touch) scenes.push(values.scene);
 assert.ok(values.scene === 'all' || scenes.includes(values.scene));
@@ -179,6 +179,35 @@ async function exercise(scene) {
   }
   const {game,packet} = window.fixture;
   state = game;
+  if (scene === 'scores') {
+    JokerGame.next(game);
+    for (let i=0;i<4;i++) JokerGame.bid(game,0,game.turn);
+    for (let i=0;i<4;i++) JokerGame.autoTurn(game,game.turn);
+    JokerGame.next(game);
+    JokerGame.takeTimeline(game);
+    paint(game);
+    await pause(300);
+    // Both buttons are now available. Exercise the actual score sheet and
+    // the previous trick, including the first, uncached render of each.
+    for (const [id,open,close] of [['sheet','sheet-open','sheetOut'],['last-dialog','last-open',null]]) {
+      const dialog = $(id);
+      const motion = async name=>{
+        const a = dialog.getAnimations().find(a=>!a.effect.pseudoElement &&
+          (a.transitionProperty==='transform' || a.animationName==='ij-dialog-in'));
+        if (!a) throw Error('No motion for '+name);
+        watch(a,name);
+        await a.finished;
+      };
+      $(open).click();
+      await motion(id==='sheet'?'sheetIn':'lastTrick');
+      await pause(140);
+      dialog.querySelector('[data-close]').click();
+      if (close) await motion(close);
+      await pause(140);
+      if (dialog.open) throw Error('Dialog still open: '+id);
+    }
+    return windows;
+  }
   if (scene === 'panels') {
     const dialog = $('rules');
     for (const id of ['rules-open','display-open','menu-back','sound-open','menu-back','book-open','menu-back','close']) {
@@ -328,6 +357,12 @@ async function measure(browser,scene) {
     const errors = [];
     page.on('pageerror',err=>errors.push(err.message));
     const client = await ctx.newCDPSession(page);
+    // A Chrome window includes its toolbar, even in new headless mode. If
+    // only the outer bounds match the phone, Viz can discard frames whose
+    // only damage is near the bottom edge (e.g. a trick won by seat zero).
+    // Keep Playwright's mobile viewport, DPR and all flight geometry intact.
+    const {windowId} = await client.send('Browser.getWindowForTarget');
+    await client.send('Browser.setContentsSize',{windowId,width,height});
     const cold = !!values.cold || touch;
     if (cold) await client.send('Emulation.setCPUThrottlingRate',{rate});
     const assets = new Set();
@@ -336,6 +371,8 @@ async function measure(browser,scene) {
       if (r.ok() && ['foley.js','card-play.mp3','joker-hit.mp3'].includes(name)) assets.add(name);
     });
     await page.goto(origin+'/iron-joker/'+(scene==='menu'?'index.html':'game/index.html?club=solo&motion=full'));
+    const viewport = await page.evaluate(()=>[innerWidth,innerHeight,devicePixelRatio]);
+    assert.deepEqual(viewport,[width,height,deviceScaleFactor],'Changed mobile viewport');
     await page.evaluate(prepare,scene);
     const version = await page.locator('meta[name=application-version]').getAttribute('content');
     if (!cold) await client.send('Emulation.setCPUThrottlingRate',{rate});
@@ -358,7 +395,8 @@ async function measure(browser,scene) {
     assert.ok(tracks.length && frames.length,'Missing animations or display trace');
     const rows = summarize(frames.sort((a,b)=>a-b),tracks);
     const expected = {deal:{first12:12,next24:24},play:{own:2,opponent:6,pickup:8},
-      tap:{own:1,pickup:4},drag:{own:1,pickup:4},opening:{opening:11},jokers:{low:2,high:1},menu:{slide:5,rise:4,curtain:3},panels:{dialog:2}};
+      tap:{own:1,pickup:4},drag:{own:1,pickup:4},opening:{opening:11},jokers:{low:2,high:1},
+      menu:{slide:5,rise:4,curtain:3},panels:{dialog:2,pages:12},scores:{sheetIn:1,sheetOut:1,lastTrick:1}};
     for (const [name,n] of Object.entries(expected[scene])) {
       assert.equal(rows.find(row=>row.name===name)?.tracks,n,scene+' / '+name);
     }
