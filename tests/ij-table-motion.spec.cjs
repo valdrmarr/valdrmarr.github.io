@@ -217,6 +217,49 @@ test('a late audio cue does not make a native deal poll every frame', {timeout:1
   assert.deepEqual(result,{sounds:12,requests:0,native:true,hand:3});
 });
 
+test('split deals reuse detached, unlabelled backs only in their own edition', {timeout:26000}, async t => {
+  const page = await openTable(t, {});
+  const result = await page.evaluate(async () => {
+    let n = 16361;
+    const random=()=>(n=(Math.imul(n,1664525)+1013904223)>>>0)/4294967296;
+    const animate = Element.prototype.animate, backs = [];
+    Element.prototype.animate = function(keys,options) {
+      if (this.matches('.card-flight') && options.duration===375) {
+        const back=this.querySelector('.flat-flight > .card-back:only-child');
+        if (back) backs.push(back);
+      }
+      return animate.call(this,keys,options);
+    };
+    async function deal(first,edition) {
+      if (first) {
+        state = JokerGame.create(500,random,'solo',['Аня','Борис','Вера','Глеб'],'novice',edition);
+        JokerGame.takeTimeline(state);
+      }
+      JokerGame.next(state);
+      const packet = JokerGame.takeTimeline(state).filter(e=>e.type==='deal');
+      if (first) {
+        playingFrames=true;
+        enterGame();
+        paint({...packet[0].state,players:packet[0].state.players.map(p=>({...p,hand:[]}))});
+        await TableCards.ready();
+        await TableMotion.run([],()=>{});
+      }
+      await TableMotion.run(packet,e=>paint(e.state,e));
+      return backs.splice(0);
+    }
+    try {
+      const first = await deal(true,'default'), second = await deal(false);
+      const hand = $('hand').childElementCount;
+      const changed = await deal(true,'atlas');
+      return {hand,first:new Set(first).size,second:new Set(second).size,changed:new Set(changed).size,
+        reused:second.filter(b=>first.includes(b)).length,
+        clean:[...first,...second,...changed].every(b=>!b.isConnected && !b.dataset.cardId),
+        fresh:changed.every(b=>b.dataset.edition==='atlas' && !second.includes(b))};
+    } finally { Element.prototype.animate = animate; }
+  });
+  assert.deepEqual(result,{hand:9,first:9,second:18,changed:9,reused:9,clean:true,fresh:true});
+});
+
 test('pickup reuses matching prints and respects a deck reprinted in place', {timeout:25000}, async t => {
   const page = await openTable(t, {});
   const result = await page.evaluate(async () => {

@@ -1124,6 +1124,11 @@ const TableMotion = (() => {
     }
     if (!limit || limit>36) return null;
     const edition=deck()?.firstElementChild?.dataset.edition;
+    // The second packet can borrow the anonymous backs just released by
+    // the first. Recheck the edition on take if the table was repainted.
+    if (edition && edition===spareEdition) {
+      while (stock.length<limit && spares.length) stock.push(spares.pop());
+    }
     let id=null;
     function stop() {
       if(id!=null) window.cancelIdleCallback(id);
@@ -1138,7 +1143,7 @@ const TableMotion = (() => {
       }
       if (stock.length<limit) id=window.requestIdleCallback(fill);
     }
-    id=window.requestIdleCallback(fill);
+    if (stock.length<limit) id=window.requestIdleCallback(fill);
     signal.addEventListener("abort",stop,{once:true});
     return function take(){
       stop();
@@ -1206,9 +1211,8 @@ const TableMotion = (() => {
     if (prepared && face && !compile) fitFront(body,face,flip,flipAxis);
     if (face && flip) planes.classList?.remove?.("flat-flight");
     else planes.classList?.add?.("flat-flight");
-    if (!prepared || prepared.w!==width) object.style.width = width + "px";
-    if (!prepared || prepared.h!==height) object.style.height = height + "px";
-    if(prepared){ prepared.w=width;prepared.h=height; }
+    if (body.w!==width) { object.style.width = width + "px"; body.w=width; }
+    if (body.h!==height) { object.style.height = height + "px"; body.h=height; }
     if (!origin) origin = layer.getBoundingClientRect();
     const pose = p => "translate3d(" + (p.x - origin.left - width / 2) + "px," + (p.y - origin.top - height / 2) + "px,0)" +
       " rotate(" + p.r + "deg) scale(" + p.w / width + "," + p.h / height + ")";
@@ -1869,7 +1873,7 @@ const TableMotion = (() => {
         try {
           const [,accepted]=await Promise.all([settling,batch]);
           if (accepted || signal.aborted) {
-            if(mounted && !signal.aborted)for(const body of mounted)collectSpare(body);
+            if(!signal.aborted)for(const body of mounted || backs)collectSpare(body);
             return;
           }
         }
