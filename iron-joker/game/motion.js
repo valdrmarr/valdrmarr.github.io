@@ -1241,13 +1241,14 @@ const TableMotion = (() => {
         return keys;
       }
       // Commit the resting transform at launch, after retargeting any
-      // prebuilt curves. A delayed card with constant opacity on a
-      // transparent wrapper can stay invisible until the next JS paint.
-      // With fill:none the moving transform alone reveals the card for
-      // its flight. Backs still fade along the original opacity curve.
+      // prebuilt curves. Park all packet cards at zero scale, including
+      // the fading backs. An additional transparent resting style can
+      // defer painting a card until takeoff or keep it invisible while
+      // JS is busy. With fill:none only the original flight keyframes
+      // control the fade and the parent hides both the face and shadow.
       if (packet && !compile) {
         object.style.transform = "scale(0)";
-        if (!draw) object.style.opacity = trajectory.fade ? "0" : "1";
+        if (!draw) object.style.opacity = "1";
       } else if ((delay || packet) && object.style.opacity!=="0") object.style.opacity = "0";
       const build=compile?{signature,curve:{path,easing},slot,tracks:[],flip,flipAxis}:null;
       if(packet && !build && body.compiled)body.compiled=retime(body.compiled,slot);

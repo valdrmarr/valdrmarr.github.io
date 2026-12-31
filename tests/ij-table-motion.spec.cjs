@@ -222,11 +222,17 @@ test('split deals reuse detached, unlabelled backs only in their own edition', {
   const result = await page.evaluate(async () => {
     let n = 16361;
     const random=()=>(n=(Math.imul(n,1664525)+1013904223)>>>0)/4294967296;
-    const animate = Element.prototype.animate, backs = [];
+    const animate = Element.prototype.animate, backs = [], samples = {};
     Element.prototype.animate = function(keys,options) {
       if (this.matches('.card-flight') && options.duration===375) {
         const back=this.querySelector('.flat-flight > .card-back:only-child');
         if (back) backs.push(back);
+        // Retain a detached copy of one delayed wrapper of each type.
+        // Seeking a live track would change the very deal under test.
+        const key=back?'back':'face';
+        if (options.delay>0 && options.fill==='none' && !samples[key]) {
+          samples[key]={node:this.cloneNode(false), keys, options};
+        }
       }
       return animate.call(this,keys,options);
     };
@@ -251,13 +257,31 @@ test('split deals reuse detached, unlabelled backs only in their own edition', {
       const first = await deal(true,'default'), second = await deal(false);
       const hand = $('hand').childElementCount;
       const changed = await deal(true,'atlas');
-      return {hand,first:new Set(first).size,second:new Set(second).size,changed:new Set(changed).size,
+      function poses({node,keys,options}) {
+        const {delay,duration}=options;
+        node.style.visibility='hidden';
+        document.body.append(node);
+        const copy=new Animation(new KeyframeEffect(node,keys,options),document.timeline);
+        try {
+          return [-1,50,duration-1,duration+1].map(dt=>{
+            copy.currentTime=delay+dt;
+            const size=node.getBoundingClientRect();
+            return [size.width>0 && size.height>0,Number(getComputedStyle(node).opacity)];
+          });
+        } finally { copy.cancel();node.remove(); }
+      }
+      return {back:poses(samples.back),face:poses(samples.face),
+        hand,first:new Set(first).size,second:new Set(second).size,changed:new Set(changed).size,
         reused:second.filter(b=>first.includes(b)).length,
         clean:[...first,...second,...changed].every(b=>!b.isConnected && !b.dataset.cardId),
         fresh:changed.every(b=>b.dataset.edition==='atlas' && !second.includes(b))};
     } finally { Element.prototype.animate = animate; }
   });
-  assert.deepEqual(result,{hand:9,first:9,second:18,changed:9,reused:9,clean:true,fresh:true});
+  const {back,face,...reuse}=result;
+  assert.deepEqual(reuse,{hand:9,first:9,second:18,changed:9,reused:9,clean:true,fresh:true});
+  assert.deepEqual(face,[[false,1],[true,1],[true,1],[false,1]]);
+  assert.deepEqual([back[0],back[1],back[3]],[[false,1],[true,1],[false,1]]);
+  assert.ok(back[2][0] && back[2][1]>=.079 && back[2][1]<1,'a back fades only before landing');
 });
 
 test('pickup reuses matching prints and respects a deck reprinted in place', {timeout:25000}, async t => {
