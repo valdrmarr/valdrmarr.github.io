@@ -436,7 +436,7 @@ const botTurns = (() => {
   function prepare() {
     if (worker || state.difficulty === "novice" || typeof Worker !== "function") return;
     try {
-      const current = new Worker(new URL("bot-turn.js?v=0.7.21", script));
+      const current = new Worker(new URL("bot-turn.js?v=0.7.22", script));
       worker = current;
       current.onmessage = ({data}) => {
         if (worker !== current) return;
@@ -1963,18 +1963,18 @@ function menuPage(page) {
   const menu = $("rules");
   const previous = menu.dataset.page;
   const link = name => menu.querySelector('[data-menu-target="' + name + '"]');
-  menu.dataset.page = page;
+  if (previous !== page) menu.dataset.page = page;
   for (const section of menu.querySelectorAll("[data-menu-page]")) {
     // Retain each local scroll position. Inactive pages are immediately
     // removed from hit testing and keyboard navigation, even mid-fade.
     const inactive = section.dataset.menuPage !== page;
     if ("inert" in section) {
-      section.inert = inactive;
-      section.hidden = false;
-    } else section.hidden = inactive;
+      if (section.inert !== inactive) section.inert = inactive;
+      setHidden(section,false);
+    } else setHidden(section,inactive);
   }
-  $("menu-back").hidden = page === "main";
-  $("rules-title").textContent = page === "main" ? "Меню игры" : link(page).textContent.trim();
+  setHidden($("menu-back"),page === "main");
+  setText($("rules-title"),page === "main" ? "Меню игры" : link(page).textContent.trim());
   if (page === "book") prepareRuleBook(menu.querySelector('[data-menu-page="book"]'));
   if (menu.open) {
     const focus = page === "main" ? link(previous) : $("rules-title");

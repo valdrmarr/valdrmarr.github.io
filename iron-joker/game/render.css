@@ -35,6 +35,13 @@
   backface-visibility: visible;
 }
 
+/* Promote both printed faces for the duration of a 3D turn. Waiting
+   for the front to face the viewer can lose a frame exactly edge-on.
+   Single-sided flights and cards at rest need no extra layers. */
+.card-flight > .card-flight-planes:not(.flat-flight) > .card {
+  will-change: transform;
+}
+
 /* The gesture ends on release or cancellation. The manual animation
    clock can also mark individual moving cards and rotating planes. */
 #hand button.card.dragging,

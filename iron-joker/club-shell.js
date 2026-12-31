@@ -11,8 +11,10 @@ window.ClubShell = (() => {
  function setMotion(reduced){
   requested=reduced;
   const before=root.dataset.motion;
-  root.dataset.motion=requested||motion?.matches?'reduced':'full';
-  if(before&&before!==root.dataset.motion){
+  const next=requested||motion?.matches?'reduced':'full';
+  if(before===next)return;
+  root.dataset.motion=next;
+  if(before){
    if(quiet())cancel();
    window.dispatchEvent(new Event('tablemotionchange'));
   }
@@ -23,9 +25,9 @@ window.ClubShell = (() => {
  else motion?.addListener?.(systemChanged);
  function apply(id,reduced){
   const theme=Object.prototype.hasOwnProperty.call(colors,id)?id:'club';
-  root.dataset.theme=theme;
+  if(root.dataset.theme!==theme)root.dataset.theme=theme;
   setMotion(reduced);
-  if(tint)tint.content=colors[theme];
+  if(tint&&tint.content!==colors[theme])tint.content=colors[theme];
  }
  let prefs,reduced=false;
  try{

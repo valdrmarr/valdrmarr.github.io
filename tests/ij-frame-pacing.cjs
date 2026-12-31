@@ -1,0 +1,289 @@
+// CHROMIUM=/usr/bin/chromium node tests/ij-frame-pacing.cjs --cpu=9 --size=320x568x2
+// Optional --scene=play|deal|opening|jokers|menu|panels, --theme=club, IJ_WEB_ROOT.
+// Only count Chromium display events inside actual motion. The graphics stack,
+// display clock and user input of a physical phone still require device tests.
+// fps = presentations / active seconds. A 375 ms track covers 22.5 refresh
+// periods at 60 Hz, so even a perfect trace can count 22 or 23 frames.
+'use strict';
+const assert = require('node:assert/strict');
+const {existsSync,realpathSync,statSync} = require('node:fs');
+const {resolve,sep} = require('node:path');
+const {parseArgs} = require('node:util');
+const {chromium} = require(process.env.IJ_PLAYWRIGHT || 'playwright');
+const {values} = parseArgs({options:{
+  cpu:{type:'string',default:'9'}, size:{type:'string',default:'320x568x2'},
+  theme:{type:'string',default:'club'}, scene:{type:'string',default:'all'}
+}});
+const [width,height,deviceScaleFactor] = values.size.split('x').map(Number);
+const rate = Number(values.cpu);
+const scenes = ['deal','play','opening','jokers','menu','panels'];
+assert.ok(values.scene === 'all' || scenes.includes(values.scene));
+assert.ok(rate >= 1 && rate <= 20 && Number.isFinite(rate));
+assert.match(values.size,/^\d+x\d+x\d+(?:\.\d+)?$/);
+assert.ok(width > 0 && height > 0 && deviceScaleFactor > 0);
+assert.ok(['club','trick','fan','flight'].includes(values.theme));
+
+const root = realpathSync(process.env.IJ_WEB_ROOT || resolve(__dirname,'../iron-joker'));
+const origin = 'https://club.test';
+const effects = new Set(['game/audio/card-play.mp3','game/audio/card-foley.wav','game/audio/joker-hit.mp3']);
+function local(route) {
+  const request = route.request(), url = new URL(request.url());
+  if (request.method() === 'GET' && url.origin === origin && url.pathname.startsWith('/iron-joker/')) {
+    const relative = decodeURIComponent(url.pathname.slice('/iron-joker/'.length));
+    const file = resolve(root, relative);
+    if (file.startsWith(root+sep) && statSync(file,{throwIfNoEntry:false})?.isFile() &&
+        realpathSync(file).startsWith(root+sep) &&
+        (!/\.(mp3|wav|ogg|flac|m4a|aac)$/i.test(relative) ||
+          effects.has(relative))) {
+      return route.fulfill({path:file});
+    }
+  }
+  return route.abort();
+}
+
+// Four local human seats give the same input order without any network or bot delays.
+function seed({theme,scene}) {
+  const prefix = 'ij-club-070:guest:iron-joker.';
+  localStorage.setItem(prefix+'muted','1');
+  localStorage.setItem(prefix+'club-settings',JSON.stringify({theme}));
+  if (scene === 'menu') return;
+  document.addEventListener('DOMContentLoaded',()=>{
+    let n = scene === 'jokers' ? 9 : 16361;
+    const random = () => (n = (Math.imul(n,1664525)+1013904223)>>>0)/4294967296;
+    const game = JokerGame.create(500,random,'solo',['Аня','Борис','Вера','Глеб'],'novice','default');
+    game.players.forEach((p,i)=>p.avatar = 'face'+i);
+    const draw = JokerGame.takeTimeline(game);
+    if (scene !== 'opening') JokerGame.next(game);
+    const packet = scene === 'opening' ? draw : JokerGame.takeTimeline(game);
+    const first = packet[0].state;
+    state = scene === 'opening' ? game : {...first,players:first.players.map(p=>({...p,hand:[]}))};
+    window.fixture = {game,packet};
+  },{capture:true,once:true});
+}
+
+async function prepare(scene) {
+  await document.fonts.ready;
+  if (scene === 'menu') {
+    await new Promise(r=>setTimeout(r,2000));
+    return;
+  }
+  playingFrames = true;
+  menu();
+  clearTimeout(advanceTimer);
+  await TableCards.ready();
+  await new Promise(r=>setTimeout(r,650));
+  await TableMotion.run([],()=>{});
+  if (scene === 'opening') {
+    paint({...window.fixture.packet[0].state,lottery:[],firstDealer:null,dealer:null,leader:null,chooser:null});
+  }
+  if (!TableMotion.canSeek()) throw Error('Native clock missing. Cannot infer flight times from WAAPI.');
+}
+
+// Each interval uses the animation's actual startTime and delay, never the
+// instant that the action was requested. No measurement loop runs on each frame.
+async function exercise(scene) {
+  const windows = [];
+  const pause = ms=>new Promise(r=>setTimeout(r,ms));
+  function watch(anim,name) {
+    const {delay,duration} = anim.effect.getTiming();
+    const row = {name,duration};
+    windows.push(row);
+    const read = ()=>{ if (Number.isFinite(anim.startTime)) row.start = anim.startTime+delay; };
+    anim.ready.then(read,()=>{});
+    anim.finished.then(read,()=>{});
+    return row;
+  }
+  if (scene === 'menu') {
+    const steps = ['rank','profile','/medals','/back','home','/rules','/settings','home','/play','/back','friends','home'];
+    const game = document.getElementById('game');
+    for (const step of steps) {
+      const id = step.replace('/','');
+      const action = id === 'back' ? id : 'go:'+id;
+      const button = document.querySelector((step.startsWith('/')?'#app':'#clubNav')+' [data-a="'+action+'"]');
+      if (!button) throw Error('Missing action '+action);
+      button.dispatchEvent(new MouseEvent('click',{detail:1,bubbles:true,cancelable:true}));
+      const tracks = game.getAnimations({subtree:true}).filter(a=>a.constructor===Animation &&
+        !a.effect.target.closest('#clubNav'));
+      const first = tracks[0], duration = first?.effect.getTiming().duration;
+      const name = {640:'slide',780:'rise',1360:'curtain'}[duration];
+      if (!name || !game.querySelector('.outgoing')) throw Error('Missing full motion for '+step);
+      // In earlier releases the drapes were explicitly paused and scrubbed by JS.
+      // Their later native startTime covers only the remainder of the transition.
+      const manual = first.playState === 'paused';
+      const at = performance.now();
+      if (!manual) {
+        const row = watch(first,name);
+        if (name === 'rise') {
+          // A header and a panel can settle before the shared clock ends.
+          // Exclude a constant tail after the last moving element stops.
+          let last = 0;
+          for (const a of tracks) {
+            const keys = a.effect.getKeyframes();
+            for (const property of ['opacity','transform']) {
+              const path = keys.filter(key=>property in key);
+              for (let k=1;k<path.length;k++) {
+                if (path[k][property]!==path[k-1][property]) last = Math.max(last,path[k].computedOffset);
+              }
+            }
+          }
+          if (last>0) row.duration *= last;
+        }
+      }
+      await new Promise((resolve,reject)=>{
+        const alarm = setTimeout(()=>reject(Error('Unfinished transition '+step)),7000);
+        const observer = new MutationObserver(()=>{
+          if (!game.querySelector('.outgoing')) {
+            clearTimeout(alarm);
+            observer.disconnect();
+            resolve();
+          }
+        });
+        observer.observe(game,{subtree:true,attributes:true,attributeFilter:['class'],childList:true});
+      });
+      if (manual) windows.push({name,start:at,duration:performance.now()-at});
+      await pause(200);
+    }
+    return windows;
+  }
+  const {game,packet} = window.fixture;
+  state = game;
+  if (scene === 'panels') {
+    const dialog = $('rules');
+    for (const id of ['rules-open','display-open','menu-back','sound-open','menu-back','book-open','menu-back','close']) {
+      (id === 'close'?dialog.querySelector('[data-close]'):$(id)).click();
+      const tracks = dialog.getAnimations({subtree:true}).filter(a=>a.transitionProperty === 'transform');
+      if (!tracks.length) throw Error('No panel animation for '+id);
+      for (const a of tracks) watch(a, a.effect.target===dialog?'dialog':'pages');
+      await Promise.all(tracks.map(a=>a.finished));
+      await pause(140);
+    }
+    return windows;
+  }
+  const native = Element.prototype.animate;
+  let active;
+  Element.prototype.animate = function(...args) {
+    const a = native.apply(this,args);
+    if (this.classList.contains('card-flight') &&
+        (scene !== 'deal' || a.effect.getTiming().duration === 375)) watch(a,active);
+    return a;
+  };
+  const run = (name,events,options)=>{
+    active = name;
+    return TableMotion.run(events,e=>paint(e.state,e),options);
+  };
+  try {
+    if (scene === 'opening') {
+      await run('opening',packet,{stageLottery});
+    } else if (scene === 'deal') {
+      await run('first12',packet);
+      await pause(TableMotion.gameDuration(TableMotion.revealPause(game)));
+      JokerGame.next(game);
+      await run('next24',JokerGame.takeTimeline(game));
+      if (document.querySelectorAll('#hand button').length!==9) throw Error('Incomplete deal');
+    } else {
+      JokerGame.next(game);
+      for (let i=0;i<4;i++) JokerGame.bid(game,0,game.turn);
+      JokerGame.takeTimeline(game);
+      paint(game);
+      await pause(300);
+      for (let r=0;r<(scene==='play'?2:1);r++) {
+        for (let j=0;j<4;j++) {
+          const seat = game.turn, choices = JokerGame.legalCards(game);
+          const joker = scene==='jokers' && choices.find(c=>c.suit===-1);
+          const mode = joker ? (j===0?'high':'low') : null;
+          const card = joker || choices.find(c=>c.suit!==-1);
+          JokerGame.play(game,card.id,mode,mode && !j ? 1 : null,seat);
+          await run(mode || (seat===0?'own':'opponent'),JokerGame.takeTimeline(game));
+          paint(game);
+        }
+        const collectSeat = game.winner;
+        JokerGame.next(game);
+        await run('pickup',JokerGame.takeTimeline(game),{collectSeat});
+        paint(game);
+      }
+    }
+    return windows;
+  } finally {
+    Element.prototype.animate = native;
+  }
+}
+
+function summarize(frames,tracks) {
+  const rows = [];
+  for (const name of new Set(tracks.map(t=>t.name))) {
+    const all = tracks.filter(t=>t.name===name).sort((a,b)=>a.start-b.start);
+    const periods = [];
+    for (const {start,duration} of all) {
+      assert.ok(Number.isFinite(start) && duration>0, 'Missing animation clock for '+name);
+      const end = start+duration, last = periods.at(-1);
+      if (last && last.end>=start) last.end = Math.max(last.end,end);
+      else periods.push({start,end});
+    }
+    let count=0, ms=0;
+    const gaps = [];
+    for (const {start,end} of periods) {
+      const inside = frames.filter(t=>t>=start && t<end);
+      ms += end-start;
+      count += inside.length;
+      // Bound gaps at either edge by the portion inside the flight.
+      const stamps = [start,...inside,end];
+      for (let i=1;i<stamps.length;i++) gaps.push(stamps[i]-stamps[i-1]);
+    }
+    gaps.sort((a,b)=>a-b);
+    rows.push({name,tracks:all.length,segments:periods.length,ms:Math.round(ms),frames:count,
+      fps:+(1000*count/ms).toFixed(2),p95ms:+gaps[Math.ceil(gaps.length*.95)-1].toFixed(2),
+      maxMs:+gaps.at(-1).toFixed(2),over25:gaps.filter(d=>d>25).length,over50:gaps.filter(d=>d>50).length});
+  }
+  return rows;
+}
+
+async function measure(browser,scene) {
+  const ctx = await browser.newContext({offline:true,serviceWorkers:'block',viewport:{width,height},
+    deviceScaleFactor,isMobile:true,hasTouch:true});
+  try {
+    await ctx.routeWebSocket('**/*',ws=>ws.close());
+    await ctx.route('**/*',local);
+    await ctx.addInitScript(seed,{theme:values.theme,scene});
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror',err=>errors.push(err.message));
+    const client = await ctx.newCDPSession(page);
+    await page.goto(origin+'/iron-joker/'+(scene==='menu'?'index.html':'game/index.html?club=solo&motion=full'));
+    await page.evaluate(prepare,scene);
+    const version = await page.locator('meta[name=application-version]').getAttribute('content');
+    await client.send('Emulation.setCPUThrottlingRate',{rate});
+    await client.send('Performance.enable');
+    const {metrics} = await client.send('Performance.getMetrics');
+    const start = metrics.find(m=>m.name==='NavigationStart').value*1000;
+    const frames = [];
+    client.on('Tracing.dataCollected',({value})=>{
+      for (const e of value) if (e.name==='Display::FrameDisplayed') frames.push(e.ts/1000-start);
+    });
+    await client.send('Tracing.start',{categories:'-*,benchmark,disabled-by-default-devtools.timeline.frame',
+      transferMode:'ReportEvents'});
+    const tracks = await page.evaluate(exercise,scene);
+    await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+    const complete = new Promise(done=>client.once('Tracing.tracingComplete',done));
+    await client.send('Tracing.end');
+    await complete;
+    assert.deepEqual(errors,[]);
+    assert.ok(tracks.length && frames.length,'Missing animations or display trace');
+    const rows = summarize(frames.sort((a,b)=>a-b),tracks);
+    const expected = {deal:{first12:12,next24:24},play:{own:2,opponent:6,pickup:8},
+      opening:{opening:11},jokers:{low:2,high:1},menu:{slide:5,rise:4,curtain:3},panels:{dialog:2}};
+    for (const [name,n] of Object.entries(expected[scene])) {
+      assert.equal(rows.find(row=>row.name===name)?.tracks,n,scene+' / '+name);
+    }
+    console.log(JSON.stringify({scene,version,chromium:browser.version(),size:values.size,cpu:rate,theme:values.theme,rows}));
+  } finally { await ctx.close(); }
+}
+
+(async()=>{
+  const executablePath = process.env.CHROMIUM || process.env.IJ_HEADLESS ||
+    [chromium.executablePath(),'/usr/bin/chromium','/usr/bin/google-chrome'].find(existsSync);
+  const browser = await chromium.launch({executablePath,headless:true,args:['--disable-background-networking',
+    '--no-pings','--disable-sync','--enable-gpu','--host-resolver-rules=MAP * ~NOTFOUND']});
+  try {
+    for (const scene of scenes) if (values.scene==='all' || values.scene===scene) await measure(browser,scene);
+  } finally { await browser.close(); }
+})().catch(error=>{console.error(error);process.exitCode=1;});

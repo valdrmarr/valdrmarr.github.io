@@ -77,7 +77,7 @@ async function boot(msg) {
   const scale=msg.atlasDpr;
   if(!gl || gl.getParameter(gl.MAX_TEXTURE_SIZE)<768*scale)throw Error("Insufficient WebGL texture size");
   const file=scale===4?"flight-atlas-high.png":"flight-atlas.png";
-  const response=await fetch("art/"+file+"?v=0.7.21",{credentials:"omit"});
+  const response=await fetch("art/"+file+"?v=0.7.22",{credentials:"omit"});
   if(!response.ok)throw Error("Atlas unavailable");
   const bmp=await createImageBitmap(await response.blob(),{premultiplyAlpha:"premultiply"});
   if(bmp.width!==768*scale||bmp.height!==640*scale)throw Error("Wrong artwork resolution");

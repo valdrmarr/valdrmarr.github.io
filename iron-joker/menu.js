@@ -204,20 +204,23 @@ const rail=$('clubNav');
 rail.innerHTML='<i aria-hidden="true"></i>'+navs.map(([id,n])=>btn('go:'+id,ico(id==='rank'?'cup':id)+'<span>'+n+'</span>','railButton')).join('');
 const line=rail.firstElementChild,glide='cubic-bezier(.2,.8,.2,1)';
 const drawer='cubic-bezier(.32,.72,0,1)', easeOut='cubic-bezier(.23,1,.32,1)';
-let keyboard=false;
+let keyboard=false,railMotion;
 const canAnimate=()=>!keyboard&&!document.hidden&&typeof app.animate==='function';
 const pageTiming=()=>ClubShell.quiet()?{duration:140,easing:'linear'}:{duration:600,easing:glide};
 function updateRail(){
  const parent=view==='medals'?'profile':rootTab(view)>=0?view:trail.slice().reverse().find(entry=>rootTab(entry.id)>=0)?.id||'home';
  const next=String(rootTab(parent));
- const previous=rail.style.getPropertyValue('--tab');
+ const previous=line.style.getPropertyValue('--tab');
  if(previous!==next){
-  // Sample an interrupted slide before retargeting it, even on a quick reversal.
+  // The marker spans one tab. Read the live transform only if a tap
+  // retargets a slide in progress. Percentages follow viewport changes.
   const moving=previous!==''&&canAnimate();
-  const from=moving&&!ClubShell.quiet()?getComputedStyle(line).transform:null;
-  line.getAnimations?.().forEach(a=>a.cancel());
-  rail.style.setProperty('--tab',next);
-  if(moving)line.animate(from?[{transform:from},{}]:[{opacity:0},{opacity:1}],pageTiming());
+  const position=i=>'translateX('+(100*Number(i))+'%)';
+  const from=moving&&!ClubShell.quiet()?
+   (railMotion?.playState==='running'?getComputedStyle(line).transform:position(previous)):null;
+  railMotion?.cancel();
+  line.style.setProperty('--tab',next);
+  if(moving)railMotion=line.animate(from?[{transform:from},{transform:position(next)}]:[{opacity:0},{opacity:1}],pageTiming());
  }
  for(const button of rail.querySelectorAll('button')){
   if(button.dataset.a==='go:'+parent)button.setAttribute('aria-current',view===parent?'page':'location');
@@ -225,7 +228,10 @@ function updateRail(){
  }
 }
 function toast(text){$('toast').textContent=text;$('toast').className='on';clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').className='',2600)}
-function setOrient(){game.className=window.ClubScreen?.followViewport||state.orient==='auto'?'':state.orient}
+function setOrient(){
+ const orient=window.ClubScreen?.followViewport||state.orient==='auto'?'':state.orient;
+ if(game.className!==orient)game.className=orient;
+}
 const shade=document.createElement('div');
 shade.className='dialogShade';
 box.before(shade);
@@ -657,13 +663,14 @@ function sequence(a,b,dir,id){
  const r=run={id,a,b,effects:[],backwards:false,curtain:!!folds};
  game.dataset.crossing=folds?'velvet':'slide';
  // All tracks share one document timeline and reverse in place.
+ const tracks=new Map();
  const fx=(el,attr,points)=>{
   if(!el)return;
   const frames=points.map(([offset,v,easing='linear'])=>({offset,[attr]:v,easing}));
   if(frames[0].offset>0)frames.unshift({...frames[0],offset:0,easing:'linear'});
   if(frames[frames.length-1].offset<1)frames.push({...frames[frames.length-1],offset:1});
-  const anim=el.animate(frames,{duration:ms,fill:'both',easing:'linear'});
-  r.effects.push(anim);return anim
+  if(!tracks.has(el))tracks.set(el,[]);
+  tracks.get(el).push(...frames);
  };
  const two=(el,attr,start,end,easing=glide,startAt=0,endAt=1)=>fx(el,attr,[[startAt,start,easing],[endAt,end]]);
  const tr=(el,...args)=>two(el,'transform',...args);
@@ -721,9 +728,17 @@ function sequence(a,b,dir,id){
   alpha(b,.001,1,'linear',.463,.487);
   alpha(child(a,'.ij-shade'),0,.46,'ease',0,.45);
   alpha(child(b,'.ij-shade'),.37,0,'ease',.485,.945);
-  r.effects.push(...folds);
  }
- if(folds)r.cancelClock=ClubVelvet.drive(r.effects,()=>settle(r),()=>r.backwards);
+ // A single effect per element. Sparse keyframes preserve each property's
+ // own easing and start/end offsets, including reversals.
+ for(const [el,keys] of tracks){
+  keys.sort((a,b)=>a.offset-b.offset);
+  r.effects.push(el.animate(keys,{duration:ms,fill:'both',easing:'linear'}));
+ }
+ if(folds){
+  r.effects.push(...folds);
+  r.cancelClock=ClubVelvet.drive(r.effects,()=>settle(r),()=>r.backwards);
+ }
  else r.effects[0].onfinish=()=>settle(r);
 
 }
@@ -1029,7 +1044,7 @@ function actions(a,k){
   case 'deck':chooseDeck(+k);break;
   case 'language':toast(+k?'Перевод пока в работе':'Выбран русский язык');break;
   case 'about':
-   dialog('Горный клуб','<div class="brandmark">'+mark()+'</div>'+lead('Ирон Джокер','Версия 0.7.21. Для игры с друзьями и синхронизации профиля нужен интернет.')+
+   dialog('Горный клуб','<div class="brandmark">'+mark()+'</div>'+lead('Ирон Джокер','Версия 0.7.22. Для игры с друзьями и синхронизации профиля нужен интернет.')+
    info('Играй как гость или создай аккаунт в профиле. У гостя результаты хранятся только на этом устройстве. <a href="/iron-joker/club-privacy.html" target="_blank" rel="noopener noreferrer">Защита данных</a>')+
    '<div class="footlinks"><a href="/iron-joker/download/" target="_blank" rel="noopener">Скачать APK</a><a href="/iron-joker/support.html" target="_blank" rel="noopener noreferrer">Помощь</a><a href="/iron-joker/Nunito-OFL.txt" target="_blank" rel="noopener">Nunito</a><a href="/iron-joker/Lora-OFL.txt" target="_blank" rel="noopener">Lora</a><a href="/iron-joker/themes/Oswald-OFL.txt" target="_blank" rel="noopener">Oswald</a><a href="/iron-joker/game/fonts/OFL-cormorant-garamond.txt" target="_blank" rel="noopener">Cormorant</a><a href="/iron-joker/flag-icons-LICENSE.txt" target="_blank" rel="noopener">Флаги</a><a href="/iron-joker/AB-notice.txt" target="_blank" rel="noopener">Абхазия</a></div>'+btn('close','Готово','plainbtn wide'));break;
  }
@@ -1073,7 +1088,7 @@ window.addEventListener('clubprogress',()=>{
  refresh()
 });
 const invitation=new URLSearchParams(location.search).get('room')?.trim().toUpperCase();
-if(invitation&&(invitation.startsWith("J")||["0.7.0","0.7.1","0.7.2","0.7.3","0.7.4","0.7.5","0.7.6","0.7.7","0.7.8","0.7.9","0.7.10","0.7.11","0.7.12","0.7.13","0.7.14","0.7.15","0.7.16","0.7.17","0.7.18","0.7.19","0.7.20","0.7.21"].includes(new URLSearchParams(location.search).get("v")))&&/^[JSR][ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(invitation))location.replace('/iron-joker/game/?room='+encodeURIComponent(invitation));
+if(invitation&&(invitation.startsWith("J")||["0.7.0","0.7.1","0.7.2","0.7.3","0.7.4","0.7.5","0.7.6","0.7.7","0.7.8","0.7.9","0.7.10","0.7.11","0.7.12","0.7.13","0.7.14","0.7.15","0.7.16","0.7.17","0.7.18","0.7.19","0.7.20","0.7.21","0.7.22"].includes(new URLSearchParams(location.search).get("v")))&&/^[JSR][ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(invitation))location.replace('/iron-joker/game/?room='+encodeURIComponent(invitation));
 else {
  render();
  if(typeof ResizeObserver==='function'){

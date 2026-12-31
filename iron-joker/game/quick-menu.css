@@ -163,6 +163,11 @@ body[data-screen="game"] dialog .close { min-width: 44px; min-height: 44px; }
 #rules .rule-copy details[open] { padding-bottom: 14px; }
 #rules .rule-copy summary h3 { margin: 0; font-size: .95rem; font-weight: 580; }
 
+/* Keep the native dialog and its backdrop on independent layers
+   through the exit, including a reversal before display changes. */
+#rules { will-change: transform, opacity; }
+#rules::backdrop { will-change: opacity; }
+
 /* Native close releases focus immediately. Use discrete display/overlay
    transitions so a second tap can reverse the exit without any timers. */
 #rules, #rules::backdrop {

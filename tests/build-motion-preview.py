@@ -11,7 +11,7 @@ FILES = [
     'themes/velvet/grain.png', *[f'themes/velvet/{theme}.webp' for theme in ('club','fan','flight','trick')],
     'Lora.ttf', 'Nunito.ttf', 'mountain.svg', 'master.webp', 'lodge.webp', 'flags.webp',
     'themes/Oswald.ttf', 'themes/noise.svg', 'game/art/ballpoint.svg',
-    'game/art/reactions/crown.svg', 'game/audio/card-play.mp3', 'game/audio/joker-hit.mp3',
+    'game/art/reactions/crown.svg', 'game/audio/card-play.mp3', 'game/audio/joker-hit.mp3', 'game/audio/card-foley.wav',
     *[f'faces/{i}.jpg' for i in range(19)],
     *[f'themes/{name}.webp' for name in 'case hands joker ks qh as engraved foil'.split()],
     *[f'themes/{theme}-{size}.webp' for theme in ('club','fan','flight','trick') for size in ('still','thumb')],
@@ -25,13 +25,16 @@ LICENSES = ['Lora-OFL.txt', 'Nunito-OFL.txt', 'themes/Oswald-OFL.txt',
             'game/fonts/OFL-inter.txt', 'game/fonts/OFL-cormorant-garamond.txt',
             'flag-icons-LICENSE.txt', 'AB-notice.txt']
 MIME = {'png':'image/png','ttf':'font/ttf','woff2':'font/woff2','svg':'image/svg+xml','webp':'image/webp',
-        'jpg':'image/jpeg','mp3':'audio/mpeg'}
+        'jpg':'image/jpeg','mp3':'audio/mpeg','wav':'audio/wav'}
 OMIT = {'music.js', 'progress.js', 'account.js', 'transport.js', 'game/server-rooms.js',
         'game/watch.js', 'game/rooms-ui.js', 'game/reactions.js'}
 
 
 def read(name):
     return (ROOT / name).read_text(encoding='utf-8')
+
+
+VERSION = re.search(r'<meta name="application-version" content="([0-9.]+)">', read('game/index.html'))[1]
 
 
 def relative(source, url):
@@ -91,8 +94,8 @@ const previewAsset=path=>parent.previewURLs[path];
  if(mode==='friends'||mode==='resume')return toast('В тестовой версии доступна игра с ботами.');""")
         src = once(src, "location.assign('/iron-joker/game/?club='+mode+(code?'&room='+code:''))", 'parent.showPreview(mode)')
         src = once(src, '+musicRow()+', '+')
-        src = re.sub(r"  case 'about':.*?;break;", """  case 'about':
-   dialog('Горный клуб',lead('Ирон Джокер','Тестовая версия 0.7.21. Доступна партия с ботами. Данные хранятся до закрытия страницы.')+
+        src = re.sub(r"  case 'about':.*?;break;", f"""  case 'about':
+   dialog('Горный клуб',lead('Ирон Джокер','Тестовая версия {VERSION}. Доступна партия с ботами. Данные хранятся до закрытия страницы.')+
    btn('close','Готово','plainbtn wide'));break;""", src, flags=re.S)
         src = re.sub(r'const invitation=new URLSearchParams.*?\nelse \{', '{', src, flags=re.S)
         src = re.sub(r'async function inspectSeat\(.*?\n\}', 'async function inspectSeat(){return null}', src, flags=re.S)
@@ -105,7 +108,7 @@ const previewAsset=path=>parent.previewURLs[path];
   enterGame();
   storeGame();
   present();''')
-        src = once(src, 'new URL("bot-turn.js?v=0.7.21", script)', 'parent.previewWorker')
+        src = once(src, f'new URL("bot-turn.js?v={VERSION}", script)', 'parent.previewWorker')
         src = re.sub(r'"art/((?:bot-portraits|seat-\d)\.webp)"',r'previewAsset("game/art/\1")', src)
     elif path == 'game/game-bridge.js':
         src = once(src, 'match !== state && state.phase === "lottery"', 'match !== state && state.round === 0 && state.phase === "bid" && state.players[0].bid === null')
@@ -128,7 +131,7 @@ const previewAsset=path=>parent.previewURLs[path];
     elif path == 'game/feedback.js':
         src = once(src, 'read("music") === "0" ? 0 : readVolume("music")', '0')
         src = once(src, 'fetch(clip.url)', 'fetch(previewAsset("game/" + clip.url))')
-        src = once(src, 'fetch("audio/card-foley.wav")', 'Promise.resolve({ok:false})')
+        src = once(src, 'fetch("audio/card-foley.wav")', 'fetch(previewAsset("game/audio/card-foley.wav"))')
     return src
 
 

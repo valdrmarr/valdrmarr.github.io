@@ -2,9 +2,7 @@
 'use strict';
 const {after, before, test} = require('node:test');
 const assert = require('node:assert/strict');
-const {createServer} = require('node:http');
-const {once} = require('node:events');
-const {createReadStream, existsSync, realpathSync, statSync} = require('node:fs');
+const {existsSync, realpathSync, statSync} = require('node:fs');
 const {resolve, sep, extname} = require('node:path');
 const {setTimeout: delay} = require('node:timers/promises');
 const {chromium} = require('playwright');
@@ -13,33 +11,16 @@ const root = realpathSync(resolve(__dirname, '../iron-joker'));
 const mime = {'.html':'text/html; charset=utf-8', '.css':'text/css', '.js':'text/javascript',
   '.woff2':'font/woff2', '.ttf':'font/ttf', '.webp':'image/webp', '.svg':'image/svg+xml',
   '.png':'image/png', '.jpg':'image/jpeg', '.wav':'audio/wav', '.mp3':'audio/mpeg'};
-const server = createServer((req, res) => {
-  try {
-    const pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
-    if (req.method === 'GET' && pathname.startsWith('/iron-joker/')) {
-      const path = realpathSync(resolve(root, pathname.slice('/iron-joker/'.length)));
-      if (path.startsWith(root + sep) && statSync(path).isFile()) {
-        res.writeHead(200, {'Content-Type': mime[extname(path)] || 'application/octet-stream',
-          'Content-Security-Policy': "connect-src 'self'"});
-        createReadStream(path).on('error', () => res.destroy()).pipe(res);
-        return;
-      }
-    }
-  } catch { /* Missing asset or malformed path. */ }
-  res.writeHead(404).end();
-});
-let browser, origin;
+// Serve only the checked-out game through Playwright. No listening socket.
+const origin = 'https://club.test';
+let browser;
 before(async () => {
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  origin = 'http://127.0.0.1:' + server.address().port;
   const executablePath = process.env.CHROMIUM || [chromium.executablePath(),
     '/usr/bin/google-chrome','/usr/bin/chromium'].find(existsSync);
   browser = await chromium.launch({executablePath, args:['--disable-webgl']});
 });
 after(async () => {
   await browser?.close();
-  await new Promise(done => server.close(done));
 });
 
 const tab = id => '#clubNav [data-a="go:' + id + '"]';
@@ -57,7 +38,14 @@ async function openMenu(t, width, height, theme, reduced) {
   await page.context().route('**/*', route => {
     const url = new URL(route.request().url());
     if (url.origin === origin && url.pathname.startsWith('/iron-joker/') &&
-        route.request().method() === 'GET') return route.continue();
+        route.request().method() === 'GET') {
+      const file = resolve(root, decodeURIComponent(url.pathname.slice('/iron-joker/'.length)));
+      if (file.startsWith(root + sep) && statSync(file,{throwIfNoEntry:false})?.isFile() &&
+          realpathSync(file).startsWith(root + sep)) {
+        return route.fulfill({path:file, contentType:mime[extname(file)] || 'application/octet-stream',
+          headers:{'Content-Security-Policy':"connect-src 'self'"}});
+      }
+    }
     errors.push('Unexpected request: ' + url.origin + url.pathname);
     return route.abort();
   });
@@ -104,7 +92,9 @@ async function openMenu(t, width, height, theme, reduced) {
         .filter(a => a.constructor === Animation && !a.effect.target.closest('#clubNav'));
       const moving = tracks.filter(a => a.effect.getKeyframes().some(f => f.transform || f.clipPath));
       const curtains = [...document.querySelectorAll('#game .valve.drape')];
+      const folds = tracks.filter(a => a.effect.target.matches('.drape i'));
       window.menuTaps.push({
+        nativeFolds:folds.filter(a => a.playState === 'running' && a.effect.getKeyframes().length === 65).length,
         action:button.dataset.a, moving:moving.length, curtains:curtains.length,
         covered:coversSwap(curtains),
         animated:curtains.filter(el => moving.some(a => el.contains(a.effect.target))).length,
@@ -127,7 +117,7 @@ async function settled(page, expected, selected = expected) {
   assert.equal(await page.locator('#clubNav [aria-current]').getAttribute('data-a'), 'go:' + selected);
 }
 
-for (const [width,height,theme,reduced] of [[390,844,'club',false], [844,390,'fan',false],
+for (const [width,height,theme,reduced] of [[320,568,'club',false], [390,844,'club',false], [844,390,'fan',false],
     [390,844,'flight',true], [844,390,'trick',true]]) {
   test('menu touch routes · ' + theme + ' ' + width + '×' + height + (reduced ? ' reduced' : ''),
     {timeout:60000}, async t => {
@@ -142,7 +132,10 @@ for (const [width,height,theme,reduced] of [[390,844,'club',false], [844,390,'fa
       const panels = !reduced && duration === curtain ? 2 : 0;
       assert.equal(record.curtains, panels, context);
       assert.equal(record.animated, panels, context);
-      if (panels) assert.equal(record.covered, true, context);
+      if (panels) {
+        assert.equal(record.covered, true, context);
+        assert.equal(record.nativeFolds, 10, 'Every pleat must move from the first browser frame');
+      }
       if (reduced) {
         assert.equal(record.moving, 0, context);
         assert.ok(record.times.every(ms => ms <= 200), context);
@@ -186,7 +179,7 @@ for (const [width,height,theme,reduced] of [[390,844,'club',false], [844,390,'fa
   });
 }
 
-test('throttled frames · hand off from the current pose, reverse and release the menu', {timeout:20000}, async t => {
+test('throttled JS · play on the document timeline, reverse and release the menu', {timeout:20000}, async t => {
   const page = await openMenu(t, 390, 844, 'club', false);
   await page.waitForFunction(() => document.querySelector('.ij-velvet'));
   await page.evaluate(async () => {

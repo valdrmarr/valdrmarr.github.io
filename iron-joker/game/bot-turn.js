@@ -2,7 +2,7 @@
 
 // Dedicated worker for local opponents. Use the same rules as the table.
 // Never open a room, read storage or accept an arbitrary function name.
-importScripts("engine.js?v=0.7.21");
+importScripts("engine.js?v=0.7.22");
 self.onmessage = ({data:{id, state, action}}) => {
   try {
     switch (action.type) {

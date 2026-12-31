@@ -15,7 +15,11 @@ test('offline mobile preview · actual bid, joker, won trick, sheet and return',
   page.on('pageerror',e=>{errors.push(e.message);console.error(e.message.slice(0,200))});
   page.on('request',req=>{if(/^https?:/.test(req.url()))network.push(req.resourceType())});
   const file=join(process.env.RUNNER_TEMP || tmpdir(),'Iron-Joker-Motion-Test.html');
-  await page.goto(pathToFileURL(file).href);
+  // Managed test browsers can disable file: navigation. Keep the exact
+  // bundled HTML, CSP and offline context when exercising it in memory.
+  if (process.env.IJ_PREVIEW_IN_MEMORY==='1') {
+    await page.setContent(require('node:fs').readFileSync(file,'utf8'));
+  } else await page.goto(pathToFileURL(file).href);
   const frame=page.frameLocator('#preview');
   const tap=s=>frame.locator(s).tap();
   await tap('#app [data-a="go:play"]');

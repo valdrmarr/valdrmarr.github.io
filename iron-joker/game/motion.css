@@ -121,7 +121,9 @@
   left: 0;
   pointer-events: none;
   contain: layout style;
-  will-change: transform;
+  /* Deal tracks fade as they land. Keep that layer stable between
+     takeoffs, even while the next face is still hidden. */
+  will-change: transform, opacity;
 }
 .card-flight-planes {
   position: absolute;
