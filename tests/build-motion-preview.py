@@ -177,7 +177,7 @@ def build(destination, full_deal=False):
     html = """<!doctype html><html lang="ru"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#061c16">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob: data:; font-src blob:; connect-src blob:; worker-src blob:; frame-src 'self' about:; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob: data:; font-src blob: data:; connect-src blob: data:; worker-src blob: data:; frame-src 'self' about:; form-action 'none'; base-uri 'none'">
 <title>Ирон Джокер · Меню и переходы</title>
 <style>body{margin:0;background:#061c16}iframe{position:fixed;inset:0;width:100%;height:100%;border:0}</style>
 <iframe id="preview" title="Ирон Джокер" allowfullscreen></iframe>
@@ -192,12 +192,30 @@ window.previewStore=memory();
 window.previewTab=memory();
 previewStore.setItem('iron-joker.nickname','Игрок');
 window.previewURLs={};
-for(const [name,[type,b64]] of Object.entries(""" + encode(resources) + """)){
- const bytes=Uint8Array.fromBase64?Uint8Array.fromBase64(b64):Uint8Array.from(atob(b64),s=>s.charCodeAt(0));
- previewURLs[name]=URL.createObjectURL(new Blob([bytes],{type}));
+let screens;
+async function boot(files,worker,docs){
+ // WebKit can reject even local blob URLs inside an offline frame. Test
+ // an actual image in the child before choosing a source for all assets.
+ function url(type,b64){
+  const bytes=Uint8Array.fromBase64?Uint8Array.fromBase64(b64):Uint8Array.from(atob(b64),s=>s.charCodeAt(0));
+  return URL.createObjectURL(new Blob([bytes],{type}));
+ }
+ const sample=url(...files['faces/0.jpg']);
+ const useBlobs=await new Promise(resolve=>{
+  const img=new (document.getElementById('preview').contentWindow.Image)();
+  img.onload=()=>resolve(img.naturalWidth>0);
+  img.onerror=()=>resolve(false);
+  img.src=sample;
+ });
+ URL.revokeObjectURL(sample);
+ for(const [name,[type,b64]] of Object.entries(files)){
+  previewURLs[name]=useBlobs?url(type,b64):'data:'+type+';base64,'+b64;
+ }
+ window.previewWorker=useBlobs?URL.createObjectURL(new Blob([worker],{type:'text/javascript'})):
+  'data:text/javascript;charset=utf-8,'+encodeURIComponent(worker);
+ screens=docs.map(html=>html.replace(/@@(.+?)@@/g,(_,name)=>previewURLs[name]));
+ showPreview('menu');
 }
-window.previewWorker=URL.createObjectURL(new Blob([""" + encode(worker) + """],{type:'text/javascript'}));
-const screens=""" + encode(docs) + """.map(html=>html.replace(/@@(.+?)@@/g,(_,name)=>previewURLs[name]));
 function showPreview(mode){
  window.previewMode=mode;
  const old=document.getElementById('preview');
@@ -232,7 +250,7 @@ function showPreview(mode){
  },{once:true});
  old.after(next);
 }
-showPreview('menu');
+boot(""" + encode(resources) + "," + encode(worker) + "," + encode(docs) + """);
 </script>
 <script type="application/json" id="licenses">""" + encode({k:read(k) for k in LICENSES}) + """</script></html>"""
     destination.write_text(html, encoding='utf-8')

@@ -82,11 +82,54 @@ test('offline mobile preview · actual bid, joker, won trick, sheet and return',
     const img=new Image();
     img.src=src;
     await img.decode();
-    return src.startsWith('blob:')&&img.naturalWidth>0;
+    return (src.startsWith('blob:')||src.startsWith('data:image/'))&&img.naturalWidth>0;
   })));
   assert.ok(samples.length===9&&samples.every(Boolean),'all three other decks must decode offline');
   await tap('#deck-choices [data-deck-id="atlas"]');
   await frame.locator('#app .deck-picker [data-edition="atlas"]').first().waitFor();
   assert.deepEqual(network,[]);
+  assert.deepEqual(errors,[]);
+});
+
+test('offline preview · inaccessible blob URLs still allow fonts, artwork, effects and the bot worker', {timeout:30000}, async t=>{
+  const browser=await chromium.launch({executablePath:process.env.CHROMIUM});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:390,height:844},offline:true,serviceWorkers:'block'});
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  page.on('request',req=>{if(/^https?:/.test(req.url()))errors.push(req.resourceType())});
+  // Some offline WebViews expose createObjectURL but cannot load even
+  // same-document blobs. Revoke the probe immediately to force that path.
+  await page.evaluate(()=>{
+    const create=URL.createObjectURL.bind(URL);
+    URL.createObjectURL=blob=>{
+      const url=create(blob);
+      URL.revokeObjectURL(url);
+      return url;
+    };
+  });
+  const file=join(process.env.RUNNER_TEMP || tmpdir(),'Iron-Joker-Motion-Test.html');
+  await page.setContent(require('node:fs').readFileSync(file,'utf8'));
+  const app=page.frameLocator('#preview').locator('#app .lobby');
+  await app.waitFor({timeout:12000});
+  const loaded=await app.evaluate(async()=>{
+    const urls=parent.previewURLs;
+    if (!Object.values(urls).every(url=>url.startsWith('data:'))) return false;
+    const print=new Image();
+    print.src=urls['game/art/decks/atlas-diamonds.webp'];
+    await print.decode();
+    await document.fonts.ready;
+    const audio=await fetch(urls['game/audio/card-play.mp3']).then(r=>r.arrayBuffer());
+    const worker=new Worker(parent.previewWorker);
+    try{
+      const ready=await new Promise((resolve,reject)=>{
+        worker.onmessage=e=>resolve(e.data.ready);
+        worker.onerror=()=>reject(Error('Offline worker failed to load'));
+      });
+      return ready && print.naturalWidth>0 && audio.byteLength>0 &&
+        [...document.fonts].some(font=>font.status==='loaded');
+    }finally{worker.terminate()}
+  });
+  assert.equal(loaded,true);
   assert.deepEqual(errors,[]);
 });
