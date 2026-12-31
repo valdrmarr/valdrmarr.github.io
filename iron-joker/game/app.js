@@ -705,39 +705,34 @@ function canDropCard(card) {
     state.phase === "play" && state.turn === 0 && turnHasReachedFelt() &&
     JokerGame.legalCards(state).some(c => c.id === card.id);
 }
+// Modern browsers already keep the whole table out of native scrolling
+// via touch-action:none. Let them deliver moves without a blocking ack.
+// Touch-only WebViews still need the cancelable fallback.
+const passiveCardMove = typeof window.PointerEvent==="function" && !!window.CSS?.supports?.("touch-action","none");
 function bindCard(node, card) {
   let drag = null;
   let returning, suppressClick = false;
-  // Only an actively held card owns these two paused tracks. Their clocks
-  // express signed pixel offsets. The authored lift, tilt and shadows remain
-  // on the card, so neither a snapshot nor a lower-resolution copy is needed.
+  // Each moving axis owns one paused track. A straight lift can stay
+  // vertical until the finger actually moves sideways. Keep the authored
+  // lift, tilt and shadows on the card itself.
   const axisLimit = 8192;
   function disposeAxes() {
     for (const a of drag.axes || []) {
-      try { a.cancel(); } catch { /* detached view */ }
+      try { a?.cancel(); } catch { /* detached view */ }
     }
     drag.axes = null;
   }
-  function prepareAxes(dx, dy) {
-    if (Math.abs(dx) >= axisLimit || Math.abs(dy) >= axisLimit ||
-        !window.CSS?.supports?.("animation-composition","add") ||
-        typeof node.animate !== "function" || !TableMotion.canSeek?.() ||
-        node.style.getPropertyPriority("transform")==="important") return;
-    drag.axes = [];
-    try {
-      for (const axis of ["X","Y"]) {
-        const keys = [-axisLimit,axisLimit].map(n=>({transform:"translate"+axis+"("+n+"px)"}));
-        const animation = node.animate(keys,{fill:"both",duration:axisLimit*2,composite:"add",easing:"linear"});
-        drag.axes.push(animation);
-        if (animation.effect?.composite !== "add") return disposeAxes();
-        animation.pause();
-        animation.currentTime = axisLimit + (axis === "X" ? dx : dy);
-      }
-      // Publish the pose only after both tracks were accepted. If either
-      // fails, drawDrag still owes the first inline transform to the finger.
-      drag.drawnX = dx;
-      drag.drawnY = dy;
-    } catch { disposeAxes(); }
+  function seekAxis(index, offset) {
+    let track = drag.axes[index];
+    if (!track) {
+      if (!offset) return;
+      const axis = index ? "Y" : "X";
+      const keys = [-axisLimit,axisLimit].map(n=>({transform:"translate"+axis+"("+n+"px)"}));
+      track = drag.axes[index] = node.animate(keys,{fill:"both",duration:axisLimit*2,composite:"add",easing:"linear"});
+      if (track.effect?.composite !== "add") throw Error("Additive transforms unavailable");
+      track.pause();
+    }
+    track.currentTime = axisLimit + offset;
   }
   function dragPose() {
     return "translate3d(" + drag.drawnX + "px," + drag.drawnY + "px,0) " + drag.transform;
@@ -852,8 +847,8 @@ function bindCard(node, card) {
     if (drag.axes) {
       if (Math.abs(drag.dx) < axisLimit && Math.abs(drag.dy) < axisLimit) {
         try {
-          if (moveX) drag.axes[0].currentTime = axisLimit + drag.dx;
-          if (moveY) drag.axes[1].currentTime = axisLimit + drag.dy;
+          if (moveX) seekAxis(0,drag.dx);
+          if (moveY) seekAxis(1,drag.dy);
           return;
         } catch { /* Keep the exact position via the inline style below. */ }
       }
@@ -870,7 +865,9 @@ function bindCard(node, card) {
       clearTimeout(drag.holdTimer);
       drag.moved = true;
       if (!drag.waiting) node.classList.add("dragging");
-      prepareAxes(dx, dy);
+      if (window.CSS?.supports?.("animation-composition","add") &&
+          typeof node.animate === "function" && TableMotion.canSeek?.() &&
+          node.style.getPropertyPriority("transform")!=="important") drag.axes = [];
     }
     // Track every crossing back into the fan even on high-rate touchscreens.
     // Recheck legality on a crossing, a table repaint, and always on release.
@@ -979,8 +976,8 @@ function bindCard(node, card) {
     if (!point) return;
     if (event.touches.length > 1) { cancel(); return; }
     move(point);
-    if (drag.moved && event.cancelable) event.preventDefault();
-  }, {passive:false});
+    if (!passiveCardMove && drag.moved && event.cancelable) event.preventDefault();
+  }, {passive:passiveCardMove});
   node.addEventListener("touchend", event => {
     const point = contact(event);
     if (point) finish(point, event);

@@ -360,6 +360,30 @@ test('320×568 · trusted tap survives a delayed touchend, hold still inspects',
   const client=await page.context().newCDPSession(page);
   const start=()=>client.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:target.x,y:target.y,id:1}]});
   const end=()=>client.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  const move=(dx,dy)=>client.send('Input.dispatchTouchEvent',{type:'touchMove',
+    touchPoints:[{x:target.x+dx,y:target.y+dy,id:1}]});
+  // Start vertically, add the other axis and return to the starting X.
+  // Cancel the drag without a move or a residual scroll before the hold.
+  await start();
+  await move(0,-42);
+  await page.waitForFunction(()=>cardGesture?.drawnY===-42);
+  // Web Animations converts the millisecond clock to seconds and back.
+  const axes=()=>page.evaluate(()=>[0,1].map(i=>{
+    const t=cardGesture.axes[i]?.currentTime;
+    return t==null?null:+t.toFixed(6);
+  }));
+  assert.deepEqual(await axes(),[null,8192-42]);
+  await move(13,-66);
+  await page.waitForFunction(()=>cardGesture?.drawnX===13);
+  assert.deepEqual(await axes(),[8192+13,8192-66]);
+  await move(0,-80);
+  await page.waitForFunction(()=>cardGesture?.drawnY===-80);
+  assert.deepEqual(await axes(),[8192,8192-80]);
+  await client.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});
+  await page.waitForFunction(()=>!cardGesture&&!document.querySelector('#hand .dragging'));
+  await page.evaluate(()=>Promise.allSettled(document.querySelector('#hand')
+    .getAnimations({subtree:true}).filter(a=>a.effect.getTiming().iterations===1).map(a=>a.finished)).then(()=>{}));
+  assert.deepEqual(await page.evaluate(()=>[state.trick.length,scrollX,scrollY]),[0,0,0]);
   await start();
   await page.locator('#hand .inspecting').waitFor({timeout:2000});
   await end();
