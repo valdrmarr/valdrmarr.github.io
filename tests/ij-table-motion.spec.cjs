@@ -3,7 +3,7 @@
 const {before, after, test} = require('node:test');
 const assert = require('node:assert/strict');
 const {existsSync, statSync} = require('node:fs');
-const {resolve} = require('node:path');
+const {resolve, sep} = require('node:path');
 const {chromium} = require('playwright');
 
 const root = resolve(__dirname, '../iron-joker');
@@ -180,3 +180,71 @@ for (const opts of [{}, {landscape:true}, {os:true}, {user:true}]) {
     assert.equal(score.accents, 1);
   });
 }
+
+// A slow capture listener (for example, the first audio unlock in a WebView)
+// must not turn a brief contact into a long press. Exercise the browser's
+// pointer + touch event sequence and a real restored, locally controlled hand.
+test('320×568 · trusted tap survives a delayed touchend, hold still inspects', {timeout:20000}, async t => {
+  const page = await browser.newPage({viewport:{width:320,height:568}, isMobile:true,
+    hasTouch:true, deviceScaleFactor:2, offline:true, serviceWorkers:'block'});
+  const errors=[];
+  t.after(async()=>{await page.close();assert.deepEqual(errors,[])});
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.routeWebSocket('**/*',ws=>ws.close());
+  await page.route('**/*',route=>{
+    const u=new URL(route.request().url());
+    if(u.origin!==origin || !u.pathname.startsWith('/iron-joker/') ||
+       route.request().method()!=='GET')return route.abort();
+    const file=resolve(root,'.'+u.pathname.slice('/iron-joker'.length));
+    return file.startsWith(root+sep) && statSync(file,{throwIfNoEntry:false})?.isFile()
+      ? route.fulfill({path:file}):route.abort();
+  });
+  await page.addInitScript(()=>{
+    localStorage.setItem('ij-club-070:guest:iron-joker.muted','1');
+    document.addEventListener('DOMContentLoaded',()=>{
+      let n=11;
+      const game=JokerGame.create(500,()=>((n=(Math.imul(n,1664525)+1013904223)>>>0)/4294967296),
+        'solo',['Аня','Борис','Вера','Глеб'],'novice','default');
+      JokerGame.next(game);
+      JokerGame.next(game);
+      for(let i=0;i<4;i++)JokerGame.bid(game,0,game.turn);
+      JokerGame.takeTimeline(game);
+      state=game;
+    },{capture:true,once:true});
+  });
+  await page.goto(origin+'/iron-joker/game/index.html?club=solo&motion=full');
+  await page.waitForFunction(()=>TableMotion.canSeek() && document.querySelectorAll('#hand .available').length===9,
+    null,{timeout:4500});
+  const target=await page.evaluate(async()=>{
+    await document.fonts.ready;
+    await TableCards.ready();
+    const button=[...document.querySelectorAll('#hand .available')].find((el,i)=>
+      i>=2 && !el.classList.contains('joker'));
+    const r=button.getBoundingClientRect(),y=Math.round(r.top+.48*r.height),points=[];
+    for(let x=Math.ceil(r.left);x<r.right;x++){
+      if(document.elementFromPoint(x,y)?.closest('.card')===button)points.push(x);
+    }
+    if(!points.length)throw Error('Card must be reachable');
+    return {id:button.dataset.cardId,x:points[Math.floor(points.length/2)],y};
+  });
+  const client=await page.context().newCDPSession(page);
+  const start=()=>client.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:target.x,y:target.y,id:1}]});
+  const end=()=>client.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  await start();
+  await page.locator('#hand .inspecting').waitFor({timeout:2000});
+  await end();
+  assert.equal(await page.evaluate(()=>state.trick.length),0);
+  await page.waitForFunction(()=>!cardGesture&&!document.querySelector('#hand .dragging'));
+  await page.evaluate(async()=>{
+    await Promise.allSettled(document.querySelector('#hand').getAnimations({subtree:true})
+      .filter(a=>a instanceof CSSTransition).map(a=>a.finished));
+    window.addEventListener('touchend',()=>{
+      const until=performance.now()+265;
+      while(performance.now()<until){} // Stall this one event, with no intervening timer.
+    },{capture:true,once:true});
+  });
+  await page.touchscreen.tap(target.x,target.y);
+  await page.waitForFunction(()=>!playingFrames && state.trick.length===1,null,{timeout:4500});
+  assert.deepEqual(await page.evaluate(()=>state.trick.map(e=>e.card.id)),[target.id]);
+  assert.equal(await page.locator('#hand button').count(),8);
+});

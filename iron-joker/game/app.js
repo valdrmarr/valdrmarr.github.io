@@ -242,7 +242,7 @@ function enterGame() {
   document.body.dataset.screen = "game";
   $("setup").hidden = true;
   $("game").hidden = false;
-  TableMotion.prepareSurface?.();
+  TableMotion.prepareSurface?.(state.phase);
   if (!state.online) window.TableReactions?.solo(state);
   $("restart").hidden = false;
   $("penalty-note").textContent = TableOptions.penaltyNote(state.penalty) + " Колода «" + TableOptions.name(state.deckId) + "».";
@@ -739,20 +739,21 @@ function bindCard(node, card) {
   }
   // A still finger can inspect an overlapping card without playing it.
   // The gesture never changes its target, even if another card slides under it.
+  const inspectionMs = 220;
   function armInspection() {
     const press = drag;
     if (press.waiting || press.moved || press.inspectAt != null || playingFrames ||
         state.turn !== 0 || state.players[0].hand.length < 7 ||
         !window.matchMedia?.("(orientation: portrait) and (max-width: 400px)").matches) return;
     press.revision = online?.room.gameRevision;
-    press.inspectAt = performance.now() + 220;
+    press.inspectAt = performance.now() + inspectionMs;
     press.holdTimer = setTimeout(() => {
       if (drag !== press || press.moved) return;
       if (!node.isConnected || !press.sameHand(state) || !canDropCard(card) ||
           press.revision !== online?.room.gameRevision) { cancel(); return; }
       press.inspecting = true;
       node.classList.add("dragging", "inspecting");
-    }, 220);
+    }, inspectionMs);
   }
   node.onclick = event => {
     if (node.classList.contains("available") && !drag?.inspecting &&
@@ -792,7 +793,7 @@ function bindCard(node, card) {
   function checkContacts(event) {
     if (event.touches.length > 1) cancel();
   }
-  function begin(id, point, touch) {
+  function begin(id, point, touch, event = point) {
     cardGesture?.cancel();
     returning?.cancel();
     suppressClick = false;
@@ -805,6 +806,7 @@ function bindCard(node, card) {
     }
     if (!sameHand(state) || pendingJoker || (online && !onlineReady()) || document.querySelector("dialog[open]")) return false;
     cardGesture = drag = {id, touch, node, cancel, sameHand, aim,
+      pressedAt:event.isTrusted ? event.timeStamp : null,
       x:point.clientX, y:point.clientY, moved:false, waiting:!node.classList.contains("available"),
       transform:"translateY(" + node.style.getPropertyValue("--drop") + ")",
       bounds:handMetrics};
@@ -879,12 +881,18 @@ function bindCard(node, card) {
     else if (!final && drag.frame == null) drag.frame = requestTableFrame(drawDrag);
   }
   function finish(point, event) {
-    // Do not turn an overdue hold into a tap while the main thread is busy.
-    if (drag.inspectAt != null && (drag.revision !== online?.room.gameRevision ||
-        (!drag.moved && !drag.inspecting && performance.now() >= drag.inspectAt))) {
-      if (event.cancelable) event.preventDefault();
-      cancel();
-      return;
+    // Synchronous audio unlock can delay touchend by more than a hold.
+    // Compare the input timestamps from one event stream. On old WebViews
+    // without usable timestamps keep the conservative timer deadline.
+    if (drag.inspectAt != null) {
+      const held = drag.pressedAt > 0 && event.isTrusted && event.timeStamp >= drag.pressedAt
+        ? event.timeStamp - drag.pressedAt >= inspectionMs
+        : performance.now() >= drag.inspectAt;
+      if (drag.revision !== online?.room.gameRevision || (!drag.moved && !drag.inspecting && held)) {
+        if (event.cancelable) event.preventDefault();
+        cancel();
+        return;
+      }
     }
     // The first drop after a page restore may precede the first layout callback.
     if (!drag.bounds && !handMetrics && (drag.moved ||
@@ -946,13 +954,14 @@ function bindCard(node, card) {
     if (drag && !drag.touch) {
       drag.touch = true;
       drag.id = touch.identifier;
+      drag.pressedAt = event.isTrusted ? event.timeStamp : null;
       armInspection();
       window.removeEventListener("pointermove", movePointer, true);
       window.removeEventListener("pointerup", endPointer, true);
       window.removeEventListener("pointercancel", cancelPointer, true);
       return;
     }
-    begin(touch.identifier, touch, true);
+    begin(touch.identifier, touch, true, event);
   }, {passive:true});
   function contact(event) {
     if (!drag?.touch) return;

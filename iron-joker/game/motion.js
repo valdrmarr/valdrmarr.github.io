@@ -799,7 +799,13 @@ const TableMotion = (() => {
   // tabletop. Use public examples only. No draw, timer or deal waits for
   // this optional pass. The small tile goes away after its first paints.
   let sampled=false,scheduledSample=null;
-  function prepareSurface(){
+  function prepareSurface(phase){
+    // A resumed table can receive a drag before it has animated anything.
+    // A drop must replace the finger in the same paint, so verify the native
+    // clock on entry. A new move can cancel this empty run without waiting.
+    if(phase==="play" && !verifiedClock && !active && !document.hidden && !reduced()){
+      run([],()=>{}).catch(()=>{checkClockAgain=true;});
+    }
     if(sampled || scheduledSample!=null || reduced() || document.hidden || !window.TableCards?.create ||
         !window.CSS?.supports?.("contain","strict")) return;
     // The initial table layout, seats and first input get the first paint.
