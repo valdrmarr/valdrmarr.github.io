@@ -1,5 +1,5 @@
 // CHROMIUM=/usr/bin/chromium node tests/ij-frame-pacing.cjs --cpu=9 --size=320x568x2
-// Optional --scene=play|deal|opening|jokers|menu|panels|scores, --theme=club, IJ_WEB_ROOT.
+// Optional --scene=play|deal|whole|opening|jokers|menu|panels|scores, --theme=club, IJ_WEB_ROOT.
 // --cold applies the slowdown before navigation. --trace includes presentation times.
 // --headed uses the selected display's clock. 12.5 ms is 1.5 refresh
 // periods at 120 Hz, just as 25 ms is 1.5 periods at 60 Hz.
@@ -21,7 +21,7 @@ const {values} = parseArgs({options:{
 }});
 const [width,height,deviceScaleFactor] = values.size.split('x').map(Number);
 const rate = Number(values.cpu);
-const scenes = ['deal','play','opening','jokers','menu','panels','scores'];
+const scenes = ['deal','play','opening','jokers','menu','panels','scores','whole'];
 const touch = ['tap','drag'].includes(values.scene);
 if (touch) scenes.push(values.scene);
 assert.ok(values.scene === 'all' || scenes.includes(values.scene));
@@ -72,11 +72,26 @@ function seed({theme,scene}) {
     return;
   }
   document.addEventListener('DOMContentLoaded',()=>{
-    let n = scene === 'jokers' ? 9 : 16361;
+    let n = scene === 'jokers' ? 9 : scene === 'panels' ? 5 : 16361;
     const random = () => (n = (Math.imul(n,1664525)+1013904223)>>>0)/4294967296;
     const game = JokerGame.create(500,random,'solo',['Аня','Борис','Вера','Глеб'],'novice','default');
     game.players.forEach((p,i)=>p.avatar = 'face'+i);
     const draw = JokerGame.takeTimeline(game);
+    if (scene === 'whole') {
+      // A real, scored third set. The next deal has no indicator or break
+      // after twelve cards, and can reuse the idle animation reserve.
+      let turns=0;
+      while (game.round!==11 || game.phase!=='round') {
+        if (++turns>1000) throw Error('Cannot reach the fourth set');
+        if (['bid','play','trump'].includes(game.phase)) JokerGame.autoTurn(game,game.turn);
+        else JokerGame.next(game);
+        JokerGame.takeTimeline(game);
+      }
+      playingFrames = true;
+      state = game;
+      window.fixture = {game};
+      return;
+    }
     if (scene !== 'opening') JokerGame.next(game);
     const packet = scene === 'opening' ? draw : JokerGame.takeTimeline(game);
     const first = packet[0].state;
@@ -130,12 +145,28 @@ async function exercise(scene) {
   if (scene === 'menu') {
     const steps = ['rank','profile','/medals','/back','home','/rules','/settings','home','/play','/back','friends','home'];
     const game = document.getElementById('game');
+    const click = el=>el.dispatchEvent(new MouseEvent('click',{detail:1,bubbles:true,cancelable:true}));
+    async function dialog(action) {
+      const button = game.querySelector('#app [data-a="'+action+'"]');
+      if (!button) throw Error('Missing dialog button '+action);
+      click(button);
+      const panel = game.querySelector('#overlay .pop');
+      for (const phase of ['In','Out']) {
+        if (phase==='Out') click(panel.querySelector('.bar [data-a="close"]'));
+        const track = panel.getAnimations().find(a=>a.constructor===Animation);
+        if (!track) throw Error('Missing dialog animation '+action+phase);
+        watch(track,action+phase);
+        await track.finished;
+        await pause(160);
+      }
+      if (panel.isConnected) throw Error('Stale dialog '+action);
+    }
     for (const step of steps) {
       const id = step.replace('/','');
       const action = id === 'back' ? id : 'go:'+id;
       const button = document.querySelector((step.startsWith('/')?'#app':'#clubNav')+' [data-a="'+action+'"]');
       if (!button) throw Error('Missing action '+action);
-      button.dispatchEvent(new MouseEvent('click',{detail:1,bubbles:true,cancelable:true}));
+      click(button);
       const tracks = game.getAnimations({subtree:true}).filter(a=>a.constructor===Animation &&
         !a.effect.target.closest('#clubNav'));
       const first = tracks[0], duration = first?.effect.getTiming().duration;
@@ -176,6 +207,12 @@ async function exercise(scene) {
       });
       if (manual) windows.push({name,start:at,duration:performance.now()-at});
       await pause(200);
+      if (step==='profile') await dialog('edit');
+      if (step==='/settings') {
+        await dialog('deckList');
+        await dialog('about');
+      }
+      if (step==='/play') await dialog('setup');
     }
     return windows;
   }
@@ -220,15 +257,51 @@ async function exercise(scene) {
       await Promise.all(tracks.map(a=>a.finished));
       await pause(140);
     }
+    // The seeded player leads with a joker in hand. Open the real bid
+    // and joker controls without including idle time for a decision.
+    const paper=async name=>{
+      const panel=$('decision');
+      const track=panel.getAnimations().find(a=>a.animationName==='ij-paper-in');
+      if (panel.hidden || !track) throw Error('Missing action panel '+name);
+      watch(track,name);
+      await track.finished;
+      await pause(140);
+    };
+    JokerGame.next(game);
+    if (game.phase!=='bid' || game.turn!==0) throw Error('Expected the first bid');
+    playingFrames=false;
+    present();
+    await paper('bid');
+    for (let i=0;i<4;i++) JokerGame.bid(game,0,game.turn);
+    JokerGame.takeTimeline(game);
+    present();
+    await pause(180);
+    const joker=document.querySelector('#hand .available.joker');
+    if (!joker || game.turn!==0) throw Error('Expected a playable joker');
+    joker.click();
+    await paper('jokerChoice');
     return windows;
   }
-  const native = Element.prototype.animate;
+  const native = Element.prototype.animate, play = Animation.prototype.play;
   let active;
+  const seen = new WeakSet();
+  function flight(node, a) {
+    if (!node?.classList?.contains('card-flight') || seen.has(a)) return;
+    seen.add(a);
+    const cut = scene==='deal' && a.effect.getTiming().duration!==375;
+    watch(a,cut ? 'trump' : active);
+  }
   Element.prototype.animate = function(...args) {
     const a = native.apply(this,args);
-    if (this.classList.contains('card-flight') &&
-        (scene !== 'deal' || a.effect.getTiming().duration === 375)) watch(a,active);
+    flight(this,a);
     return a;
+  };
+  // Previously compiled tracks launch via Animation.play(), bypassing
+  // Element.animate(). Never count compilation as the start of a flight.
+  if (scene==='whole') Animation.prototype.play = function(...args) {
+    const result = play.apply(this,args);
+    flight(this.effect?.target,this);
+    return result;
   };
   const run = (name,events,options)=>{
     active = name;
@@ -237,6 +310,11 @@ async function exercise(scene) {
   try {
     if (scene === 'opening') {
       await run('opening',packet,{stageLottery});
+    } else if (scene === 'whole') {
+      if (game.phase!=='round' || game.history.length!==12) throw Error('Expected 12 completed deals');
+      JokerGame.next(game);
+      await run('whole36',JokerGame.takeTimeline(game));
+      if (game.set!==4 || document.querySelectorAll('#hand button').length!==9) throw Error('Incomplete full deal');
     } else if (scene === 'deal') {
       await run('first12',packet);
       await pause(TableMotion.gameDuration(TableMotion.revealPause(game)));
@@ -268,6 +346,7 @@ async function exercise(scene) {
     return windows;
   } finally {
     Element.prototype.animate = native;
+    if (scene==='whole') Animation.prototype.play = play;
   }
 }
 
@@ -283,10 +362,25 @@ async function gesture(page,client,scene) {
     }
     if (!xs.length) throw Error('No reachable point on the card');
     const native = Element.prototype.animate;
-    const test = window.turnSample = {flights:[],collected:0,contact:0};
+    const test = window.turnSample = {flights:[],collected:0,contact:0,inputs:0,poses:[]};
     window.addEventListener('touchstart',e=>{ if(e.isTrusted) test.contact++; },{capture:true,once:true});
+    // Exclude the initial press, audio unlock and the time until release.
+    // Record only the continuous stroke delivered to this card, separately
+    // from its subsequent free flight and the bots' replies.
+    button.addEventListener('touchmove',e=>{
+      if (e.isTrusted && button.classList.contains('dragging')) test.inputs++;
+    },{passive:true});
     Element.prototype.animate = function(...args) {
       const a = native.apply(this,args);
+      // A displayed frame can still contain the previous pose. Observe the
+      // game's actual Y seeks without reading computed styles on every frame.
+      if (this===button && args[1]?.composite==='add' && args[0][0]?.transform?.startsWith('translateY(')) {
+        const time = Object.getOwnPropertyDescriptor(Animation.prototype,'currentTime');
+        Object.defineProperty(a,'currentTime',{...time,set(value) {
+          time.set.call(this,value);
+          test.poses.push(performance.now());
+        }});
+      }
       if (!this.classList.contains('card-flight')) return a;
       const {delay,duration} = a.effect.getTiming();
       const id = this.querySelector('.card')?.dataset.cardId;
@@ -302,7 +396,17 @@ async function gesture(page,client,scene) {
   const send = (type,dy=0)=>client.send('Input.dispatchTouchEvent',{type,
     touchPoints:type==='touchEnd'?[]:[{x:target.x,y:target.y+dy,id:1,radiusX:4,radiusY:4}]});
   await send('touchStart');
-  if (scene==='drag') for (let i=1;i<=12;i++) await send('touchMove',-9*i);
+  if (scene==='drag') {
+    // One second of 120 Hz input. Never block the next input sample on
+    // a browser round trip. Chromium may coalesce samples on a busy CPU.
+    const pending=[], start=performance.now();
+    for (let i=1;i<=120;i++) {
+      const delay=start+i*1000/120-performance.now();
+      if (delay>0) await new Promise(done=>setTimeout(done,delay));
+      pending.push(send('touchMove',-108*i/120));
+    }
+    await Promise.all(pending);
+  }
   await send('touchEnd');
   await page.waitForFunction(()=>turnSample.collected>=4,null,{timeout:22000,polling:150});
   const turn = await page.evaluate(()=>({...turnSample,left:state.players[0].hand.length}));
@@ -316,6 +420,11 @@ async function gesture(page,client,scene) {
   assert.equal(new Set(cards).size,4);
   assert.ok(cards.includes('0-10'));
   assert.equal(new Set(tracks.filter(t=>t.name==='opponent').map(t=>t.id)).size,3);
+  if (scene==='drag') {
+    const {poses,inputs}=turn, start=poses[0], duration=poses.at(-1)-start;
+    assert.ok(inputs>1 && duration>0,'No continuous native Y seeks for the selected card');
+    tracks.unshift({name:'finger',start,duration,inputs,poses});
+  }
   return tracks;
 }
 
@@ -397,9 +506,17 @@ async function measure(browser,scene) {
     assert.deepEqual(errors,[]);
     assert.ok(tracks.length && frames.length,'Missing animations or display trace');
     const rows = summarize(frames.sort((a,b)=>a-b),tracks);
-    const expected = {deal:{first12:12,next24:24},play:{own:2,opponent:6,pickup:8},
-      tap:{own:1,pickup:4},drag:{own:1,pickup:4},opening:{opening:11},jokers:{low:2,high:1},
-      menu:{slide:5,rise:4,curtain:3},panels:{dialog:2,pages:12},scores:{sheetIn:1,sheetOut:1,lastTrick:1}};
+    if (scene==='drag') {
+      const {inputs,poses,duration}=tracks[0];
+      const gaps=poses.slice(1).map((t,i)=>t-poses[i]).sort((a,b)=>a-b);
+      Object.assign(rows[0],{inputs,poses:poses.length,updatesHz:+(1000*gaps.length/duration).toFixed(2),
+        poseP95ms:+gaps[Math.ceil(gaps.length*.95)-1].toFixed(2),poseMaxMs:+gaps.at(-1).toFixed(2)});
+    }
+    const expected = {deal:{first12:12,next24:24,trump:4},whole:{whole36:36},play:{own:2,opponent:6,pickup:8},
+      tap:{own:1,pickup:4},drag:{finger:1,own:1,pickup:4},opening:{opening:11},jokers:{low:2,high:1},
+      menu:{slide:5,rise:4,curtain:3,editIn:1,editOut:1,deckListIn:1,deckListOut:1,
+        aboutIn:1,aboutOut:1,setupIn:1,setupOut:1},
+      panels:{dialog:2,pages:12,bid:1,jokerChoice:1},scores:{sheetIn:1,sheetOut:1,lastTrick:1}};
     for (const [name,n] of Object.entries(expected[scene])) {
       assert.equal(rows.find(row=>row.name===name)?.tracks,n,scene+' / '+name);
     }
