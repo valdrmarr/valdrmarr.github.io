@@ -839,7 +839,12 @@ const TableMotion = (() => {
         if(deadline.timeRemaining()<5)return prepareSurface();
         mountSamples();
       });
-    }else requestFrame(()=>{if(!sampled&&!reduced()&&!document.hidden)mountSamples();});
+    } else if(phase!=="lottery"){
+      // Without an idle callback the opening frame already needs the
+      // table and the actual first draw. Do not render a second, hidden
+      // set of sample cards in that same frame.
+      requestFrame(()=>{if(!sampled&&!reduced()&&!document.hidden)mountSamples();});
+    }
   }
   function mountSamples(){
     const shell=document.querySelector("#game .game-shell");
