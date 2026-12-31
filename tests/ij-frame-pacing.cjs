@@ -1,6 +1,8 @@
 // CHROMIUM=/usr/bin/chromium node tests/ij-frame-pacing.cjs --cpu=9 --size=320x568x2
 // Optional --scene=play|deal|opening|jokers|menu|panels|scores, --theme=club, IJ_WEB_ROOT.
 // --cold applies the slowdown before navigation. --trace includes presentation times.
+// --headed uses the selected display's clock. 12.5 ms is 1.5 refresh
+// periods at 120 Hz, just as 25 ms is 1.5 periods at 60 Hz.
 // Use --scene=tap or --scene=drag separately for a cold solo turn with real card effects.
 // Only count Chromium display events inside actual motion. The graphics stack,
 // display clock and user input of a physical phone still require device tests.
@@ -15,7 +17,7 @@ const {chromium} = require(process.env.IJ_PLAYWRIGHT || 'playwright');
 const {values} = parseArgs({options:{
   cpu:{type:'string',default:'9'}, size:{type:'string',default:'320x568x2'},
   theme:{type:'string',default:'club'}, scene:{type:'string',default:'all'},
-  cold:{type:'boolean'}, trace:{type:'boolean'}
+  cold:{type:'boolean'}, trace:{type:'boolean'}, headed:{type:'boolean'}
 }});
 const [width,height,deviceScaleFactor] = values.size.split('x').map(Number);
 const rate = Number(values.cpu);
@@ -341,7 +343,8 @@ function summarize(frames,tracks) {
     gaps.sort((a,b)=>a-b);
     rows.push({name,tracks:all.length,segments:periods.length,ms:Math.round(ms),frames:count,
       fps:+(1000*count/ms).toFixed(2),p95ms:+gaps[Math.ceil(gaps.length*.95)-1].toFixed(2),
-      maxMs:+gaps.at(-1).toFixed(2),over25:gaps.filter(d=>d>25).length,over50:gaps.filter(d=>d>50).length});
+      maxMs:+gaps.at(-1).toFixed(2),over12_5:gaps.filter(d=>d>12.5).length,
+      over25:gaps.filter(d=>d>25).length,over50:gaps.filter(d=>d>50).length});
   }
   return rows;
 }
@@ -400,7 +403,7 @@ async function measure(browser,scene) {
     for (const [name,n] of Object.entries(expected[scene])) {
       assert.equal(rows.find(row=>row.name===name)?.tracks,n,scene+' / '+name);
     }
-    console.log(JSON.stringify({scene,version,chromium:browser.version(),size:values.size,cpu:rate,cold,
+    console.log(JSON.stringify({scene,version,chromium:browser.version(),size:values.size,cpu:rate,cold,headed:!!values.headed,
       theme:values.theme,rows,...(values.trace ? {frames,tracks} : {})}));
   } finally { await ctx.close(); }
 }
@@ -408,7 +411,7 @@ async function measure(browser,scene) {
 (async()=>{
   const executablePath = process.env.CHROMIUM || process.env.IJ_HEADLESS ||
     [chromium.executablePath(),'/usr/bin/chromium','/usr/bin/google-chrome'].find(existsSync);
-  const browser = await chromium.launch({executablePath,headless:true,args:['--disable-background-networking',
+  const browser = await chromium.launch({executablePath,headless:!values.headed,args:['--disable-background-networking',
     '--no-pings','--disable-sync','--enable-gpu','--host-resolver-rules=MAP * ~NOTFOUND']});
   try {
     for (const scene of scenes) if (values.scene==='all' || values.scene===scene) await measure(browser,scene);
