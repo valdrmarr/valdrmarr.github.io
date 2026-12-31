@@ -1,0 +1,35 @@
+name: Iron Joker 0.7.22 · verify and attach signed Direct APK to existing draft
+on:
+  push:
+    branches: [qa/iron-joker-stage-0722]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  stage:
+    if: github.repository == 'valdrmarr/valdrmarr.github.io'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Download the independently verified release candidate
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: verified-direct-f77a76655b046c60c825a672394e32eef5e42482-1
+          github-token: ${{ github.token }}
+          run-id: '53019472289'
+          path: ${{ runner.temp }}/verified
+      - name: Verify version and hashes, then attach both files without publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/verified"
+          tag=iron-joker-v0.7.22
+          apk=Iron-Joker-0.7.22-direct.apk
+          sha=82eb0af73f7d0899c82466ac91e5734efc8cc9f6a9a3f3a118389aa2a43e8a4f
+          printf '%s  %s\n' "$sha" "$apk" | cmp - "$apk.sha256"
+          sha256sum -c "$apk.sha256"
+          api="repos/$GITHUB_REPOSITORY/releases/505721584"
+          gh api "$api" | jq -e '.draft and (.prerelease|not) and .tag_name=="iron-joker-v0.7.22" and .target_commitish=="94aff7c8473e22612abea54b69c4ff7b3856a91a" and (.assets|length==0)'
+          gh release upload -R "$GITHUB_REPOSITORY" "$tag" "$apk" "$apk.sha256"
+          gh api "$api" | jq -e --arg apk "$apk" --arg digest "sha256:$sha" '.draft and (.assets|length==2) and all(.assets[]; .state=="uploaded") and any(.assets[]; .name==$apk and .digest==$digest)'
