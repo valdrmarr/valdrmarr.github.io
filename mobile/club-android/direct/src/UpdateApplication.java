@@ -79,7 +79,14 @@ public final class UpdateApplication extends Application implements Application.
         new Thread(() -> {
             String result = null;
             try {
-                result = DirectRelease.message(fetch(), installed);
+                try {
+                    String json = fetch(DirectRelease.ENDPOINT, "application/vnd.github+json");
+                    if (json != null) result = DirectRelease.message(json, installed);
+                } catch (Exception offline) { /* Retry against the independent Pages channel. */ }
+                if (result == null) {
+                    String html = fetch(DirectPage.ENDPOINT, "text/html");
+                    if (html != null) result = DirectPage.message(html, installed);
+                }
                 if (result != null) {
                     store.edit().putString("message", result)
                         .putLong("checked", System.currentTimeMillis()).apply();
@@ -252,13 +259,13 @@ public final class UpdateApplication extends Application implements Application.
         }, "direct-notices").start();
     }
 
-    private static String fetch() throws Exception {
-        HttpURLConnection c = (HttpURLConnection) new URL(DirectRelease.ENDPOINT).openConnection();
-        c.setRequestProperty("Accept", "application/vnd.github+json");
+    private static String fetch(String url, String accept) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setRequestProperty("Accept", accept);
         c.setRequestProperty("User-Agent", "Iron-Joker-Android");
         c.setInstanceFollowRedirects(false);
-        c.setConnectTimeout(5000);
-        c.setReadTimeout(5000);
+        c.setConnectTimeout(3200);
+        c.setReadTimeout(3200);
         c.setUseCaches(false);
         try {
             if (c.getResponseCode() != 200) return null;

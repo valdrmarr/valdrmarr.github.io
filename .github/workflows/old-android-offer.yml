@@ -214,7 +214,7 @@ jobs:
           for attempt in range(50):
               try:
                   info=json.loads(subprocess.check_output(['curl','-fsS','--max-time','8','https://api.github.com/repos/valdrmarr/valdrmarr.github.io/releases/tags/android-latest']))
-                  if any(a.get('name')=='Iron-Joker.apk' and a.get('digest')=='sha256:8f15ae6d415287006873d712f21ec99ed6755706b03e3e53492a9660a9150681' and a.get('label')=='Iron Joker 0.7.21 · Android (7021)' for a in info.get('assets',[])): break
+                  if any(a.get('name')=='Iron-Joker.apk' and a.get('digest')=='sha256:d4ef6ca370e067a4d58798edb24520e38e4b95606ba04368a75c9188942ad52d' and a.get('label')=='Iron Joker 0.7.21 · Android (7021)' for a in info.get('assets',[])): break
               except Exception: pass
               time.sleep(8)
           else: raise RuntimeError('The 7021 update is not yet publicly available')

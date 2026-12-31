@@ -19,8 +19,8 @@ ENTRY = ('index.html', 'game/index.html')
 ORIGIN = 'https://iron-joker.youngcarp32.chatgpt.site'
 INVITE = 'https://valdrmarr.github.io/iron-joker/game/'
 PREVIOUS = '0bd93e020765a1cae2e61f6ae36c651191bf781e5720ec7bac8c715113673a21'
-DEX_SHA256 = '73fb0733fa7fe9aa44d622301b1b3f0d7c4ec8f0eeb2e2caa25326e47f79f47d'
-EXPECTED = '93f88d8f6ec8e2d159837a0e59c551c48106a4dd5652f1cc2a5e58c09e267872'
+DEX_SHA256 = 'e5d351d3502e2d077874262905680bec6574653509b7f825ec94852c3cc4896a'
+EXPECTED = '072eb396a484e02e04f35d7b6e543e98f045f068b4f8b04a94cfa4971c29bb95'
 DIRECT = Path(__file__).resolve().parent / 'direct'
 WWW = 'assets/www/'
 
@@ -140,7 +140,7 @@ def check_dex(data):
             and struct.unpack_from('<I', data, 8)[0] == zlib.adler32(data[12:])
             and data[12:32] == hashlib.sha1(data[32:], usedforsecurity=False).digest(),
             'Invalid classes2.dex')
-    for cls in (b'TableRefreshRate', b'UpdateApplication', b'DirectRelease'):
+    for cls in (b'TableRefreshRate', b'UpdateApplication', b'DirectRelease', b'DirectPage'):
         require(b'Lio/github/valdrmarr/ironjoker/' + cls + b';' in data,
                 'Missing Android Direct class: ' + cls.decode())
 
@@ -189,8 +189,9 @@ def replacements(old, web):
     changes[WWW + 'privacy.html'] = once(old.read(WWW + 'privacy.html'), b'0.7.20', b'0.7.21')
     dex = (DIRECT / 'classes2.dex').read_bytes()
     check_dex(dex)
-    require(digest(dex) == DEX_SHA256 and dex == old.read('classes2.dex'),
-            'Native code must match the signed 7020 classes2.dex byte for byte')
+    require(digest(dex) == DEX_SHA256 and dex != old.read('classes2.dex'),
+            'Android code must match the reviewed 7021 updater')
+    changes['classes2.dex'] = dex
     manifest = once(old.read('AndroidManifest.xml'),
                     '0.7.20'.encode('utf-16le'), '0.7.21'.encode('utf-16le'))
     changes['AndroidManifest.xml'] = once(manifest, struct.pack('<I', 7020), struct.pack('<I', 7021))
