@@ -41,6 +41,11 @@ for (const [theme, width, height, reduced] of [
     await page.goto(origin + '/iron-joker/game/index.html?club=bots&motion=' + (reduced === 'player' ? 'reduced' : 'full'));
     await page.evaluate(async () => {
       stopTableAnimations();
+      // Closing a dialog resumes the lottery timer. Test focus restoration
+      // at a real bid, where the set intro cannot take focus mid-reversal.
+      if (state.phase === 'lottery') JokerGame.next(state);
+      if (state.phase === 'reveal') JokerGame.next(state);
+      present();
       await document.fonts.ready;
       window.panelState = async () => {
         const menu = $('rules');
