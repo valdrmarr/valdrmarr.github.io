@@ -132,7 +132,7 @@
 }
 #dock-actions button.slam-action:active { transform: translateY(1px); filter: brightness(.91); }
 #actions .slam-both { font-weight: 700; padding-inline: 12px; }
-.status-dock:has(.slam-action)>div:first-of-type { min-width: 0; overflow-wrap: anywhere; }
+.status-dock:has(.slam-action)>div[aria-live] { min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 380px) {
   .status-dock:has(.slam-action) { gap: 6px; padding-inline: 8px; }
   #dock-actions:has(.slam-action) { max-width: 98px; }

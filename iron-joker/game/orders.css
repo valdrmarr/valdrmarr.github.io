@@ -199,7 +199,7 @@ html[data-motion="full"] .bid-script { animation: ink-bid .46s ease-out both; }
   #decision[data-panel] { top: calc(62% - .8 * var(--hand-card) - 7px); --step: clamp(35px, calc(6.6 * var(--u)), 54px); }
   #decision[data-panel="bid"] { width: min(390px, 92%); }
   #decision[data-panel="joker"] { width: min(428px, 96%); }
-  #hand .card.selected, #hand button.available:active { translate: 0 -9px; }
+  #hand .card.selected, #hand button.available:is(:active,.committed) { translate: 0 -9px; }
   .seat[data-seat="2"] .back-fan { margin-left: 2px; top: 50%; }
   #decision[data-panel="bid"] #decision-hint { font-size: clamp(.71rem, 3.34vw, .9rem); }
 }
@@ -212,7 +212,7 @@ html[data-motion="full"] .bid-script { animation: ink-bid .46s ease-out both; }
   #decision #actions .undo { font-size: .71rem; }
 }
 @media (max-height: 600px) and (orientation: landscape) {
-  #hand .card.selected, #hand button.available:active { translate: 0 -7px; }
+  #hand .card.selected, #hand button.available:is(:active,.committed) { translate: 0 -7px; }
   #decision[data-panel] {
     top: calc(var(--room) * .5 + 25px);
     width: min(396px, 67%);

@@ -67,7 +67,9 @@ async function open(t,reduced=false){
       if(e.animationName!=='ij-dive')return;
       const game=e.target;
       window.entrances.push({
-        screen:document.body.dataset.screen, duration:getComputedStyle(game).animationDuration,
+        screen:document.body.dataset.screen,
+        duration:getComputedStyle(game,e.pseudoElement || null).animationDuration,
+        layer:e.pseudoElement || 'table',
         players:game.getAnimations({subtree:true}).filter(a=>a.animationName==='ij-dive-seat').length,
         tableTransform:getComputedStyle(game).transform,
         deckTransform:getComputedStyle(game.querySelector('.felt-body')).transform
@@ -76,10 +78,10 @@ async function open(t,reduced=false){
   },direct?'':'ij-club-070:guest:');
   return page;
 }
-async function oneEntrance(page){
+async function oneEntrance(page,layer='::after'){
   await page.waitForFunction(()=>window.entrances.length>0&&!document.documentElement.hasAttribute('data-dive'));
   assert.deepEqual(await page.evaluate(()=>window.entrances),[{
-    screen:'game',duration:'0.56s',players:4,tableTransform:'none',deckTransform:'none'
+    screen:'game',duration:'0.56s',layer,players:4,tableTransform:'none',deckTransform:'none'
   }]);
 }
 async function noEntrance(page){
@@ -100,8 +102,9 @@ test('bot start dives once, resume and restart confirmation wait for an accepted
   await page.goto(url+'game/?club=bots');
   await page.locator('#restart-dialog[open]').waitFor();
   await noEntrance(page);
+  await page.setViewportSize({width:320,height:568});
   await page.locator('#confirm').click();
-  await oneEntrance(page);
+  await oneEntrance(page,'table');
 });
 test('host sends immediately, rejected start stays in the room, a retry enters only once',async t=>{
   const page=await open(t);

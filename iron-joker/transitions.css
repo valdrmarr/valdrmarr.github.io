@@ -61,3 +61,24 @@ html:root{background-color:var(--ij-curtain)}
 @media(prefers-reduced-motion:reduce){
  ::view-transition-group(*),::view-transition-new(*),::view-transition-old(*){animation-duration:0s!important}
 }
+/* Edge-to-edge tables beyond the compact layout breakpoint benefit
+   from compositing the static surround over the felt.
+   This gives the same fade without repeatedly flattening all four seats,
+   the rim, the dealer and the cards into an intermediate texture. */
+@media (prefers-reduced-motion:no-preference) and (orientation:portrait) and (min-height:761px) and (max-width:760px),
+       (prefers-reduced-motion:no-preference) and (orientation:landscape) and (min-width:761px) and (min-aspect-ratio:6/5) and (max-height:900px) and (max-width:1360px) {
+  @keyframes ij-dive { from { opacity:.36 } to { opacity:0 } }
+  :root[data-dive]:not([data-motion=reduced]) body[data-screen=game] #game {
+    animation:none;
+    isolation:isolate;
+  }
+  :root[data-dive]:not([data-motion=reduced]) body[data-screen=game] #game::after {
+    content:"";
+    position:absolute;
+    inset:0;
+    z-index:2147483647;
+    pointer-events:none;
+    background:var(--surround);
+    animation:ij-dive var(--ij-dive);
+  }
+}

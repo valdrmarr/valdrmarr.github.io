@@ -117,7 +117,7 @@ body[data-screen="game"] dialog .close { min-width: 44px; min-height: 44px; }
   #rules .mixer-level output { text-align: right; }
   #rules .mixer-level + .mixer-level, #rules .orientation-setting, #rules [data-mute-toggle] { margin-block: 0; }
   #rules .orientation-setting { gap: 5px; }
-  #rules .orientation-setting:has(.orientation-note:not([hidden])) > span { display: none; }
+  #rules .orientation-setting:has(.orientation-note:not([hidden])) > .orientation-title { display: none; }
   #rules [data-menu-page] .tableMusic {
     display: grid; align-items: center;
     grid-template-columns: 154px minmax(0,1fr); gap: 8px; margin-block: 0;
@@ -152,7 +152,11 @@ body[data-screen="game"] dialog .close { min-width: 44px; min-height: 44px; }
 #rules [data-menu-page="display"], #rules [data-menu-page="sound"] {
   display: grid; align-content: space-evenly;
 }
-#rules [data-menu-page="sound"]:has(.musicStatus:not([hidden])) > * { margin-block: 0; }
+/* A universal descendant after :has() also invalidates unrelated
+   table subtrees in Blink whenever a dealt card or a caption changes.
+   Keep zero specificity for the direct children of the sound panel. */
+#rules [data-menu-page="sound"]:has(.musicStatus:not([hidden])) >
+  :where(.mixer-level, .tableMusic, .musicStatus, [data-mute-toggle]) { margin-block: 0; }
 #rules .musicStatus { font-size: .79rem; line-height: 1.35; }
 #rules [data-menu-page] :focus-visible { outline-offset: -3px; }
 #rules .rule-copy summary {
