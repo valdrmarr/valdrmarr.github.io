@@ -179,6 +179,36 @@ for (const [width,height,theme,reduced] of [[320,568,'club',false], [390,844,'cl
   });
 }
 
+test('the covered screen drops out only after the dissolve and returns on reversal', async t => {
+  const page = await openMenu(t, 320, 568, 'club', false);
+  await page.evaluate(async () => {
+    const texture = new Image();
+    texture.src = '/iron-joker/themes/velvet/club.webp';
+    await texture.decode();
+  });
+  await page.locator(main('play')).tap();
+  const sample = await page.evaluate(() => {
+    const game = document.querySelector('#game');
+    const a = game.querySelector('.outgoing'), b = game.querySelector('#app');
+    const tracks = game.getAnimations({subtree:true}).filter(anim => anim.effect.getTiming().duration === 1360);
+    const pose = progress => {
+      for (const anim of tracks) anim.currentTime = progress * 1360;
+      return [a,b].map(el => Number(getComputedStyle(el).opacity));
+    };
+    const mid = pose(.475), covered = pose(.7);
+    game.querySelector('#clubNav [data-a="go:home"]').dispatchEvent(
+      new MouseEvent('click',{detail:1,bubbles:true,cancelable:true}));
+    const direction = a.getAnimations()[0].playbackRate;
+    return {mid,covered,direction,back:pose(.475)};
+  });
+  assert.equal(sample.mid[0], 1);
+  assert.ok(sample.mid[1] > 0 && sample.mid[1] < 1);
+  assert.deepEqual(sample.covered, [0,1]);
+  assert.equal(sample.direction, -1);
+  assert.deepEqual(sample.back, sample.mid);
+  await settled(page, 'home');
+});
+
 test('throttled JS · play on the document timeline, reverse and release the menu', {timeout:20000}, async t => {
   const page = await openMenu(t, 390, 844, 'club', false);
   await page.waitForFunction(() => document.querySelector('.ij-velvet'));

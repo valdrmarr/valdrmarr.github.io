@@ -12,6 +12,8 @@ body[data-screen="game"] #rules-open svg { width: 24px; height: 24px; }
   inset: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
   margin: auto;
   overflow: hidden;
+  overflow: clip;
+  contain: layout style;
   grid-template: auto minmax(0,1fr) / minmax(0,1fr);
   height: min(406px, calc(var(--usable-height) - 24px));
   max-height: calc(var(--usable-height) - 24px);
@@ -131,6 +133,7 @@ body[data-screen="game"] dialog .close { min-width: 44px; min-height: 44px; }
 #rules [data-menu-page] {
   grid-area: 2 / 1;
   position: relative; min-width: 0; min-height: 0;
+  contain: layout paint style;
   overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
   scrollbar-width: thin;
   opacity: 1; visibility: visible;
@@ -138,7 +141,10 @@ body[data-screen="game"] dialog .close { min-width: 44px; min-height: 44px; }
 }
 #rules [data-menu-page][inert] {
   opacity: 0; pointer-events: none; visibility: hidden;
-  transition-duration: 125ms;
+  /* Inert takes effect immediately. Hide the outgoing page once, at the
+     end of its slide, without animating inherited visibility every frame. */
+  transition-duration: 125ms, 125ms, 0s;
+  transition-delay: 0s, 0s, 125ms;
 }
 #rules [data-menu-page="main"] { display: flex; flex-direction: column; }
 #rules .menu-links { flex: 1; }
@@ -177,6 +183,13 @@ body[data-screen="game"] dialog .close { min-width: 44px; min-height: 44px; }
     overlay var(--menu-time) allow-discrete, display var(--menu-time) allow-discrete;
 }
 #rules:not([open]), #rules:not([open])::backdrop { pointer-events: none; }
+/* The top layer must survive to the very end of the fade. Only transform
+   and opacity need samples between the two endpoints. */
+html[data-motion="full"] #rules:not([open]),
+html[data-motion="full"] #rules:not([open])::backdrop {
+  transition-duration: var(--menu-time), var(--menu-time), 0s, 0s;
+  transition-delay: 0s, 0s, var(--menu-time), var(--menu-time);
+}
 #rules[open], #rules[open]::backdrop { --menu-time: 250ms; opacity: 1; }
 html[data-motion] #rules[open] { animation: none; }
 @media (prefers-reduced-motion: no-preference) {
@@ -194,8 +207,8 @@ html[data-motion] #rules[open] { animation: none; }
 }
 html[data-motion="reduced"] #rules, html[data-motion="reduced"] #rules::backdrop { transition-duration: 140ms !important; }
 html[data-motion="reduced"] #rules [data-menu-page] { transition: opacity 140ms ease, visibility 0s !important; }
-html[data-motion="reduced"] #rules:not([open]), html[data-motion="reduced"] #rules:not([open])::backdrop,
-html[data-motion="reduced"] #rules [data-menu-page][inert] { transition-duration: 100ms !important; }
+html[data-motion="reduced"] #rules:not([open]), html[data-motion="reduced"] #rules:not([open])::backdrop { transition-duration: 100ms !important; }
+html[data-motion="reduced"] #rules [data-menu-page][inert] { transition: opacity 100ms ease, visibility 0s 100ms !important; }
 @starting-style {
   #rules[open], #rules[open]::backdrop { opacity: 0; }
   #rules[open] { transform: var(--menu-pose, none); }

@@ -37,6 +37,30 @@ async function menu(t,theme,width,height,reducedMotion='no-preference'){
 const act=(page,action)=>page.locator('#app [data-a="'+action+'"], #overlay:not([inert]) [data-a="'+action+'"]').click();
 const finished=p=>p.locator('.outgoing').waitFor({state:'detached'});
 const current=p=>p.locator('#clubNav [aria-current]').getAttribute('data-a');
+test('rail colours blend on layers with one accessible name per button', async t=>{
+  const p=await menu(t,'club',320,568);
+  const rail=p.locator('#clubNav');
+  for(const name of ['Главная','Рейтинг','Друзья','Профиль']){
+    assert.equal(await rail.getByRole('button',{name,exact:true}).count(),1);
+  }
+  const result=await rail.evaluate(nav=>{
+    const button=nav.querySelector('[data-a="go:rank"]');
+    button.dispatchEvent(new MouseEvent('click',{bubbles:true,detail:1}));
+    const props=nav.getAnimations({subtree:true}).filter(a=>a instanceof CSSTransition);
+    return {
+      tints:props.filter(a=>a.transitionProperty==='opacity').map(a=>a.effect.getTiming().duration),
+      paints:props.filter(a=>a.transitionProperty==='color').length,
+      aligned:[...nav.querySelectorAll('button')].every(b=>{
+        const [plain,selected]=b.querySelectorAll('svg');
+        const a=plain.getBoundingClientRect(),s=selected.getBoundingClientRect();
+        return a.width>0 && a.width===s.width && a.x===s.x && a.y===s.y;
+      })
+    };
+  });
+  assert.deepEqual(result,{tints:[190,190,190,190],paints:0,aligned:true});
+  await finished(p);
+  assert.equal(await current(p),'go:rank');
+});
 const snapshots=async(p)=>p.evaluate(()=>{
   function go(id){
     document.querySelector('#clubNav [data-a="go:'+id+'"]').dispatchEvent(new MouseEvent('click',{bubbles:true,detail:1}));

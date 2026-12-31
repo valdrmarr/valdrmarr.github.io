@@ -31,7 +31,8 @@
   transform: var(--sheet-pose, none);
 }
 #sheet[open] { display: flex; transform: none; animation: none; }
-#sheet::backdrop { background: #070e0bd1; }
+#sheet::backdrop { background: #070e0bd1; will-change: opacity; }
+#sheet, #last-dialog { will-change: transform, opacity; }
 #sheet::before, #sheet::after { content: ""; position: absolute; pointer-events: none; }
 #sheet::before {
   z-index: 5;
@@ -367,6 +368,12 @@
     overlay var(--sheet-time) allow-discrete, display var(--sheet-time) allow-discrete;
 }
 #sheet:not([open]), #sheet:not([open])::backdrop { pointer-events: none; }
+/* Release the top layer once at the end of the paper's exit. */
+html[data-motion="full"] #sheet:not([open]),
+html[data-motion="full"] #sheet:not([open])::backdrop {
+  transition-duration: var(--sheet-time), var(--sheet-time), 0s, 0s;
+  transition-delay: 0s, 0s, var(--sheet-time), var(--sheet-time);
+}
 #sheet[open], #sheet[open]::backdrop {
   --sheet-time: 260ms;
   --sheet-ease: cubic-bezier(.32,.72,0,1);

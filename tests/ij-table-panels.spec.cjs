@@ -112,5 +112,31 @@ for (const [theme, width, height, reduced] of [
     check(closed.props, !reduced);
     assert.equal(closed.active, 'rules-open');
     assert.equal(closed.hidden, true);
+    if (!reduced) {
+      for (const id of ['rules','sheet']) {
+        const reversal=await page.evaluate(async id=>{
+          const dialog=$(id), opener=$(id+'-open');
+          const done=()=>Promise.all(dialog.getAnimations().map(a=>a.finished.catch(()=>{})));
+          opener.focus();
+          opener.click();
+          await done();
+          dialog.close();
+          const exit=dialog.getAnimations();
+          const duration=exit.find(a=>a.transitionProperty==='transform').effect.getTiming().duration;
+          for (const a of exit) a.currentTime=duration/2;
+          const rendered=getComputedStyle(dialog);
+          const mid=Number(rendered.opacity);
+          const visible=rendered.display!=='none' && mid>0 && mid<1;
+          const focused=document.activeElement===opener;
+          opener.click();
+          await done();
+          const reopened=dialog.open && getComputedStyle(dialog).opacity==='1';
+          dialog.close();
+          await done();
+          return {visible,focused,reopened,closed:getComputedStyle(dialog).display==='none'};
+        },id);
+        assert.deepEqual(reversal,{visible:true,focused:true,reopened:true,closed:true},id);
+      }
+    }
   });
 }

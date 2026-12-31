@@ -201,7 +201,15 @@ const mark=()=>'<span class="mark" role="img" aria-label="Горная пика"
 const navs=[['home','Главная'],['rank','Рейтинг'],['friends','Друзья'],['profile','Профиль']];
 const rootTab=id=>navs.findIndex(([tab])=>tab===id);
 const rail=$('clubNav');
-rail.innerHTML='<i aria-hidden="true"></i>'+navs.map(([id,n])=>btn('go:'+id,ico(id==='rank'?'cup':id)+'<span>'+n+'</span>','railButton')).join('');
+rail.innerHTML='<i aria-hidden="true"></i>'+navs.map(([id,n])=>{
+ const icon=ico(id==='rank'?'cup':id);
+ // Keep a single accessible label, button and hit target. The highlight
+ // uses the same vector path and is only painted during a crossfade or on
+ // the current tab. No clones or layout reads are needed on a second tap.
+ const normal='<span class="railInk">'+icon+'<span>'+n+'</span></span>';
+ const active='<span class="railInk" aria-hidden="true" data-label="'+n+'">'+icon+'</span>';
+ return btn('go:'+id,normal+active,'railButton')
+}).join('');
 const line=rail.firstElementChild,glide='cubic-bezier(.2,.8,.2,1)';
 const drawer='cubic-bezier(.32,.72,0,1)', easeOut='cubic-bezier(.23,1,.32,1)';
 let keyboard=false,railMotion;
@@ -726,6 +734,9 @@ function sequence(a,b,dir,id){
   // The screens stay still behind the drapes. The only change between them
   // is a short dissolve entirely hidden by the overlap of the leading hems.
   alpha(b,.001,1,'linear',.463,.487);
+  // Once the incoming screen is opaque the entire old scene is occluded.
+  // Drop its layer at that exact instant, on the same reversible clock.
+  alpha(a,1,0,'steps(1,end)',0,.487);
   alpha(child(a,'.ij-shade'),0,.46,'ease',0,.45);
   alpha(child(b,'.ij-shade'),.37,0,'ease',.485,.945);
  }
