@@ -10,10 +10,10 @@ if [[ ! -x "$tools/apksigner" || ! -x "$tools/zipalign" || ! -x "$tools/aapt" ]]
 fi
 cd "$root/mobile/club-android"
 dir="$PWD"
-base_version='0.7.19'
-base_sha='f93f4bf50897e6d54991a4d88450ec575c66a1f11528d6cead3e3d08f98b76a7'
-version='0.7.20'
-code=7020
+base_version='0.7.20'
+base_sha='0bd93e020765a1cae2e61f6ae36c651191bf781e5720ec7bac8c715113673a21'
+version='0.7.21'
+code=7021
 v="${version//./}"
 receipt="$dir/direct-$v.txt"
 candidate_sha="$(sed -n '1p' "$receipt")"
@@ -28,7 +28,8 @@ for page in index.html game/index.html; do
   grep -Fq "name=\"application-version\" content=\"$version\"" "$root/iron-joker/$page"
 done
 bash "$dir/direct/compile.sh"
-python3 -I "$dir/build_$v.py" base.apk "$root/iron-joker" candidate.apk
+echo '73fb0733fa7fe9aa44d622301b1b3f0d7c4ec8f0eeb2e2caa25326e47f79f47d  '"$dir/direct/classes2.dex" | sha256sum -c -
+python3 -I -B -X utf8 "$dir/build_$v.py" base.apk "$root/iron-joker" candidate.apk
 echo "$candidate_sha  candidate.apk" | sha256sum -c -
 "$tools/zipalign" -c -P 16 4 candidate.apk
 curl --proto '=https' --proto-redir '=https' -fsSL --retry 4 --max-time 90   'https://dl.google.com/dl/android/maven2/com/android/tools/build/apksig/8.11.1/apksig-8.11.1.jar' -o apksig.jar

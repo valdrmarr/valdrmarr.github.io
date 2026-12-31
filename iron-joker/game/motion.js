@@ -818,28 +818,38 @@ const TableMotion = (() => {
     const shell=document.querySelector("#game .game-shell");
     const felt=shell?.querySelector(".felt-body");
     if(!felt || !window.matchMedia?.("(orientation: portrait) and (max-width:760px), (orientation:landscape) and (min-aspect-ratio:6/5) and (max-height:900px)")?.matches)return;
+    // A blur cached at a fixed example width still makes the GPU raster
+    // the entire shadow stack on the first landing. Use the real fan size.
+    // Its CSS block size is 1.6 card widths, including safe-area layouts.
+    // Read before adding anything. The viewport rectangle can be rotated.
+    const lane=document.getElementById("player-hand");
+    const measured=lane?parseFloat(getComputedStyle(lane).height)/1.6:0;
+    const width=measured>0&&Number.isFinite(measured)?measured:55;
     sampled=true;
     const tile=document.createElement("div");
     tile.className="ij-card-materials";
     tile.setAttribute("aria-hidden","true");
     tile.inert=true;
-    tile.style.cssText="position:absolute;grid-area:1/1;inset:0;margin:auto;width:min(132px,90%);height:min(136px,90%);contain:strict;overflow:hidden;z-index:-1;pointer-events:none";
-    const example=window.TableCards.create({id:"0-6",suit:-1,rank:15},{deck:"default"});
-    const sample=flightBody(example,"deal","x");
-    const {object,shadow,planes}=sample;
-    object.className="ij-sample-flight";
-    object.style.cssText="position:absolute;left:35px;top:20px;width:62px;height:91px;contain:size layout style;will-change:transform;transform:rotate(8deg)";
-    shadow.style.cssText="opacity:.2;transform:translate(3px,8px) scale(.98,.78)";
+    tile.style.cssText="position:absolute;grid-area:1/1;inset:0;margin:auto;width:min(260px,90%);height:min(90%,"+
+      Math.max(160,Math.ceil(width*1.46+38))+"px);contain:strict;overflow:hidden;z-index:-1;pointer-events:none";
     const fan=document.createElement("div");
     fan.className="ij-warm-hand";
-    fan.style.cssText="position:absolute;inset:0;--hand-card:55px";
-    for(const [i,suit,rank] of [[0,1,8],[1,3,14],[2,2,13],[3,-1,15]]){
+    fan.style.cssText="position:absolute;inset:0;--hand-card:"+width+"px";
+    for(const [i,suit,rank] of [[1,3,14],[2,2,13]]){
       const face=window.TableCards.create({id:suit<0?"2-6":suit+"-"+rank,suit,rank},{deck:"default",interactive:true});
-      face.style.cssText="position:absolute;top:48px;width:55px;left:"+(i*34-26)+"px;transform-origin:50% 95%;transform:translateY(3.84px);rotate:"+((i-2)*.9)+"deg";
+      face.style.cssText="position:absolute;top:17px;width:var(--hand-card);left:"+(i*34-26)+"px;transform-origin:50% 95%;transform:translateY(3.84px);rotate:"+((i-2)*.9)+"deg";
       fan.append(face);
     }
-    tile.append(fan,object);
-    let effect,timer,removed=false;
+    // A slow first composite can miss the face-up part of a short flip.
+    // Give the court atlas and foil a persistent face-up sample as well.
+    const silver=window.TableCards.create({id:"2-6",suit:-1,rank:15},{deck:"default",interactive:true});
+    const still=flightBody(silver,"deal","x");
+    still.object.className="ij-sample-flight";
+    still.object.style.cssText="position:absolute;left:157px;top:17px;width:"+Math.round(width)+
+      "px;height:"+Math.round(width*1.46)+"px;contain:size layout style;will-change:transform;transform:rotate(8deg)";
+    still.planes.style.transform="perspective(520px) rotateX(330deg)";
+    tile.append(still.object,fan);
+    let timer,removed=false;
     const clear=()=>{
       if(removed)return;
       removed=true;
@@ -848,7 +858,6 @@ const TableMotion = (() => {
       document.removeEventListener("visibilitychange",clear);
       window.removeEventListener("tablemotionchange",clear);
       tile.remove();
-      effect?.cancel();
     };
     try{
       shell.insertBefore(tile,felt);
@@ -856,9 +865,6 @@ const TableMotion = (() => {
       document.addEventListener("visibilitychange",clear,{once:true});
       window.addEventListener("tablemotionchange",clear,{once:true});
       timer=setTimeout(clear,850);
-      effect=planes.animate([{transform:"perspective(520px) rotateX(170deg)"},
-        {transform:"perspective(520px) rotateX(360deg)"}],{duration:170,fill:"both"});
-      effect.finished.then(clear,clear);
     }catch{clear();}
   }
 
