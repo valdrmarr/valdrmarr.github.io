@@ -362,7 +362,7 @@ async function gesture(page,client,scene) {
     }
     if (!xs.length) throw Error('No reachable point on the card');
     const native = Element.prototype.animate;
-    const test = window.turnSample = {flights:[],collected:0,contact:0,inputs:0,poses:[]};
+    const test = window.turnSample = {flights:[],collected:0,contact:0,inputs:0,poses:[],offsets:[]};
     window.addEventListener('touchstart',e=>{ if(e.isTrusted) test.contact++; },{capture:true,once:true});
     // Exclude the initial press, audio unlock and the time until release.
     // Record only the continuous stroke delivered to this card, separately
@@ -376,9 +376,16 @@ async function gesture(page,client,scene) {
       // game's actual Y seeks without reading computed styles on every frame.
       if (this===button && args[1]?.composite==='add' && args[0][0]?.transform?.startsWith('translateY(')) {
         const time = Object.getOwnPropertyDescriptor(Animation.prototype,'currentTime');
+        // Older versions seek to the neutral midpoint when attaching the
+        // track, then seek to the first real offset in the same task. Neither
+        // that setup write nor a repeated position is a change in the grip.
+        const neutral = args[1].duration/2;
         Object.defineProperty(a,'currentTime',{...time,set(value) {
           time.set.call(this,value);
+          const offset = value-neutral;
+          if (offset===(test.offsets.at(-1)??0)) return;
           test.poses.push(performance.now());
+          test.offsets.push(offset);
         }});
       }
       if (!this.classList.contains('card-flight')) return a;
@@ -421,9 +428,12 @@ async function gesture(page,client,scene) {
   assert.ok(cards.includes('0-10'));
   assert.equal(new Set(tracks.filter(t=>t.name==='opponent').map(t=>t.id)).size,3);
   if (scene==='drag') {
-    const {poses,inputs}=turn, start=poses[0], duration=poses.at(-1)-start;
+    const {poses,inputs,offsets}=turn, start=poses[0], duration=poses.at(-1)-start;
     assert.ok(inputs>1 && duration>0,'No continuous native Y seeks for the selected card');
-    tracks.unshift({name:'finger',start,duration,inputs,poses});
+    assert.equal(poses.length,offsets.length);
+    assert.ok(offsets.every((y,i)=>Number.isFinite(y) && y!==(i?offsets[i-1]:0)),
+      'Position trace includes a stationary seek');
+    tracks.unshift({name:'finger',start,duration,inputs,poses,offsets});
   }
   return tracks;
 }
