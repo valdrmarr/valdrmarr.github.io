@@ -1,9 +1,9 @@
 <div align="center">
   <img src="https://valdrmarr.github.io/iron-joker/download/icon-512.png" alt="Горная пика" width="100">
   <h1>Ирон Джокер</h1>
-  <p><strong>Горный клуб · Версия 0.7.21</strong></p>
+  <p><strong>Горный клуб · Версия 0.7.22</strong></p>
   <p>Карточная игра на четверых. Сыграй с друзьями по ссылке или проведи партию с ботами без интернета.</p>
-  <p><a href="https://github.com/valdrmarr/valdrmarr.github.io/releases/download/iron-joker-v0.7.21/Iron-Joker-0.7.21-direct.apk"><strong>Скачать APK · 49,8 МБ</strong></a>　·　<a href="https://valdrmarr.github.io/iron-joker/?v=0.7.21"><strong>Играть в браузере</strong></a>　·　<a href="https://valdrmarr.github.io/iron-joker/download/">Страница игры</a></p>
+  <p><a href="https://github.com/valdrmarr/valdrmarr.github.io/releases/download/iron-joker-v0.7.22/Iron-Joker-0.7.22-direct.apk"><strong>Скачать APK · 49,8 МБ</strong></a>　·　<a href="https://valdrmarr.github.io/iron-joker/?v=0.7.22"><strong>Играть в браузере</strong></a>　·　<a href="https://valdrmarr.github.io/iron-joker/download/">Страница игры</a></p>
 </div>
 
 <p align="center">
@@ -12,11 +12,11 @@
   <img src="https://valdrmarr.github.io/iron-joker/download/screenshots/073/flight-table.png" alt="Партия за игровым столом" width="29%">
 </p>
 
-## Кандидат 0.7.22
+## Что изменилось в 0.7.22
 
 - Во время переворота обе стороны карты готовятся заранее. Рисунок, тени и длительность движения сохранены.
 - На маленьком экране короткое касание срабатывает даже при задержке запуска звука. Удержание карты 220 мс по-прежнему открывает просмотр.
-- При возврате за стол игра заранее проверяет поддержку анимации первого хода перетаскиванием.
+- При касании карта остаётся приподнятой до начала хода. При перетаскивании игра сглаживает движение, если касания приходят редко.
 - Переходы между разделами и складки занавеса движутся по общей шкале времени браузера. При быстром возврате движение продолжается из текущего положения.
 
 ## Что изменилось в 0.7.21
@@ -96,12 +96,12 @@
 
 ## Установка на Android
 
-Скачай [подписанный APK](https://github.com/valdrmarr/valdrmarr.github.io/releases/download/iron-joker-v0.7.21/Iron-Joker-0.7.21-direct.apk) на телефон с Android 7 или новее. Открой файл и подтверди установку. Если система запросит разрешение на установку из браузера, его можно отключить после установки. Для прямых сборок от 0.7.0 до 0.7.20 выбери **«Обновить»**. Удалять игру не нужно. Старая бета и ярлык из браузера могут остаться отдельными иконками.
+Скачай [подписанный APK](https://github.com/valdrmarr/valdrmarr.github.io/releases/download/iron-joker-v0.7.22/Iron-Joker-0.7.22-direct.apk) на телефон с Android 7 или новее. Открой файл и подтверди установку. Если система запросит разрешение на установку из браузера, его можно отключить после установки. Для прямых сборок от 0.7.0 до 0.7.21 выбери **«Обновить»**. Удалять игру не нужно. Старая бета и ярлык из браузера могут остаться отдельными иконками.
 
-Это сборка для прямой установки с тестовой подписью. [Открыть релиз](https://github.com/valdrmarr/valdrmarr.github.io/releases/tag/iron-joker-v0.7.21) · [Скачать контрольную сумму](https://github.com/valdrmarr/valdrmarr.github.io/releases/download/iron-joker-v0.7.21/Iron-Joker-0.7.21-direct.apk.sha256)
+Это сборка для прямой установки с тестовой подписью. [Открыть релиз](https://github.com/valdrmarr/valdrmarr.github.io/releases/tag/iron-joker-v0.7.22) · [Скачать контрольную сумму](https://github.com/valdrmarr/valdrmarr.github.io/releases/download/iron-joker-v0.7.22/Iron-Joker-0.7.22-direct.apk.sha256)
 
 **SHA-256**
 
-`d4ef6ca370e067a4d58798edb24520e38e4b95606ba04368a75c9188942ad52d`
+`82eb0af73f7d0899c82466ac91e5734efc8cc9f6a9a3f3a118389aa2a43e8a4f`
 
 [Помощь](https://valdrmarr.github.io/iron-joker/support.html) · [Конфиденциальность](https://valdrmarr.github.io/iron-joker/club-privacy.html)

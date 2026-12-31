@@ -20,7 +20,7 @@ ORIGIN = 'https://iron-joker.youngcarp32.chatgpt.site'
 INVITE = 'https://valdrmarr.github.io/iron-joker/game/'
 PREVIOUS = 'd4ef6ca370e067a4d58798edb24520e38e4b95606ba04368a75c9188942ad52d'
 DEX_SHA256 = 'e5d351d3502e2d077874262905680bec6574653509b7f825ec94852c3cc4896a'
-EXPECTED = 'UNPINNED'
+EXPECTED = 'dfa5e5044f56747ea03dbdb21be19a8a8036a3043eafe8c6990325523daec09f'
 DIRECT = Path(__file__).resolve().parent / 'direct'
 WWW = 'assets/www/'
 
