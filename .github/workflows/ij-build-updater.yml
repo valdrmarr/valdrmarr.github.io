@@ -1,7 +1,7 @@
 name: Compile Android manual update channel
 on:
   push:
-    branches: [qa/ij-build-updater-7017]
+    branches: [qa/ij-build-updater-7021]
 permissions:
   contents: read
 jobs:
@@ -25,6 +25,6 @@ jobs:
           cmp mobile/club-android/direct/classes2.dex "$RUNNER_TEMP/classes2.dex"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: updater-dex-7017
+          name: updater-dex-7021
           path: ${{ runner.temp }}/classes2.dex
           retention-days: 1
