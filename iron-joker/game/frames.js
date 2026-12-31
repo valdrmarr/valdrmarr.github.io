@@ -37,9 +37,14 @@ window.TableFrames = (() => {
       }
     }
   }
+  // Recognise high refresh only from frames requested by the table itself.
+  // Skipped callbacks can only keep the default scroll behaviour longer.
+  let last = null, fast = false;
   function deliver(time) {
     handle = null;
     if (document.hidden || !pageActive) return;
+    if (last !== null && time > last && time - last < 12.5) fast = true;
+    last = time;
     draining = true;
     const first = reads, second = paints;
     reads = previousReads; paints = previousPaints;
@@ -56,6 +61,8 @@ window.TableFrames = (() => {
   }
   function sync() {
     if (pageActive && !document.hidden) { arm(); return; }
+    last = null;
+    fast = false;
     if (handle !== null) window.cancelAnimationFrame(handle);
     handle = null;
   }
@@ -63,6 +70,7 @@ window.TableFrames = (() => {
   window.addEventListener("pagehide",()=>{pageActive=false;sync();});
   window.addEventListener("pageshow",()=>{pageActive=true;sync();});
   return Object.freeze({
+    get highRefresh() { return fast; },
     request:fn=>enqueue(paints,fn),
     measure:fn=>enqueue(reads,fn),
     cancel(id){pending.delete(id);dropIfEmpty();}

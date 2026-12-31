@@ -126,3 +126,32 @@ test('an interrupted deal ends at cancellation and never counts a future draw',(
   assert.deepEqual(report['Раздача'],[29,30,30,1]);
   assert.deepEqual(report['Жребий'],['—','—','—','—']);
 });
+
+test('the table recognises a high refresh display without requesting extra callbacks',()=>{
+  const events={},window={addEventListener:(name,fn)=>{events[name]=fn}};
+  const document={hidden:false,addEventListener:window.addEventListener};
+  const pending=[];
+  window.requestAnimationFrame=fn=>pending.push(fn);
+  runInNewContext(readFileSync(new URL('../iron-joker/game/frames.js',import.meta.url),'utf8'),{window,document});
+  const frames=window.TableFrames;
+  function sample(at){
+    frames.request(()=>{});
+    assert.equal(pending.length,1);
+    pending.shift()(at);
+    assert.equal(pending.length,0);
+    return frames.highRefresh;
+  }
+  assert.equal(sample(100),false);
+  assert.equal(sample(116.66),false);
+  assert.equal(sample(125),true);
+  assert.equal(sample(700),true);
+  document.hidden=true;
+  events.visibilitychange();
+  document.hidden=false;
+  events.visibilitychange();
+  assert.equal(sample(708),false);
+  assert.equal(sample(716.33),true);
+  events.pagehide();
+  events.pageshow();
+  assert.equal(sample(724.66),false);
+});

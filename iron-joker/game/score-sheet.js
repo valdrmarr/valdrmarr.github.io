@@ -441,11 +441,27 @@ const GameScoreSheet = (() => {
     if (view.history.length || view.phase === "end") ranks(table, view, columns);
     lastEntries.set(table, entries);
   }
+  // On a fast touch display the scroll layer can be folded into the
+  // paper while it leaves the top layer. Never suppress a swipe during
+  // the entrance, including a reopen before the exit has finished.
+  function onSheetToggle(event) {
+    const scroller = document.getElementById("sheet-scroll");
+    if (event.newState === "open") {
+      scroller.style.removeProperty("overflow");
+    } else if (window.TableFrames.highRefresh && document.documentElement.dataset.motion === "full" &&
+        window.matchMedia("(pointer:coarse) and (hover:none) and (prefers-reduced-motion:no-preference)").matches &&
+        scroller.offsetWidth === scroller.clientWidth && scroller.offsetHeight === scroller.clientHeight) {
+      scroller.style.overflow = "hidden";
+    }
+  }
   function scrollToSet(view) {
     const scroller = document.getElementById("sheet-scroll");
     const table = document.getElementById("history");
     const target = document.getElementById("sheet-set-" + view.set);
     if (!target || !scroller) return;
+    if (window.TableFrames?.highRefresh) {
+      document.getElementById("sheet").addEventListener("beforetoggle",onSheetToggle);
+    }
     // Measure in the ledger's layout coordinates, before its entrance tilt and scale.
     scroller.scrollTop = Math.max(0, target.offsetTop - table.tHead.offsetHeight);
   }
